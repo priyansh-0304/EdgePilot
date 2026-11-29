@@ -150,3 +150,40 @@ This project directory has no Git metadata, so a reliable source-control diff is
 - The shell environment could not inspect `/Applications` or process listing reliably in this turn; use user-visible Finder/Activity Monitor or a user-authorized Terminal command if necessary.
 - The user asked not to add or run tests unless explicitly requested in the preceding developer instructions. Do not add/run tests without a request; builds and direct runtime checks are appropriate when they advance launch verification.
 - Modify application code only when continuing the implementation task, and keep this handoff file updated if important state changes.
+
+## 13. Session update: 2026-11-29 (after the handoff above)
+
+Phase 0 (ground truth) and Phase 1 (core control correctness) of the agreed plan are complete. Sections 1-12 above are historical; several claims in them are now superseded.
+
+### Corrections to earlier sections
+
+- **The "CoreAudio getter caused SIGTRAP" claim in §9 is not supported by the crash logs.** The two `SIGTRAP` reports from 04:33:24 and 04:33:31 have this stack: `libsystem_malloc` ← `-[__NSArrayM insertObject:atIndex:]` ← `_createUniqueStringWithUTF8Bytes` ← `parseStringTag` ← `parseXMLElement` ← `parseDictTag`. That is **CoreFoundation parsing a corrupt XML plist**, not CoreAudio HAL initialization. The likely cause is the preceding `SIGSEGV` in `DisplayServicesGetBrightness` (04:33:16) killing the process mid-write of `com.edgepilot.local.plist`. Both plists now pass `plutil -lint`, so the failure is latent rather than fixed: any future crash during a preferences write can restart the loop. A volume *getter* is therefore not proven unsafe and may be re-tested in isolation.
+- **The icon resource is `EdgePilotMark.icns`, not `AppIcon.icns`.** `Resources/Info.plist` has `CFBundleIconFile=EdgePilotMark`, `Scripts/build-app.sh` copies `Resources/EdgePilotMark.icns`, and the app loads `EdgePilotMark.icns` for the runtime Dock-icon refresh. The pre-rename bundles that contained only `AppIcon.icns` are gone.
+- **The handoff was one edit stale.** `EdgePilotApp.swift` and `build/EdgePilot.app` were modified at 23:46, after `handoff.md` was last written at 23:36.
+
+### Changes made in this session
+
+- The project is now a **Git repository**. Baseline commit `78f18f8` captures the handed-off state; `.gitignore` excludes `.build/`, `build/`, and `DerivedData/`.
+- **Single-instance guard** in `EdgePilotMain.main()`: a second launch activates the existing process and exits. Previously two copies could run at once, each registering its own `MTRegisterContactFrameCallback`, so every gesture was applied twice. Verified: a forced second instance logged `Second instance refused; activating pid ...` and exited.
+- **Pointer fallback direction fixed.** `PointerEdgeMonitor` now computes `along = 1 - (y - minY)/height` for the left and right edges, matching `RawTouchMonitor`'s `1 - y`. Before this, the fallback adjusted volume and brightness in the opposite direction to a real swipe. Horizontal edges were already consistent.
+- **Failed adjustments are no longer silent.** `LevelHUD.showUnavailable(...)` renders the same card with `n/a` and an empty track when `setVolume`/`setScreenBrightness` returns false, and the failure is logged once per distinct message. Previously a rejected write produced no HUD at all, which is why "the boxes did not appear" was ambiguous.
+- **Diagnostics added** in `Sources/EdgePilot/Diagnostics.swift`, using unified logging under subsystem `com.edgepilot.local` (categories `lifecycle`, `input`, `actions`). Launch, window display, raw-monitor start/failure, fallback start, and setter rejections are recorded. Read them with:
+  `/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.edgepilot.local"' --style compact`
+  Note: `log` is a zsh builtin, so the absolute path `/usr/bin/log` is required in this shell.
+- **`Scripts/build-app.sh` hardened.** It now deletes the output bundle before assembling (a stale `AppIcon.icns` had been accumulating), derives the icon name from one `icon_name` variable, quits any running instance before installing, and installs to `~/Applications/EdgePilot.app` so `build/` and the installed copy cannot drift apart. It still builds the debug binary.
+- **Stale duplicate removed.** `/Applications/EdgePilot.app` (23:08 build) was deleted after confirming its bundle ID. `~/Applications/EdgePilot.app` is now the only installed copy.
+
+### Verified in this session
+
+- `bash Scripts/build-app.sh` completes; the bundle contains only `EdgePilotMark.icns`; `codesign --verify --deep --strict` passes; the installed copy launches and shows its window.
+- Persisted levels reload correctly at launch (`brightness 0.4397`, `volume 0.3720`).
+- The single-instance guard behaves as described above.
+
+### Still unverified / outstanding
+
+- No physical trackpad gesture test has been run for any of this. Direction, continuity, HUD appearance, and typing guard remain unconfirmed on hardware.
+- First-run baseline is still 0.5 when no persisted value exists, so a fresh install can jump on the first gesture.
+- Typing guard still depends on a global key-down event tap and therefore on Input Monitoring. Because the bundle is ad-hoc signed, the cdhash changes on every rebuild and the grant is invalidated each time; this is the likely cause of recurring "typing guard could not start". Replacing the tap with `CGEventSource.secondsSinceLastEventType` would remove the permission requirement and is the planned next step.
+- Placeholder features (keyboard illumination, media scrub, next/previous track, corner taps, gesture sensitivity, preview slider, profiles) are still mock.
+- `README.md` is still stale and `AGENTS.md` does not exist.
+- The corrupt-preferences crash loop has no guard. A launch-time validation that backs up and resets an unreadable preferences domain would close it.

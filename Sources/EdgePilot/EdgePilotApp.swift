@@ -149,8 +149,11 @@ private final class PointerEdgeMonitor {
             lastPoint = nil; lastEdge = nil; return
         }
         let edge = nearest.0
+        // Vertical edges are measured from the bottom so this matches the raw
+        // touch path, which reports along = 1 - y. Without the inversion the
+        // fallback adjusts volume and brightness the opposite way to a real swipe.
         let along = (edge == .left || edge == .right)
-            ? (point.y - frame.minY) / max(frame.height, 1)
+            ? 1 - (point.y - frame.minY) / max(frame.height, 1)
             : (point.x - frame.minX) / max(frame.width, 1)
         let value = min(1, max(0, Double(along)))
         let previous = lastPoint
@@ -183,13 +186,25 @@ private final class LevelHUD {
     private var hideTask: Task<Void, Never>?
 
     func show(title: String, symbol: String, value: Double, side: HUDSide) {
+        let normalized = min(1, max(0, value))
+        present(title: title, symbol: symbol,
+                valueText: "\(Int((normalized * 100).rounded()))%",
+                fill: normalized, side: side)
+    }
+
+    /// Shown when the system rejects the change, so a failed adjustment is not
+    /// indistinguishable from no gesture at all.
+    func showUnavailable(title: String, symbol: String, side: HUDSide) {
+        present(title: title, symbol: symbol, valueText: "n/a", fill: 0, side: side)
+    }
+
+    private func present(title: String, symbol: String, valueText: String, fill normalized: Double, side: HUDSide) {
         buildIfNeeded()
         guard let panel, let iconView, let titleField, let valueField, let fillView else { return }
 
-        let normalized = min(1, max(0, value))
         titleField.stringValue = title
         iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        valueField.stringValue = "\(Int((normalized * 100).rounded()))%"
+        valueField.stringValue = valueText
 
         fillHeightConstraint?.isActive = false
         let height = fillView.heightAnchor.constraint(equalTo: fillView.superview!.heightAnchor, multiplier: normalized)
@@ -337,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastKeyboardInputTime = 0.0
     private var currentBrightness = 0.5
     private var currentVolume = 0.5
+    private var lastActionFailure: String?
     private var inputEnabled = false
     private var inputStatus: NSTextField!
     private var inputButton: NSButton!
@@ -360,6 +376,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
         currentBrightness = (UserDefaults.standard.object(forKey: "edgePilotBrightness") as? Double) ?? 0.5
         currentVolume = (UserDefaults.standard.object(forKey: "edgePilotVolume") as? Double) ?? 0.5
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        Log.lifecycle("Launched \(version) from \(Bundle.main.bundlePath); brightness \(currentBrightness), volume \(currentVolume)")
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
@@ -382,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        Log.lifecycle("Main window shown")
     }
 
     private func buildWindow() {
@@ -616,16 +635,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try rawTouchMonitor.start()
                 inputEnabled = true
                 usingPointerFallback = false
+                Log.input("Raw trackpad monitoring started")
                 configureAuxiliaryMonitor()
             } catch {
+                Log.input("Raw trackpad monitoring unavailable (\(error)); trying pointer fallback")
                 usingPointerFallback = true
                 if configureAuxiliaryMonitor() {
                     inputEnabled = true
+                    Log.input("Pointer fallback started; typing guard active: \(keyboardMonitorActive)")
                 } else {
                     usingPointerFallback = false
                     keyboardMonitorActive = false
                     inputEnabled = false
                     requiresInputMonitoring = !PointerEdgeMonitor.hasListenEventAccess
+                    Log.failure("Pointer fallback failed to start; input monitoring granted: \(!requiresInputMonitoring)")
                     inputStatus.stringValue = requiresInputMonitoring
                         ? "Allow Input Monitoring for fallback"
                         : "Pointer fallback could not start"
@@ -709,24 +732,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let level = min(1, max(0, currentVolume - delta))
             if SystemActions.setVolume(level) {
                 currentVolume = level
+                lastActionFailure = nil
                 UserDefaults.standard.set(level, forKey: "edgePilotVolume")
                 levelHUD.show(title: "Volume", symbol: "speaker.wave.2.fill", value: level, side: .right)
             } else {
-                inputStatus.stringValue = "Output device has no scalar volume control"
+                reportFailure("Output device has no scalar volume control",
+                              title: "Volume", symbol: "speaker.wave.2.fill", side: .right)
             }
         case .brightness:
             let level = min(1, max(0, currentBrightness - delta))
             if SystemActions.setScreenBrightness(level) {
                 currentBrightness = level
+                lastActionFailure = nil
                 UserDefaults.standard.set(level, forKey: "edgePilotBrightness")
                 levelHUD.show(title: "Brightness", symbol: "sun.max.fill", value: level, side: .left)
             } else {
-                inputStatus.stringValue = "Display brightness control is unavailable"
+                reportFailure("Display brightness control is unavailable",
+                              title: "Brightness", symbol: "sun.max.fill", side: .left)
             }
         case .off: break
         case .keyboard, .media, .skip:
             inputStatus.stringValue = "\(action.rawValue) isn't connected yet"
         }
+    }
+
+    /// A rejected system write used to be invisible: no HUD, only a sidebar
+    /// line. Surface it in the same place a successful adjustment appears.
+    private func reportFailure(_ message: String, title: String, symbol: String, side: HUDSide) {
+        inputStatus.stringValue = message
+        levelHUD.showUnavailable(title: title, symbol: symbol, side: side)
+        guard lastActionFailure != message else { return }
+        lastActionFailure = message
+        Log.failure(message)
     }
 
     @objc private func navigate(_ sender: NSButton) {
@@ -833,6 +870,16 @@ extension AppDelegate {
 private enum EdgePilotMain {
     @MainActor
     static func main() {
+        // Each instance registers its own trackpad callback, so a second copy
+        // would apply every gesture twice. Activate the existing one instead.
+        if let bundleID = Bundle.main.bundleIdentifier,
+           let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+               .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+            Log.lifecycle("Second instance refused; activating pid \(existing.processIdentifier)")
+            existing.activate(options: [.activateAllWindows])
+            return
+        }
+
         let application = NSApplication.shared
         application.setActivationPolicy(.regular)
         let menuBar = NSMenu()
