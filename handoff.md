@@ -238,3 +238,14 @@ User reported that meters vanished while a finger still rested on the edge, and 
 - Build is clean apart from the known CommandLineTools linker search-path warnings. Installed copy launches, logs `Main window shown`, and reports no Auto Layout conflicts.
 
 **Not verified:** no physical gesture test was possible; screen capture is unavailable to the agent. The user must confirm that the meter stays up during a held swipe, that it animates away after lifting, and that typing with a palm on the edge no longer moves volume or brightness. If palm rejection now over-blocks, `RawTouchMonitor.typingWindow` is the value to shorten; if it still under-blocks, contact-size filtering is the next mechanism, which needs logging first to calibrate a threshold.
+
+### Verified visually: 2026-11-30 screen capture
+
+Screen Recording access was granted to the host terminal, so `screencapture -x` now works from the agent shell. Captured 75 frames at 0.4 s intervals while the user swiped and held an edge.
+
+- The meter was visible from frame 41 to frame 73, about 13 seconds, while the finger remained on the edge. The hold behaviour is confirmed; it no longer disappears after 1.5 s during contact.
+- Frame 52 shows the meter as a white 78 px rounded card. Icon, title, percentage and meter share one centred vertical axis; the track is light grey and the fill is blue. This matches the requested design.
+- Frame 73 shows the card shifted outward and faded; it is gone by frame 74. The slide-and-fade dismissal is confirmed.
+- The widened sidebar is readable, and the preview heading renders without the previous constraint break.
+
+Cursor suppression during edge gestures remains an open question. Two mechanisms were presented: a modifying CoreGraphics event tap, which needs Accessibility or Input Monitoring permission, or `CGAssociateMouseAndMouseCursorPosition(false)` during contact, which needs no new permission but is deprecated and may jump the cursor on release. The user has not chosen yet.
