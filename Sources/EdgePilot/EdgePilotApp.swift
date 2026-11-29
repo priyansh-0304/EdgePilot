@@ -14,44 +14,12 @@ private enum Ink {
 private enum HUDSide { case left, right }
 
 private final class HUDCardView: NSView {
-    var side: HUDSide = .left {
-        didSet { setNeedsDisplay(bounds) }
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        let rect = bounds.insetBy(dx: 0, dy: 0.5)
-        let radius: CGFloat = 15
-        let curve = radius * 0.55228475
-        let card = NSBezierPath()
-        if side == .left {
-            card.move(to: NSPoint(x: rect.minX, y: rect.minY))
-            card.line(to: NSPoint(x: rect.maxX - radius, y: rect.minY))
-            card.curve(to: NSPoint(x: rect.maxX, y: rect.minY + radius),
-                       controlPoint1: NSPoint(x: rect.maxX - radius + curve, y: rect.minY),
-                       controlPoint2: NSPoint(x: rect.maxX, y: rect.minY + radius - curve))
-            card.line(to: NSPoint(x: rect.maxX, y: rect.maxY - radius))
-            card.curve(to: NSPoint(x: rect.maxX - radius, y: rect.maxY),
-                       controlPoint1: NSPoint(x: rect.maxX, y: rect.maxY - radius + curve),
-                       controlPoint2: NSPoint(x: rect.maxX - radius + curve, y: rect.maxY))
-            card.line(to: NSPoint(x: rect.minX, y: rect.maxY))
-        } else {
-            card.move(to: NSPoint(x: rect.minX + radius, y: rect.minY))
-            card.line(to: NSPoint(x: rect.maxX, y: rect.minY))
-            card.line(to: NSPoint(x: rect.maxX, y: rect.maxY))
-            card.line(to: NSPoint(x: rect.minX + radius, y: rect.maxY))
-            card.curve(to: NSPoint(x: rect.minX, y: rect.maxY - radius),
-                       controlPoint1: NSPoint(x: rect.minX + radius - curve, y: rect.maxY),
-                       controlPoint2: NSPoint(x: rect.minX, y: rect.maxY - radius + curve))
-            card.line(to: NSPoint(x: rect.minX, y: rect.minY + radius))
-            card.curve(to: NSPoint(x: rect.minX + radius, y: rect.minY),
-                       controlPoint1: NSPoint(x: rect.minX, y: rect.minY + radius - curve),
-                       controlPoint2: NSPoint(x: rect.minX + radius - curve, y: rect.minY))
-        }
-        card.close()
-        NSColor(calibratedRed: 0.025, green: 0.03, blue: 0.045, alpha: 0.96).setFill()
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
+        NSColor(calibratedWhite: 0.99, alpha: 0.97).setFill()
         card.fill()
-        Ink.blue.withAlphaComponent(0.56).setStroke()
+        NSColor(calibratedWhite: 0, alpha: 0.10).setStroke()
         card.lineWidth = 1
         card.stroke()
     }
@@ -88,7 +56,6 @@ private enum EdgeAction: String, CaseIterable {
 /// read raw trackpad contacts, so it is intentionally opt-in and labeled clearly.
 private final class PointerEdgeMonitor {
     var onDelta: ((Edge, Double) -> Void)?
-    var onKeyboardActivity: (() -> Void)?
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var lastPoint: CGPoint?
@@ -102,24 +69,17 @@ private final class PointerEdgeMonitor {
         let monitor = Unmanaged<PointerEdgeMonitor>.fromOpaque(context).takeUnretainedValue()
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap = monitor.tap { CGEvent.tapEnable(tap: tap, enable: true) }
-        } else if type == .keyDown {
-            monitor.onKeyboardActivity?()
         } else if type == .mouseMoved || type == .leftMouseDragged || type == .rightMouseDragged {
             monitor.handle(NSEvent.mouseLocation)
         }
         return Unmanaged.passUnretained(event)
     }
 
-    func start(includePointerEdges: Bool, includeKeyboard: Bool) -> Bool {
+    func start() -> Bool {
         guard tap == nil else { return true }
-        guard includePointerEdges || includeKeyboard else { return true }
-        var mask: CGEventMask = 0
-        if includePointerEdges {
-            mask |= (1 << CGEventType.mouseMoved.rawValue)
-                | (1 << CGEventType.leftMouseDragged.rawValue)
-                | (1 << CGEventType.rightMouseDragged.rawValue)
-        }
-        if includeKeyboard { mask |= 1 << CGEventType.keyDown.rawValue }
+        let mask: CGEventMask = (1 << CGEventType.mouseMoved.rawValue)
+            | (1 << CGEventType.leftMouseDragged.rawValue)
+            | (1 << CGEventType.rightMouseDragged.rawValue)
         guard let newTap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap,
                                              options: .listenOnly, eventsOfInterest: CGEventMask(mask),
                                              callback: Self.callback,
@@ -180,10 +140,10 @@ private final class LevelHUD {
     private var valueField: NSTextField?
     private var fillView: NSView?
     private var fillHeightConstraint: NSLayoutConstraint?
-    private var leftSideConstraints: [NSLayoutConstraint] = []
-    private var rightSideConstraints: [NSLayoutConstraint] = []
-    private var activeSide: HUDSide = .left
     private var hideTask: Task<Void, Never>?
+
+    private static let width: CGFloat = 96
+    private static let height: CGFloat = 250
 
     func show(title: String, symbol: String, value: Double, side: HUDSide) {
         let normalized = min(1, max(0, value))
@@ -211,17 +171,14 @@ private final class LevelHUD {
         height.isActive = true
         fillHeightConstraint = height
 
-        if activeSide != side {
-            leftSideConstraints.forEach { $0.isActive = side == .left }
-            rightSideConstraints.forEach { $0.isActive = side == .right }
-            activeSide = side
-        }
-        (panel.contentView as? HUDCardView)?.side = side
-
+        // Inset from the screen edge and centred on the vertical axis so the
+        // card never collides with the menu bar, the Dock, or a rounded corner.
         if let screen = NSScreen.main ?? NSScreen.screens.first {
             let visible = screen.visibleFrame
-            let frame = screen.frame
-            let x = side == .left ? frame.minX : frame.maxX - panel.frame.width
+            let margin: CGFloat = 14
+            let x = side == .left
+                ? visible.minX + margin
+                : visible.maxX - panel.frame.width - margin
             panel.setFrameOrigin(NSPoint(x: x, y: visible.midY - panel.frame.height / 2))
         }
         panel.contentView?.needsDisplay = true
@@ -239,7 +196,7 @@ private final class LevelHUD {
     private func buildIfNeeded() {
         guard panel == nil else { return }
 
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 72, height: 276),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -249,72 +206,70 @@ private final class LevelHUD {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
 
-        let root = HUDCardView(frame: NSRect(x: 0, y: 0, width: 72, height: 276))
+        let root = HUDCardView(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.height))
         root.autoresizingMask = [.width, .height]
         panel.contentView = root
+
+        let ink = NSColor(calibratedWhite: 0.12, alpha: 1)
 
         let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: nil)
         icon.contentTintColor = Ink.blue
         icon.imageScaling = .scaleProportionallyDown
-        icon.widthAnchor.constraint(equalToConstant: 16).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: 16).isActive = true
+        icon.widthAnchor.constraint(equalToConstant: 15).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 15).isActive = true
 
         let title = NSTextField(labelWithString: "Brightness")
-        title.font = .systemFont(ofSize: 9, weight: .semibold)
-        title.textColor = Ink.white
+        title.font = .systemFont(ofSize: 10, weight: .semibold)
+        title.textColor = ink.withAlphaComponent(0.6)
+        title.alignment = .center
         title.lineBreakMode = .byTruncatingTail
 
         let value = NSTextField(labelWithString: "0%")
-        value.font = .monospacedDigitSystemFont(ofSize: 16, weight: .semibold)
-        value.textColor = Ink.white
+        value.font = .monospacedDigitSystemFont(ofSize: 17, weight: .semibold)
+        value.textColor = ink
         value.alignment = .center
-
-        let header = NSStackView(views: [icon, title])
-        header.orientation = .vertical
-        header.alignment = .centerX
-        header.distribution = .fill
-        header.spacing = 5
-        header.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(header)
-        value.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(value)
 
         let track = NSView()
         track.wantsLayer = true
-        track.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.96).cgColor
+        track.layer?.backgroundColor = NSColor(calibratedWhite: 0, alpha: 0.10).cgColor
         track.layer?.cornerRadius = 4
-        track.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(track)
 
         let fill = NSView()
         fill.wantsLayer = true
         fill.layer?.backgroundColor = Ink.blue.cgColor
         fill.layer?.cornerRadius = 4
+
+        for view in [icon, title, value, track] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
         fill.translatesAutoresizingMaskIntoConstraints = false
         track.addSubview(fill)
 
+        // Everything shares one vertical axis, so the icon, label, percentage
+        // and meter all line up instead of the meter hugging the screen edge.
         NSLayoutConstraint.activate([
-            header.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 15),
+            icon.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            icon.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
+
+            title.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 7),
+            title.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 8),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -8),
+
             value.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            value.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 10),
-            track.topAnchor.constraint(equalTo: value.bottomAnchor, constant: 14),
-            track.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
-            track.widthAnchor.constraint(equalToConstant: 10),
+            value.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
+
+            track.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            track.topAnchor.constraint(equalTo: value.bottomAnchor, constant: 12),
+            track.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+            track.widthAnchor.constraint(equalToConstant: 8),
+
             fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
             fill.trailingAnchor.constraint(equalTo: track.trailingAnchor),
             fill.bottomAnchor.constraint(equalTo: track.bottomAnchor)
         ])
-        leftSideConstraints = [
-            value.widthAnchor.constraint(equalToConstant: 54),
-            track.leadingAnchor.constraint(equalTo: root.leadingAnchor)
-        ]
-        rightSideConstraints = [
-            value.widthAnchor.constraint(equalToConstant: 54),
-            track.trailingAnchor.constraint(equalTo: root.trailingAnchor)
-        ]
-        NSLayoutConstraint.activate(leftSideConstraints)
 
         self.panel = panel
         iconView = icon
@@ -346,10 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let rawTouchMonitor = RawTouchMonitor()
     private var usingPointerFallback = false
     private var typingGuardEnabled = true
-    private var keyboardMonitorActive = false
     private var requiresInputMonitoring = false
     private var inputSettingsButton: NSButton!
-    private var lastKeyboardInputTime = 0.0
     private var currentBrightness = 0.5
     private var currentVolume = 0.5
     private var lastActionFailure: String?
@@ -394,9 +347,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         pointerMonitor.onDelta = { [weak self] edge, delta in self?.applyInput(edge: edge, delta: delta) }
-        pointerMonitor.onKeyboardActivity = { [weak self] in
-            self?.lastKeyboardInputTime = ProcessInfo.processInfo.systemUptime
-        }
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -414,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         side.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             side.leadingAnchor.constraint(equalTo: root.leadingAnchor), side.topAnchor.constraint(equalTo: root.topAnchor),
-            side.bottomAnchor.constraint(equalTo: root.bottomAnchor), side.widthAnchor.constraint(equalToConstant: 205)
+            side.bottomAnchor.constraint(equalTo: root.bottomAnchor), side.widthAnchor.constraint(equalToConstant: 240)
         ])
 
         content = NSView()
@@ -465,19 +415,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let statusDot = NSView(); statusDot.wantsLayer = true; statusDot.layer?.backgroundColor = Ink.blue.cgColor; statusDot.layer?.cornerRadius = 3
         statusDot.widthAnchor.constraint(equalToConstant: 6).isActive = true; statusDot.heightAnchor.constraint(equalToConstant: 6).isActive = true
-        let statusText = vertical([label("Trackpad edges", size: 11, color: Ink.white, weight: .medium), label("Input is off", size: 8, color: Ink.muted)], spacing: 3)
-        inputStatus = statusText.arrangedSubviews.last as? NSTextField
+        let statusTitle = label("Trackpad edges", size: 11, color: Ink.white, weight: .medium)
+        inputStatus = label("Input is off", size: 9, color: Ink.muted)
+        inputStatus.lineBreakMode = .byWordWrapping
+        inputStatus.maximumNumberOfLines = 2
         inputButton = NSButton(title: "Enable", target: self, action: #selector(toggleInput))
-        inputButton.isBordered = false; inputButton.font = .systemFont(ofSize: 9, weight: .semibold); inputButton.contentTintColor = Ink.blue
+        inputButton.isBordered = false; inputButton.font = .systemFont(ofSize: 10, weight: .semibold); inputButton.contentTintColor = Ink.blue
         inputSettingsButton = NSButton(title: "Settings", target: self, action: #selector(openInputMonitoringSettings))
-        inputSettingsButton.isBordered = false; inputSettingsButton.font = .systemFont(ofSize: 9, weight: .semibold); inputSettingsButton.contentTintColor = Ink.blue
+        inputSettingsButton.isBordered = false; inputSettingsButton.font = .systemFont(ofSize: 10, weight: .semibold); inputSettingsButton.contentTintColor = Ink.blue
         inputSettingsButton.isHidden = true
-        let status = horizontal([statusDot, statusText, inputSettingsButton, inputButton], spacing: 5)
+        let buttonRow = horizontal([inputSettingsButton, inputButton], spacing: 10)
         let statusWrap = NSView(); statusWrap.wantsLayer = true; statusWrap.layer?.backgroundColor = Ink.panel.cgColor; statusWrap.layer?.cornerRadius = 8
-        add(status, to: statusWrap, constraints: [status.leadingAnchor.constraint(equalTo: statusWrap.leadingAnchor, constant: 10), status.trailingAnchor.constraint(equalTo: statusWrap.trailingAnchor, constant: -8), status.centerYAnchor.constraint(equalTo: statusWrap.centerYAnchor)])
+        // Pinned on both sides so the status wraps to a second line instead of
+        // being squeezed out of view by the buttons.
+        add(statusDot, to: statusWrap, constraints: [
+            statusDot.leadingAnchor.constraint(equalTo: statusWrap.leadingAnchor, constant: 12),
+            statusDot.topAnchor.constraint(equalTo: statusWrap.topAnchor, constant: 15)
+        ])
+        add(statusTitle, to: statusWrap, constraints: [
+            statusTitle.leadingAnchor.constraint(equalTo: statusDot.trailingAnchor, constant: 7),
+            statusTitle.trailingAnchor.constraint(lessThanOrEqualTo: statusWrap.trailingAnchor, constant: -11),
+            statusTitle.topAnchor.constraint(equalTo: statusWrap.topAnchor, constant: 11)
+        ])
+        add(inputStatus, to: statusWrap, constraints: [
+            inputStatus.leadingAnchor.constraint(equalTo: statusWrap.leadingAnchor, constant: 12),
+            inputStatus.trailingAnchor.constraint(equalTo: statusWrap.trailingAnchor, constant: -11),
+            inputStatus.topAnchor.constraint(equalTo: statusTitle.bottomAnchor, constant: 4)
+        ])
+        add(buttonRow, to: statusWrap, constraints: [
+            buttonRow.trailingAnchor.constraint(equalTo: statusWrap.trailingAnchor, constant: -11),
+            buttonRow.bottomAnchor.constraint(equalTo: statusWrap.bottomAnchor, constant: -10),
+            buttonRow.leadingAnchor.constraint(greaterThanOrEqualTo: statusWrap.leadingAnchor, constant: 11)
+        ])
         add(statusWrap, to: side, constraints: [
             statusWrap.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 13), statusWrap.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -13),
-            statusWrap.bottomAnchor.constraint(equalTo: side.bottomAnchor, constant: -14), statusWrap.heightAnchor.constraint(equalToConstant: 54)
+            statusWrap.bottomAnchor.constraint(equalTo: side.bottomAnchor, constant: -14), statusWrap.heightAnchor.constraint(equalToConstant: 84)
         ])
         return side
     }
@@ -574,7 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         previewValue = label("42%", size: 10, color: Ink.muted, weight: .medium)
         let sliderRow = horizontal([icon, previewSlider, previewValue], spacing: 11)
         let note = label("Preview the selected edge by dragging the slider.", size: 9, color: Ink.muted)
-        add(heading, to: panel, constraints: [heading.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 15), heading.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -15), heading.topAnchor.constraint(equalTo: panel.topAnchor, constant: 12), heading.heightAnchor.constraint(equalToConstant: 17)])
+        add(heading, to: panel, constraints: [heading.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 15), heading.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -15), heading.topAnchor.constraint(equalTo: panel.topAnchor, constant: 12), heading.heightAnchor.constraint(equalToConstant: 22)])
         add(sliderRow, to: panel, constraints: [sliderRow.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 15), sliderRow.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -15), sliderRow.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12), sliderRow.heightAnchor.constraint(equalToConstant: 19)])
         add(note, to: panel, constraints: [note.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 15), note.topAnchor.constraint(equalTo: sliderRow.bottomAnchor, constant: 7)])
         previewSlider.widthAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
@@ -625,7 +597,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pointerMonitor.stop()
             inputEnabled = false
             usingPointerFallback = false
-            keyboardMonitorActive = false
             requiresInputMonitoring = false
             inputButton.title = "Enable"
             inputStatus.stringValue = "Input is off"
@@ -642,10 +613,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 usingPointerFallback = true
                 if configureAuxiliaryMonitor() {
                     inputEnabled = true
-                    Log.input("Pointer fallback started; typing guard active: \(keyboardMonitorActive)")
+                    Log.input("Pointer fallback started")
                 } else {
                     usingPointerFallback = false
-                    keyboardMonitorActive = false
                     inputEnabled = false
                     requiresInputMonitoring = !PointerEdgeMonitor.hasListenEventAccess
                     Log.failure("Pointer fallback failed to start; input monitoring granted: \(!requiresInputMonitoring)")
@@ -664,9 +634,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleTypingGuard(_ sender: NSButton) {
         typingGuardEnabled = sender.state == .on
-        guard inputEnabled else { return }
-
-        _ = configureAuxiliaryMonitor()
         updateInputStatus()
     }
 
@@ -675,57 +642,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
     }
 
-    /// Starts the event tap needed for global keyboard activity and, in pointer
-    /// fallback mode, pointer movement. Permission is checked without opening
-    /// System Settings; the user can open it explicitly if macOS denies access.
+    /// Starts the pointer event tap used by the fallback. Raw trackpad mode
+    /// needs no tap at all: the typing guard reads the session key timestamp
+    /// directly, so it never depends on Input Monitoring.
     @discardableResult
     private func configureAuxiliaryMonitor() -> Bool {
         pointerMonitor.stop()
-        keyboardMonitorActive = false
         requiresInputMonitoring = false
-
-        if usingPointerFallback {
-            if typingGuardEnabled {
-                if pointerMonitor.start(includePointerEdges: true, includeKeyboard: true) {
-                    keyboardMonitorActive = true
-                    return true
-                }
-                requiresInputMonitoring = !PointerEdgeMonitor.hasListenEventAccess
-            }
-            let pointerStarted = pointerMonitor.start(includePointerEdges: true, includeKeyboard: false)
-            return pointerStarted
-        }
-
-        guard typingGuardEnabled else { return true }
-        keyboardMonitorActive = pointerMonitor.start(includePointerEdges: false, includeKeyboard: true)
-        if !keyboardMonitorActive {
-            requiresInputMonitoring = !PointerEdgeMonitor.hasListenEventAccess
-        }
-        return true // Raw touch remains usable if the optional typing guard cannot start.
+        guard usingPointerFallback else { return true }
+        let started = pointerMonitor.start()
+        if !started { requiresInputMonitoring = !PointerEdgeMonitor.hasListenEventAccess }
+        return started
     }
 
     private func updateInputStatus() {
         inputSettingsButton.isHidden = !requiresInputMonitoring
         guard inputEnabled else { return }
-        if usingPointerFallback && typingGuardEnabled && !keyboardMonitorActive {
-            inputStatus.stringValue = "Pointer fallback active; guard unavailable"
-        } else if usingPointerFallback {
+        if usingPointerFallback {
             inputStatus.stringValue = typingGuardEnabled ? "Pointer fallback; typing guard on" : "Pointer fallback active"
-        } else if typingGuardEnabled && !keyboardMonitorActive {
-            inputStatus.stringValue = requiresInputMonitoring
-                ? "Trackpad active; allow Input Monitoring for guard"
-                : "Trackpad active; typing guard could not start"
-        } else if typingGuardEnabled {
-            inputStatus.stringValue = "Trackpad active; typing guard on"
         } else {
-            inputStatus.stringValue = "Raw trackpad contacts active"
+            inputStatus.stringValue = typingGuardEnabled ? "Trackpad active; typing guard on" : "Raw trackpad contacts active"
         }
     }
 
     private func applyInput(edge: Edge, delta: Double) {
         guard inputEnabled, let action = assignments[edge] else { return }
-        if typingGuardEnabled, keyboardMonitorActive,
-           ProcessInfo.processInfo.systemUptime - lastKeyboardInputTime < 0.35 { return }
+        if typingRecently() { return }
 
         switch action {
         case .volume:
@@ -754,6 +696,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .keyboard, .media, .skip:
             inputStatus.stringValue = "\(action.rawValue) isn't connected yet"
         }
+    }
+
+    /// Session-wide timestamp of the last key-down. This is a public API that
+    /// needs no event tap and no Input Monitoring grant, so the guard keeps
+    /// working after every rebuild (the tap version silently stopped when the
+    /// ad-hoc signature changed).
+    private func typingRecently() -> Bool {
+        guard typingGuardEnabled else { return false }
+        let since = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+        return since >= 0 && since < 0.45
     }
 
     /// A rejected system write used to be invisible: no HUD, only a sidebar
