@@ -354,6 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var typingGuardEnabled = true
     private var requiresInputMonitoring = false
     private var inputSettingsButton: NSButton!
+    private var accessibilityButton: NSButton!
     private var currentBrightness = 0.5
     private var currentVolume = 0.5
     private var currentKeyboard = 0.5
@@ -499,7 +500,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inputSettingsButton = NSButton(title: "Settings", target: self, action: #selector(openInputMonitoringSettings))
         inputSettingsButton.isBordered = false; inputSettingsButton.font = .systemFont(ofSize: 10, weight: .semibold); inputSettingsButton.contentTintColor = Ink.blue
         inputSettingsButton.isHidden = true
-        let buttonRow = horizontal([inputSettingsButton, inputButton], spacing: 10)
+        accessibilityButton = NSButton(title: "Media keys", target: self, action: #selector(openAccessibilitySettings))
+        accessibilityButton.isBordered = false; accessibilityButton.font = .systemFont(ofSize: 10, weight: .semibold); accessibilityButton.contentTintColor = Ink.blue
+        accessibilityButton.isHidden = true
+        let buttonRow = horizontal([inputSettingsButton, accessibilityButton, inputButton], spacing: 10)
         let statusWrap = NSView(); statusWrap.wantsLayer = true; statusWrap.layer?.backgroundColor = Ink.panel.cgColor; statusWrap.layer?.cornerRadius = 8
         // Pinned on both sides so the status wraps to a second line instead of
         // being squeezed out of view by the buttons.
@@ -714,6 +718,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateInputStatus()
     }
 
+    @objc private func openAccessibilitySettings() {
+        MediaActions.openAccessibilitySettings()
+    }
+
     @objc private func openInputMonitoringSettings() {
         guard requiresInputMonitoring else { return }
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
@@ -734,6 +742,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateInputStatus() {
         inputSettingsButton.isHidden = !requiresInputMonitoring
+        accessibilityButton.isHidden = MediaActions.canPostKeys
         guard inputEnabled else { return }
         if usingPointerFallback {
             inputStatus.stringValue = typingGuardEnabled ? "Pointer fallback; typing guard on" : "Pointer fallback active"
@@ -787,7 +796,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let steps = min(3, max(1, Int(abs(mediaAccumulator) / 0.05)))
             for _ in 0..<steps {
                 guard MediaActions.scrub(forward: forward) else {
-                    reportFailure("Media control is unavailable",
+                    reportFailure("Allow Accessibility for media keys",
                                   title: "Media", symbol: "waveform", side: .right)
                     return
                 }
@@ -799,7 +808,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard abs(skipAccumulator) >= 0.12 else { return }
             let forward = skipAccumulator < 0
             guard MediaActions.skip(forward: forward) else {
-                reportFailure("Track control is unavailable",
+                reportFailure("Allow Accessibility for track keys",
                               title: "Track", symbol: "backward.end.fill", side: .right)
                 return
             }

@@ -281,3 +281,15 @@ The user reported that keyboard light only moved in 6% key-event steps and did n
 - README updated: no Accessibility permission needed for these actions.
 
 **Not verified:** actual keyboard glow and media scrubbing in a playing app still need the user's hardware test. MediaRemote command support varies by now-playing app; if scrubbing does nothing in a browser, that app may not register MediaRemote commands.
+
+### Session update: 2026-11-30 (media control fallback for browsers)
+
+The user reported media controls still did nothing. The MediaRemote command numbers were confirmed correct with `MRMediaRemoteCopyCommandDescription` (4 NextTrack, 5 PreviousTrack, 12 Rewind15Seconds, 13 FastForward15Seconds), so the failure is the target app: browsers such as Chrome often do not register as MediaRemote command handlers.
+
+`MediaActions` now has two paths:
+- Without Accessibility, it sends MediaRemote commands as before.
+- With Accessibility granted, it posts real key events: Left/Right arrows when the frontmost app is a browser (Chrome, Safari, Firefox, Brave, Opera, Edge), so YouTube seeks; `NX_KEYTYPE_FAST/REWIND` for other apps, and `NX_KEYTYPE_NEXT/PREVIOUS` for track skip. `AXIsProcessTrusted()` still returns false in this environment.
+
+A **Media keys** sidebar button opens Accessibility settings; it is hidden once permission is granted. Failure messages in the meter now ask for Accessibility. Build clean; installed; screenshot shows the button and no constraint conflicts.
+
+**Not verified:** the user must grant Accessibility, relaunch, and test scrubbing in a playing browser tab. MediaRemote only path remains dependent on the target app.

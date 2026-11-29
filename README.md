@@ -23,9 +23,10 @@ bottom are editable and default to Keyboard light and Media scrub.
 - Screen brightness and System volume use system setters and show a meter.
 - Keyboard light uses a private CoreBrightness client. The real level is read
   at launch, and changes are continuous like brightness and volume.
-- Media scrub sends MediaRemote rewind/forward commands to the now-playing app.
-  Next / previous track sends track-skip commands. No Accessibility permission
-  is needed.
+- Media scrub tries MediaRemote rewind/forward commands first. Browsers such
+  as Chrome often ignore those commands, so the **Media keys** button grants
+  Accessibility and switches to real arrow keys in browsers, media keys in
+  other apps. Relaunch after granting.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Gestures page.
