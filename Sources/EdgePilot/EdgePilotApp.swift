@@ -369,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var inputButton: NSButton!
     private let levelHUD = LevelHUD()
     private let keyboardBrightness = KeyboardBrightness()
+    private let cursorGuard = CursorGuard()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -415,6 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rawTouchMonitor.onEdgePresence = { [weak self] edge, active in
             Task { @MainActor in
                 guard let self else { return }
+                self.cursorGuard.suppressing = active && !self.usingPointerFallback
                 switch edge {
                 case "Left edge": self.levelHUD.setHeld(.left, held: active)
                 case "Right edge": self.levelHUD.setHeld(.right, held: active)
@@ -426,7 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         Log.lifecycle("Main window shown")
-        Log.lifecycle("Media keys available: \(MediaActions.canPostKeys)")
+        Log.lifecycle("Media keys available: \(MediaActions.canPostKeys), cursor guard available: \(CursorGuard.available)")
         updateInputStatus()
     }
 
@@ -683,15 +685,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inputSettingsButton.isHidden = true
             levelHUD.setHeld(.left, held: false)
             levelHUD.setHeld(.right, held: false)
+            cursorGuard.stop()
         } else {
             do {
                 try rawTouchMonitor.start()
                 inputEnabled = true
                 usingPointerFallback = false
                 Log.input("Raw trackpad monitoring started")
+                Log.input(cursorGuard.start() ? "Cursor guard started" : "Cursor guard unavailable (Accessibility required)")
                 configureAuxiliaryMonitor()
             } catch {
                 Log.input("Raw trackpad monitoring unavailable (\(error)); trying pointer fallback")
+                cursorGuard.stop()
                 usingPointerFallback = true
                 if configureAuxiliaryMonitor() {
                     inputEnabled = true
@@ -968,6 +973,7 @@ extension AppDelegate {
         rawTouchMonitor.stop()
         pointerMonitor.stop()
         keyboardBrightness.stop()
+        cursorGuard.stop()
     }
 }
 

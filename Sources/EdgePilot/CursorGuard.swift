@@ -1,0 +1,58 @@
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+/// Swallows pointer-motion events while a real trackpad edge contact is
+/// active, so adjusting a level does not drag the cursor. Only used with raw
+/// contacts; the pointer fallback must keep receiving motion events.
+final class CursorGuard {
+    nonisolated(unsafe) private static var active: CursorGuard?
+
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+
+    /// Modifying taps need Accessibility.
+    static var available: Bool { AXIsProcessTrusted() }
+
+    nonisolated(unsafe) var suppressing = false
+
+    private static let callback: CGEventTapCallBack = { _, type, event, context in
+        guard let context else { return Unmanaged.passUnretained(event) }
+        let guardObject = Unmanaged<CursorGuard>.fromOpaque(context).takeUnretainedValue()
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap = guardObject.tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            return Unmanaged.passUnretained(event)
+        }
+        if guardObject.suppressing { return nil }
+        return Unmanaged.passUnretained(event)
+    }
+
+    @discardableResult
+    func start() -> Bool {
+        guard tap == nil else { return true }
+        let mask: CGEventMask = (1 << CGEventType.mouseMoved.rawValue)
+            | (1 << CGEventType.leftMouseDragged.rawValue)
+            | (1 << CGEventType.rightMouseDragged.rawValue)
+        guard let newTap = CGEvent.tapCreate(tap: .cgSessionEventTap,
+                                            place: CGEventTapPlacement(rawValue: 0)!,
+                                            options: CGEventTapOptions(rawValue: 0)!,
+                                            eventsOfInterest: mask,
+                                            callback: Self.callback,
+                                            userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
+        tap = newTap
+        source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, newTap, 0)
+        if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
+        CGEvent.tapEnable(tap: newTap, enable: true)
+        Self.active = self
+        return true
+    }
+
+    func stop() {
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        if let tap { CFMachPortInvalidate(tap) }
+        tap = nil
+        source = nil
+        suppressing = false
+        if Self.active === self { Self.active = nil }
+    }
+}

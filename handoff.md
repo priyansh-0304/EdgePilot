@@ -308,3 +308,13 @@ The user reported that the lower trackpad area drove keyboard light even though 
 Media keys were reported still inactive. Launch log now records `Media keys available: false`, confirming EdgePilot itself has not been granted Accessibility; checks run from the agent shell are not a proxy for the app. `MediaActions.scrub` now sends arrow keys with `CGEvent.postToPid` to a running browser (active one preferred), so scrubbing works even when EdgePilot's window is frontmost. MediaRemote remains the no-permission fallback.
 
 The user also reported cursor movement during edge gestures and said it is annoying, reversing an earlier instruction to leave the cursor alone. No cursor code changed yet; two options need a decision: a modifying event tap, which needs Accessibility, or `CGAssociateMouseAndMouseCursorPosition(false)` during contact, which needs no permission but can jump on release.
+
+### Session update: 2026-11-30 (cursor suppression)
+
+The user reversed the earlier "leave cursor as is" decision and chose a modifying event tap over cursor disassociation.
+
+- `CursorGuard.swift` added. It installs a modifying `CGEvent.tapCreate` at `.cgSessionEventTap` with head insertion and no listen-only option, filtering mouse-moved and drag events. `suppressing` is set from the raw monitor's edge-presence callback only when raw tracking is active and pointer fallback is not, so fallback pointer events still flow. The tap is enabled when raw monitoring starts, stopped when input is disabled or the app terminates.
+- Launch log now reports `Media keys available: ..., cursor guard available: ...`. Latest run: both false, confirming EdgePilot has no Accessibility grant yet. The key path and cursor guard share that permission.
+- Pointer suppression cannot be verified until the user grants Accessibility and relaunches. A modifying tap that cannot be created fails quietly and is logged.
+
+Keyboard light read 0.52 at launch in this run, confirming direct continuous control and persistence work.
