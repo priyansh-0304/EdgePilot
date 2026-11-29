@@ -270,3 +270,14 @@ The user asked for the remaining features, specifically keyboard backlight and m
 - `README.md` rewritten to match current behaviour, permissions and diagnostics.
 
 **Not verified:** keyboard light and media keys need Accessibility permission, which is not granted in this environment, so their hardware effect is untested. Sensitivity, preview and spacing compile and render, but gesture-level feel still needs a physical test. `AXIsProcessTrusted()` returned false here, consistent with the visible Accessibility button.
+
+### Session update: 2026-11-30 (continuous keyboard light, MediaRemote control)
+
+The user reported that keyboard light only moved in 6% key-event steps and did not match the bar, and that media scrub did nothing because Accessibility was never granted.
+
+- **`KeyboardBrightness.swift` added.** It uses the private Objective-C class `KeyboardBrightnessClient` in `CoreBrightness.framework`. `copyKeyboardBacklightIDs` finds the keyboard, `brightnessForKeyboard:` reads the true level, and `setBrightness:forKeyboard:` writes a continuous float. Auto brightness is disabled on first write and restored on app termination, because it otherwise overrides manual values. Verified in an isolated probe: read returned 0.0, `set 0.5` returned true, and after disabling auto brightness the read returned 0.5. At app launch the log now reports `Keyboard light available: true, level 0.0`.
+- `applyInput` now handles `.keyboard` exactly like brightness and volume: `level = currentKeyboard - delta * sensitivity`, continuous, persisted, with a HUD. The keyboard accumulator and the 0.06 stepping are gone.
+- **`MediaActions.swift` rewritten** to call `MRMediaRemoteSendCommand` from `MediaRemote.framework` instead of posting synthetic key events. Scrub sends rewind15/forward15 commands (12/13) and skip sends next/previous (4/5). A probe confirmed the symbol can be called without Accessibility. The Accessibility sidebar button and all `AXIsProcessTrusted()` checks were removed, since no synthetic key posting remains.
+- README updated: no Accessibility permission needed for these actions.
+
+**Not verified:** actual keyboard glow and media scrubbing in a playing app still need the user's hardware test. MediaRemote command support varies by now-playing app; if scrubbing does nothing in a browser, that app may not register MediaRemote commands.

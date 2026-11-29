@@ -354,11 +354,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var typingGuardEnabled = true
     private var requiresInputMonitoring = false
     private var inputSettingsButton: NSButton!
-    private var accessibilityButton: NSButton!
     private var currentBrightness = 0.5
     private var currentVolume = 0.5
     private var currentKeyboard = 0.5
-    private var keyboardAccumulator = 0.0
     private var mediaAccumulator = 0.0
     private var skipAccumulator = 0.0
     private var sensitivity = 1.0
@@ -369,6 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var inputStatus: NSTextField!
     private var inputButton: NSButton!
     private let levelHUD = LevelHUD()
+    private let keyboardBrightness = KeyboardBrightness()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -388,7 +387,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
         currentBrightness = (UserDefaults.standard.object(forKey: "edgePilotBrightness") as? Double) ?? 0.5
         currentVolume = (UserDefaults.standard.object(forKey: "edgePilotVolume") as? Double) ?? 0.5
-        currentKeyboard = (UserDefaults.standard.object(forKey: "edgePilotKeyboard") as? Double) ?? 0.5
+        keyboardBrightness.start()
+        currentKeyboard = keyboardBrightness.level()
+            ?? (UserDefaults.standard.object(forKey: "edgePilotKeyboard") as? Double)
+            ?? 0.5
+        Log.lifecycle("Keyboard light available: \(keyboardBrightness.level() != nil), level \(currentKeyboard)")
         sensitivity = (UserDefaults.standard.object(forKey: "edgePilotSensitivity") as? Double) ?? 1.0
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         Log.lifecycle("Launched \(version) from \(Bundle.main.bundlePath); brightness \(currentBrightness), volume \(currentVolume)")
@@ -496,10 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inputSettingsButton = NSButton(title: "Settings", target: self, action: #selector(openInputMonitoringSettings))
         inputSettingsButton.isBordered = false; inputSettingsButton.font = .systemFont(ofSize: 10, weight: .semibold); inputSettingsButton.contentTintColor = Ink.blue
         inputSettingsButton.isHidden = true
-        accessibilityButton = NSButton(title: "Accessibility", target: self, action: #selector(openAccessibilitySettings))
-        accessibilityButton.isBordered = false; accessibilityButton.font = .systemFont(ofSize: 10, weight: .semibold); accessibilityButton.contentTintColor = Ink.blue
-        accessibilityButton.isHidden = true
-        let buttonRow = horizontal([inputSettingsButton, accessibilityButton, inputButton], spacing: 10)
+        let buttonRow = horizontal([inputSettingsButton, inputButton], spacing: 10)
         let statusWrap = NSView(); statusWrap.wantsLayer = true; statusWrap.layer?.backgroundColor = Ink.panel.cgColor; statusWrap.layer?.cornerRadius = 8
         // Pinned on both sides so the status wraps to a second line instead of
         // being squeezed out of view by the buttons.
@@ -734,7 +734,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateInputStatus() {
         inputSettingsButton.isHidden = !requiresInputMonitoring
-        accessibilityButton.isHidden = MediaActions.canPost
         guard inputEnabled else { return }
         if usingPointerFallback {
             inputStatus.stringValue = typingGuardEnabled ? "Pointer fallback; typing guard on" : "Pointer fallback active"
@@ -772,21 +771,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                               title: "Brightness", symbol: "sun.max.fill", side: .left)
             }
         case .keyboard:
-            keyboardAccumulator += scaled
-            guard abs(keyboardAccumulator) >= 0.06 else { return }
-            let increase = keyboardAccumulator < 0
-            let steps = min(4, max(1, Int(abs(keyboardAccumulator) / 0.06)))
-            for _ in 0..<steps {
-                guard MediaActions.keyboardLight(up: increase) else {
-                    reportFailure("Allow Accessibility for keyboard light",
-                                  title: "Keyboard light", symbol: "light.max", side: .left)
-                    return
-                }
+            let level = min(1, max(0, currentKeyboard - scaled))
+            guard keyboardBrightness.set(level) else {
+                reportFailure("Keyboard light is unavailable",
+                              title: "Keyboard light", symbol: "light.max", side: .left)
+                return
             }
-            keyboardAccumulator = 0
-            currentKeyboard = min(1, max(0, currentKeyboard + (increase ? 1 : -1) * 0.06 * Double(steps)))
-            UserDefaults.standard.set(currentKeyboard, forKey: "edgePilotKeyboard")
-            levelHUD.show(title: "Keyboard light", symbol: "light.max", value: currentKeyboard, side: .left)
+            currentKeyboard = level
+            UserDefaults.standard.set(level, forKey: "edgePilotKeyboard")
+            levelHUD.show(title: "Keyboard light", symbol: "light.max", value: level, side: .left)
         case .media:
             mediaAccumulator += scaled
             guard abs(mediaAccumulator) >= 0.05 else { return }
@@ -794,7 +787,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let steps = min(3, max(1, Int(abs(mediaAccumulator) / 0.05)))
             for _ in 0..<steps {
                 guard MediaActions.scrub(forward: forward) else {
-                    reportFailure("Allow Accessibility for media control",
+                    reportFailure("Media control is unavailable",
                                   title: "Media", symbol: "waveform", side: .right)
                     return
                 }
@@ -806,7 +799,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard abs(skipAccumulator) >= 0.12 else { return }
             let forward = skipAccumulator < 0
             guard MediaActions.skip(forward: forward) else {
-                reportFailure("Allow Accessibility for track control",
+                reportFailure("Track control is unavailable",
                               title: "Track", symbol: "backward.end.fill", side: .right)
                 return
             }
@@ -820,10 +813,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sensitivity = sender.doubleValue
         UserDefaults.standard.set(sensitivity, forKey: "edgePilotSensitivity")
         sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
-    }
-
-    @objc private func openAccessibilitySettings() {
-        MediaActions.openAccessibilitySettings()
     }
 
     /// Session-wide timestamp of the last key-down. This is a public API that
@@ -968,6 +957,7 @@ extension AppDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         rawTouchMonitor.stop()
         pointerMonitor.stop()
+        keyboardBrightness.stop()
     }
 }
 

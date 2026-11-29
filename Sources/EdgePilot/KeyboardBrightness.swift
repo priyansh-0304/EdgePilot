@@ -1,0 +1,83 @@
+import Darwin
+import Foundation
+import ObjectiveC
+
+/// Direct keyboard backlight control through CoreBrightness. Reading the real
+/// level keeps the meter in sync at launch; setting is continuous, not keyed.
+final class KeyboardBrightness {
+    private typealias CopyIDs = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
+    private typealias GetLevel = @convention(c) (AnyObject, Selector, UInt64) -> Float
+    private typealias SetLevel = @convention(c) (AnyObject, Selector, Float, UInt64) -> Bool
+    private typealias GetAuto = @convention(c) (AnyObject, Selector, UInt64) -> Bool
+    private typealias SetAuto = @convention(c) (AnyObject, Selector, Bool, UInt64) -> Bool
+
+    private var handle: UnsafeMutableRawPointer?
+    private var klass: AnyClass?
+    private var client: NSObject?
+    private var keyboardID: UInt64?
+    private var originalAuto: Bool?
+    private var autoDisabled = false
+
+    @discardableResult
+    func start() -> Bool {
+        guard handle == nil else { return keyboardID != nil }
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_NOW),
+              let klass = NSClassFromString("KeyboardBrightnessClient") as? NSObject.Type else { return false }
+        let client = klass.init()
+        guard let imp = method(klass, "copyKeyboardBacklightIDs"),
+              let ids = unsafeBitCast(imp, to: CopyIDs.self)(client, NSSelectorFromString("copyKeyboardBacklightIDs"))?
+                  .takeRetainedValue() as? [NSNumber],
+              let first = ids.first else { return false }
+        self.handle = handle
+        self.klass = klass
+        self.client = client
+        keyboardID = first.uint64Value
+        if let autoImp = method(klass, "isAutoBrightnessEnabledForKeyboard:") {
+            originalAuto = unsafeBitCast(autoImp, to: GetAuto.self)(
+                client, NSSelectorFromString("isAutoBrightnessEnabledForKeyboard:"), keyboardID!)
+        }
+        return true
+    }
+
+    func level() -> Double? {
+        guard let client, let keyboardID, let klass,
+              let imp = method(klass, "brightnessForKeyboard:") else { return nil }
+        return Double(unsafeBitCast(imp, to: GetLevel.self)(
+            client, NSSelectorFromString("brightnessForKeyboard:"), keyboardID))
+    }
+
+    @discardableResult
+    func set(_ value: Double) -> Bool {
+        guard let client, let keyboardID, let klass else { return false }
+        // Auto brightness overrides a manual value, so take control once.
+        if !autoDisabled, let autoImp = method(klass, "enableAutoBrightness:forKeyboard:") {
+            _ = unsafeBitCast(autoImp, to: SetAuto.self)(
+                client, NSSelectorFromString("enableAutoBrightness:forKeyboard:"), false, keyboardID)
+            autoDisabled = true
+        }
+        guard let imp = method(klass, "setBrightness:forKeyboard:") else { return false }
+        return unsafeBitCast(imp, to: SetLevel.self)(
+            client, NSSelectorFromString("setBrightness:forKeyboard:"),
+            Float(min(1, max(0, value))), keyboardID)
+    }
+
+    func stop() {
+        if autoDisabled, let originalAuto, let client, let keyboardID, let klass,
+           let imp = method(klass, "enableAutoBrightness:forKeyboard:") {
+            _ = unsafeBitCast(imp, to: SetAuto.self)(
+                client, NSSelectorFromString("enableAutoBrightness:forKeyboard:"), originalAuto, keyboardID)
+        }
+        autoDisabled = false
+        client = nil
+        klass = nil
+        keyboardID = nil
+        if let handle { dlclose(handle) }
+        self.handle = nil
+    }
+
+    private func method(_ cls: AnyClass, _ name: String) -> IMP? {
+        let selector = NSSelectorFromString(name)
+        guard let found = class_getInstanceMethod(cls, selector) else { return nil }
+        return method_getImplementation(found)
+    }
+}

@@ -1,34 +1,32 @@
-import AppKit
-import ApplicationServices
-import CoreGraphics
-import IOKit.hidsystem
+import Darwin
+import Foundation
 
-/// Special-key posting for the actions that have no public setter. Posting to
-/// the HID tap requires Accessibility; the UI checks this before using them.
+/// Media commands sent through MediaRemote. This reaches the system's current
+/// now-playing app without posting synthetic key events or asking for
+/// Accessibility permission.
 enum MediaActions {
-    static var canPost: Bool { AXIsProcessTrusted() }
+    private typealias Send = @convention(c) (Int, Any?) -> Void
 
-    static func openAccessibilitySettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-    }
+    nonisolated(unsafe) private static let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW)
+    private static let rewind15 = 12
+    private static let forward15 = 13
+    private static let nextTrack = 4
+    private static let previousTrack = 5
 
-    private static func post(_ keyType: Int) -> Bool {
-        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(Int(keyType)), keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(Int(keyType)), keyDown: false) else { return false }
-        down.post(tap: CGEventTapLocation(rawValue: 0)!)
-        up.post(tap: CGEventTapLocation(rawValue: 0)!)
-        return true
-    }
-
-    static func keyboardLight(up: Bool) -> Bool {
-        post(Int(up ? NX_KEYTYPE_ILLUMINATION_UP : NX_KEYTYPE_ILLUMINATION_DOWN))
-    }
-
+    @discardableResult
     static func scrub(forward: Bool) -> Bool {
-        post(Int(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND))
+        send(forward ? forward15 : rewind15)
     }
 
+    @discardableResult
     static func skip(forward: Bool) -> Bool {
-        post(Int(forward ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS))
+        send(forward ? nextTrack : previousTrack)
+    }
+
+    private static func send(_ command: Int) -> Bool {
+        guard let handle, let symbol = dlsym(handle, "MRMediaRemoteSendCommand") else { return false }
+        let function = unsafeBitCast(symbol, to: Send.self)
+        function(command, nil)
+        return true
     }
 }

@@ -21,12 +21,11 @@ forced to Screen brightness and right to System volume at launch. Top and
 bottom are editable and default to Keyboard light and Media scrub.
 
 - Screen brightness and System volume use system setters and show a meter.
-- Keyboard light and media controls post special key events. They require
-  Accessibility permission; use the **Accessibility** button in the sidebar
-  to open the privacy pane. Each rebuild changes the ad-hoc signature, so the
-  grant may need to be renewed.
-- Media scrub sends fast-forward/rewind keys. Next / previous track sends
-  track-skip keys.
+- Keyboard light uses a private CoreBrightness client. The real level is read
+  at launch, and changes are continuous like brightness and volume.
+- Media scrub sends MediaRemote rewind/forward commands to the now-playing app.
+  Next / previous track sends track-skip commands. No Accessibility permission
+  is needed.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Gestures page.
@@ -34,7 +33,8 @@ bottom are editable and default to Keyboard light and Media scrub.
 
 Raw contacts come from Apple's private `MultitouchSupport` framework. A
 pointer-at-screen-edge fallback is available if raw monitoring cannot start;
-it needs Input Monitoring permission.
+it needs Input Monitoring permission. Keyboard light also uses a private
+framework and may break on future macOS releases.
 
 ## Diagnostics
 
