@@ -426,6 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         Log.lifecycle("Main window shown")
+        Log.lifecycle("Media keys available: \(MediaActions.canPostKeys)")
         updateInputStatus()
     }
 

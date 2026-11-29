@@ -302,3 +302,9 @@ The user reported that the lower trackpad area drove keyboard light even though 
 - **Media keys explained**: they exist because browsers ignore MediaRemote commands. With Accessibility granted, EdgePilot posts Left/Right arrows in browsers and media keys in other apps. `AXIsProcessTrusted()` remains false here, so only the MediaRemote path is active, which is why scrubbing did nothing.
 - The **Media keys** button now calls `AXIsProcessTrustedWithOptions` with the prompt option, so macOS should show the grant dialog directly instead of only opening System Settings. A literal option key is used because the Swift global constant is not concurrency-safe.
 - Build clean; installed and launched. Physical verification of edge mapping and keyboard/media behaviour still required.
+
+### Session update: 2026-11-30 (media targeting, permission visibility)
+
+Media keys were reported still inactive. Launch log now records `Media keys available: false`, confirming EdgePilot itself has not been granted Accessibility; checks run from the agent shell are not a proxy for the app. `MediaActions.scrub` now sends arrow keys with `CGEvent.postToPid` to a running browser (active one preferred), so scrubbing works even when EdgePilot's window is frontmost. MediaRemote remains the no-permission fallback.
+
+The user also reported cursor movement during edge gestures and said it is annoying, reversing an earlier instruction to leave the cursor alone. No cursor code changed yet; two options need a decision: a modifying event tap, which needs Accessibility, or `CGAssociateMouseAndMouseCursorPosition(false)` during contact, which needs no permission but can jump on release.
