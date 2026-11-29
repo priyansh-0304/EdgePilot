@@ -33,7 +33,6 @@ final class RawTouchMonitor {
     private struct ActiveContact {
         let edge: String
         var lastAlong: Double
-        var lastMove: Double
         var accepted: Bool
     }
 
@@ -41,9 +40,6 @@ final class RawTouchMonitor {
     private static let touchStride = 0x60
     private static let edgeBand = 0.055
     private static let cornerCutoff = 0.14
-    /// A contact that has not moved for this long is treated as resting, not
-    /// as part of a swipe.
-    private static let idleTimeout = 0.8
     /// A contact that appears this soon after a keystroke is treated as a palm.
     private static let typingWindow = 1.0
 
@@ -137,7 +133,6 @@ final class RawTouchMonitor {
 
     private func consume(device: Device, data: UnsafeRawPointer, count: Int) {
         let key = UInt(bitPattern: device)
-        let now = ProcessInfo.processInfo.systemUptime
         let typing = Self.typingRecently()
         var contacts = contactsByDevice[key, default: [:]]
         var present = Set<Int32>()
@@ -175,20 +170,11 @@ final class RawTouchMonitor {
             if var active = contacts[identifier], active.edge == edge {
                 let delta = along - active.lastAlong
                 active.lastAlong = along
-                if abs(delta) >= 0.0005 {
-                    // A contact that has been sitting still is a resting palm:
-                    // it must lift and be re-placed before it drives a control.
-                    if now - active.lastMove > Self.idleTimeout { active.accepted = false }
-                    if active.accepted {
-                        active.lastMove = now
-                        if abs(delta) >= 0.002 { onDelta?(edge, delta) }
-                    }
-                }
                 contacts[identifier] = active
+                if active.accepted, abs(delta) >= 0.002 { onDelta?(edge, delta) }
             } else {
                 // A palm landing on the edge mid-sentence is not a swipe.
                 contacts[identifier] = ActiveContact(edge: edge, lastAlong: along,
-                                                     lastMove: now,
                                                      accepted: !typing && !palmContacts.contains(identifier))
             }
         }

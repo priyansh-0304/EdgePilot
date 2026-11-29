@@ -249,3 +249,11 @@ Screen Recording access was granted to the host terminal, so `screencapture -x` 
 - The widened sidebar is readable, and the preview heading renders without the previous constraint break.
 
 Cursor suppression during edge gestures remains an open question. Two mechanisms were presented: a modifying CoreGraphics event tap, which needs Accessibility or Input Monitoring permission, or `CGAssociateMouseAndMouseCursorPosition(false)` during contact, which needs no new permission but is deprecated and may jump the cursor on release. The user has not chosen yet.
+
+### Session update: 2026-11-30 (held contact motion restored, cursor left alone)
+
+Visual capture confirmed the meter stayed up while held, but the user reported that moving the finger after a pause no longer changed the level; they had to lift and re-place the finger. Cause: the 0.8 s idle rule from the previous palm attempt permanently marked a still contact as a palm. Removed `idleTimeout`, `ActiveContact.lastMove` and the movement-threshold branch. A contact now keeps emitting deltas for as long as it stays in the edge band. Palm rejection remains latched only to typing: contacts seen during a typing window are rejected until they lift.
+
+The user asked to leave cursor behaviour unchanged, so no event tap or cursor-disassociation code was added.
+
+Build clean; installed and launched successfully. The held-then-move behaviour still needs a physical retest.
