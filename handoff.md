@@ -257,3 +257,16 @@ Visual capture confirmed the meter stayed up while held, but the user reported t
 The user asked to leave cursor behaviour unchanged, so no event tap or cursor-disassociation code was added.
 
 Build clean; installed and launched successfully. The held-then-move behaviour still needs a physical retest.
+
+### Session update: 2026-11-30 (top/bottom actions, sensitivity, preview, spacing)
+
+The user asked for the remaining features, specifically keyboard backlight and media scrub, and a more spaced, better aligned window. Per the answer to the clarifying question, no event tap or cursor disassociation was added; cursor behaviour is unchanged.
+
+- **`MediaActions.swift` added.** It posts special keys through `CGEvent` at the HID tap using `NX_KEYTYPE_ILLUMINATION_UP/DOWN`, `NX_KEYTYPE_FAST/REWIND` and `NX_KEYTYPE_NEXT/PREVIOUS`. Posting needs Accessibility; `AXIsProcessTrusted()` gates it and a new **Accessibility** sidebar button opens the privacy pane. `MediaActions.canPost` controls the button's visibility.
+- **Top/bottom actions wired in `applyInput`.** Keyboard light accumulates deltas and posts illumination keys in steps of about 0.06, persisting `edgePilotKeyboard` and showing the meter with `light.max`. Media scrub posts fast-forward/rewind keys in steps of about 0.05. Next/previous track posts skip keys at a 0.12 threshold. Failures use `reportFailure`, so a missing permission is visible in the meter and log. All actions multiply incoming deltas by the new sensitivity.
+- **Gesture sensitivity slider** on the Gestures page now writes `edgePilotSensitivity`; the readout updates live.
+- **Preview gestures** now runs a 1.6 s simulated gesture stream against the selected edge instead of only changing the button title.
+- **Window spacing increased**: content window 960 x 680, content gutters 28 to 34 pt, card gaps 14/16 to 18/20 pt, sidebar brand and nav shifted down, footer lowered. Visual check via `screencapture` shows the new layout renders with no constraint conflicts.
+- `README.md` rewritten to match current behaviour, permissions and diagnostics.
+
+**Not verified:** keyboard light and media keys need Accessibility permission, which is not granted in this environment, so their hardware effect is untested. Sensitivity, preview and spacing compile and render, but gesture-level feel still needs a physical test. `AXIsProcessTrusted()` returned false here, consistent with the visible Accessibility button.

@@ -354,8 +354,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var typingGuardEnabled = true
     private var requiresInputMonitoring = false
     private var inputSettingsButton: NSButton!
+    private var accessibilityButton: NSButton!
     private var currentBrightness = 0.5
     private var currentVolume = 0.5
+    private var currentKeyboard = 0.5
+    private var keyboardAccumulator = 0.0
+    private var mediaAccumulator = 0.0
+    private var skipAccumulator = 0.0
+    private var sensitivity = 1.0
+    private var sensitivityLabel: NSTextField?
+    private var previewTask: Task<Void, Never>?
     private var lastActionFailure: String?
     private var inputEnabled = false
     private var inputStatus: NSTextField!
@@ -380,16 +388,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
         currentBrightness = (UserDefaults.standard.object(forKey: "edgePilotBrightness") as? Double) ?? 0.5
         currentVolume = (UserDefaults.standard.object(forKey: "edgePilotVolume") as? Double) ?? 0.5
+        currentKeyboard = (UserDefaults.standard.object(forKey: "edgePilotKeyboard") as? Double) ?? 0.5
+        sensitivity = (UserDefaults.standard.object(forKey: "edgePilotSensitivity") as? Double) ?? 1.0
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         Log.lifecycle("Launched \(version) from \(Bundle.main.bundlePath); brightness \(currentBrightness), volume \(currentVolume)")
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 680),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         window.title = "EdgePilot"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = Ink.background
-        window.minSize = NSSize(width: 820, height: 600)
+        window.minSize = NSSize(width: 880, height: 620)
         buildWindow()
         rawTouchMonitor.onDelta = { [weak self] edgeName, delta in
             DispatchQueue.main.async {
@@ -412,6 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         Log.lifecycle("Main window shown")
+        updateInputStatus()
     }
 
     private func buildWindow() {
@@ -450,7 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let brand = horizontal([brandIcon, brandText], spacing: 10)
         add(brand, to: side, constraints: [
             brand.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 19), brand.trailingAnchor.constraint(lessThanOrEqualTo: side.trailingAnchor, constant: -12),
-            brand.topAnchor.constraint(equalTo: side.topAnchor, constant: 49), brand.heightAnchor.constraint(equalToConstant: 38)
+            brand.topAnchor.constraint(equalTo: side.topAnchor, constant: 54), brand.heightAnchor.constraint(equalToConstant: 38)
         ])
 
         let nav = vertical([], spacing: 5)
@@ -471,7 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         add(nav, to: side, constraints: [
             nav.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12), nav.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12),
-            nav.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 30)
+            nav.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 36)
         ])
 
         let statusDot = NSView(); statusDot.wantsLayer = true; statusDot.layer?.backgroundColor = Ink.blue.cgColor; statusDot.layer?.cornerRadius = 3
@@ -485,7 +496,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inputSettingsButton = NSButton(title: "Settings", target: self, action: #selector(openInputMonitoringSettings))
         inputSettingsButton.isBordered = false; inputSettingsButton.font = .systemFont(ofSize: 10, weight: .semibold); inputSettingsButton.contentTintColor = Ink.blue
         inputSettingsButton.isHidden = true
-        let buttonRow = horizontal([inputSettingsButton, inputButton], spacing: 10)
+        accessibilityButton = NSButton(title: "Accessibility", target: self, action: #selector(openAccessibilitySettings))
+        accessibilityButton.isBordered = false; accessibilityButton.font = .systemFont(ofSize: 10, weight: .semibold); accessibilityButton.contentTintColor = Ink.blue
+        accessibilityButton.isHidden = true
+        let buttonRow = horizontal([inputSettingsButton, accessibilityButton, inputButton], spacing: 10)
         let statusWrap = NSView(); statusWrap.wantsLayer = true; statusWrap.layer?.backgroundColor = Ink.panel.cgColor; statusWrap.layer?.cornerRadius = 8
         // Pinned on both sides so the status wraps to a second line instead of
         // being squeezed out of view by the buttons.
@@ -525,19 +539,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         previewButton.imagePosition = .imageLeading; previewButton.bezelStyle = .rounded; previewButton.contentTintColor = .white
         previewButton.wantsLayer = true; previewButton.layer?.backgroundColor = Ink.blue.cgColor
         let header = horizontal([headerText, spacer(), previewButton], spacing: 12)
-        add(header, to: content, constraints: [header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28), header.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28), header.topAnchor.constraint(equalTo: content.topAnchor, constant: 34), header.heightAnchor.constraint(equalToConstant: 46)])
+        add(header, to: content, constraints: [header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34), header.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34), header.topAnchor.constraint(equalTo: content.topAnchor, constant: 38), header.heightAnchor.constraint(equalToConstant: 46)])
 
         let map = makeTrackpadMap()
         let editor = makeAssignmentPanel()
-        let top = horizontal([map, editor], spacing: 14)
-        add(top, to: content, constraints: [top.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28), top.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28), top.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 20), top.heightAnchor.constraint(equalToConstant: 236)])
+        let top = horizontal([map, editor], spacing: 18)
+        add(top, to: content, constraints: [top.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34), top.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34), top.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24), top.heightAnchor.constraint(equalToConstant: 236)])
         map.widthAnchor.constraint(equalTo: top.widthAnchor, multiplier: 0.53).isActive = true
 
         let preview = makePreviewPanel()
-        add(preview, to: content, constraints: [preview.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28), preview.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28), preview.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 16), preview.heightAnchor.constraint(equalToConstant: 112)])
+        add(preview, to: content, constraints: [preview.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34), preview.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34), preview.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 20), preview.heightAnchor.constraint(equalToConstant: 112)])
 
         let toggles = makeToggleRow()
-        add(toggles, to: content, constraints: [toggles.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28), toggles.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28), toggles.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 14), toggles.heightAnchor.constraint(equalToConstant: 68)])
+        add(toggles, to: content, constraints: [toggles.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34), toggles.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34), toggles.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 18), toggles.heightAnchor.constraint(equalToConstant: 68)])
         updateAssignment()
     }
 
@@ -720,6 +734,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateInputStatus() {
         inputSettingsButton.isHidden = !requiresInputMonitoring
+        accessibilityButton.isHidden = MediaActions.canPost
         guard inputEnabled else { return }
         if usingPointerFallback {
             inputStatus.stringValue = typingGuardEnabled ? "Pointer fallback; typing guard on" : "Pointer fallback active"
@@ -729,12 +744,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyInput(edge: Edge, delta: Double) {
-        guard inputEnabled, let action = assignments[edge] else { return }
+        guard inputEnabled || previewing, let action = assignments[edge] else { return }
         if typingRecently() { return }
+        let scaled = delta * sensitivity
 
         switch action {
         case .volume:
-            let level = min(1, max(0, currentVolume - delta))
+            let level = min(1, max(0, currentVolume - scaled))
             if SystemActions.setVolume(level) {
                 currentVolume = level
                 lastActionFailure = nil
@@ -745,7 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                               title: "Volume", symbol: "speaker.wave.2.fill", side: .right)
             }
         case .brightness:
-            let level = min(1, max(0, currentBrightness - delta))
+            let level = min(1, max(0, currentBrightness - scaled))
             if SystemActions.setScreenBrightness(level) {
                 currentBrightness = level
                 lastActionFailure = nil
@@ -755,10 +771,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 reportFailure("Display brightness control is unavailable",
                               title: "Brightness", symbol: "sun.max.fill", side: .left)
             }
+        case .keyboard:
+            keyboardAccumulator += scaled
+            guard abs(keyboardAccumulator) >= 0.06 else { return }
+            let increase = keyboardAccumulator < 0
+            let steps = min(4, max(1, Int(abs(keyboardAccumulator) / 0.06)))
+            for _ in 0..<steps {
+                guard MediaActions.keyboardLight(up: increase) else {
+                    reportFailure("Allow Accessibility for keyboard light",
+                                  title: "Keyboard light", symbol: "light.max", side: .left)
+                    return
+                }
+            }
+            keyboardAccumulator = 0
+            currentKeyboard = min(1, max(0, currentKeyboard + (increase ? 1 : -1) * 0.06 * Double(steps)))
+            UserDefaults.standard.set(currentKeyboard, forKey: "edgePilotKeyboard")
+            levelHUD.show(title: "Keyboard light", symbol: "light.max", value: currentKeyboard, side: .left)
+        case .media:
+            mediaAccumulator += scaled
+            guard abs(mediaAccumulator) >= 0.05 else { return }
+            let forward = mediaAccumulator < 0
+            let steps = min(3, max(1, Int(abs(mediaAccumulator) / 0.05)))
+            for _ in 0..<steps {
+                guard MediaActions.scrub(forward: forward) else {
+                    reportFailure("Allow Accessibility for media control",
+                                  title: "Media", symbol: "waveform", side: .right)
+                    return
+                }
+            }
+            mediaAccumulator = 0
+            inputStatus.stringValue = forward ? "Scrubbing forward" : "Scrubbing backward"
+        case .skip:
+            skipAccumulator += scaled
+            guard abs(skipAccumulator) >= 0.12 else { return }
+            let forward = skipAccumulator < 0
+            guard MediaActions.skip(forward: forward) else {
+                reportFailure("Allow Accessibility for track control",
+                              title: "Track", symbol: "backward.end.fill", side: .right)
+                return
+            }
+            skipAccumulator = 0
+            inputStatus.stringValue = forward ? "Next track" : "Previous track"
         case .off: break
-        case .keyboard, .media, .skip:
-            inputStatus.stringValue = "\(action.rawValue) isn't connected yet"
         }
+    }
+
+    @objc private func changeSensitivity(_ sender: NSSlider) {
+        sensitivity = sender.doubleValue
+        UserDefaults.standard.set(sensitivity, forKey: "edgePilotSensitivity")
+        sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
+    }
+
+    @objc private func openAccessibilitySettings() {
+        MediaActions.openAccessibilitySettings()
     }
 
     /// Session-wide timestamp of the last key-down. This is a public API that
@@ -793,8 +858,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func togglePreview() {
         previewing.toggle()
+        previewTask?.cancel()
         previewButton.title = previewing ? "  Stop preview" : "  Preview gestures"
         previewButton.image = NSImage(systemSymbolName: previewing ? "stop.fill" : "play.fill", accessibilityDescription: nil)
+        guard previewing else { return }
+        previewTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled, self.previewing else { return }
+                self.applyInput(edge: self.selectedEdge, delta: 0.03)
+            }
+            self.previewing = false
+            self.previewButton.title = "  Preview gestures"
+            self.previewButton.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
+        }
     }
 
     @objc private func updatePreviewValue(_ sender: NSSlider) {
@@ -819,10 +897,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ? [("Swipe sensitivity", "How far to move for a full adjustment", "62%"), ("Corner taps", "Tap near a corner for a secondary action", "On"), ("Typing guard", "Pause briefly after keyboard input", "On")]
             : [("Everyday", "Volume, brightness and media", "ACTIVE"), ("Quiet hours", "Keyboard light and softer feedback", "•••")]
         var previous: NSView = stack
-        for (name, detail, value) in rows {
+        for (index, item) in rows.enumerated() {
+            let (name, detail, value) = item
             let tile = card(); tile.layer?.cornerRadius = 10
             let copy = vertical([label(name, size: 12, color: Ink.white, weight: .semibold), label(detail, size: 10, color: Ink.muted)], spacing: 4)
-            let tail = label(value, size: 10, color: value == "ACTIVE" ? Ink.blue : Ink.muted, weight: .medium)
+            let tail: NSView
+            if page == "Gestures", index == 0 {
+                let slider = NSSlider(value: sensitivity, minValue: 0.4, maxValue: 2.5, target: self, action: #selector(changeSensitivity(_:)))
+                slider.isContinuous = true; slider.controlSize = .small
+                slider.widthAnchor.constraint(equalToConstant: 110).isActive = true
+                let readout = label("\(Int(sensitivity * 100))%", size: 10, color: Ink.blue, weight: .medium)
+                readout.widthAnchor.constraint(equalToConstant: 38).isActive = true
+                sensitivityLabel = readout
+                tail = horizontal([slider, readout], spacing: 8)
+            } else {
+                tail = label(value, size: 10, color: value == "ACTIVE" ? Ink.blue : Ink.muted, weight: .medium)
+            }
             let line = horizontal([copy, spacer(), tail], spacing: 16)
             add(line, to: tile, constraints: [line.leadingAnchor.constraint(equalTo: tile.leadingAnchor, constant: 15), line.trailingAnchor.constraint(equalTo: tile.trailingAnchor, constant: -15), line.centerYAnchor.constraint(equalTo: tile.centerYAnchor)])
             add(tile, to: content, constraints: [tile.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28), tile.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28), tile.topAnchor.constraint(equalTo: previous.bottomAnchor, constant: 15), tile.heightAnchor.constraint(equalToConstant: 58)])

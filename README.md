@@ -2,26 +2,51 @@
 
 An independent macOS edge-control prototype with original branding and code.
 
-## Build and launch
+## Build and install
 
-Requires macOS 13 or later and the Swift command line tools.
+Requires macOS 13 or later and the Swift command line tools. Xcode is not needed.
 
 ```sh
 bash Scripts/build-app.sh
-open build/EdgePilot.app
+open ~/Applications/EdgePilot.app
 ```
 
-To run the app from a macOS application target, install Xcode and open `EdgePilot.xcodeproj`. Select the `EdgePilot` scheme and press Run. This environment currently has only the Command Line Tools, so the Swift package build works but launching its hand-built `.app` bundle has not been verified here.
+The script builds `build/EdgePilot.app`, signs it ad hoc, and installs it to
+`~/Applications/EdgePilot.app`. An Xcode project is also included.
 
-## Working now
+## Controls
 
-- Configure and persist a separate action for each trackpad edge.
-- Enable raw trackpad contact monitoring through the macOS `MultitouchSupport` private framework.
-- Swipe along an edge to adjust the default output volume or built-in display brightness.
-- Fall back to global pointer-at-screen-edge input if raw trackpad monitoring cannot start.
+Swipe along a physical trackpad edge to change the assigned level. Left is
+forced to Screen brightness and right to System volume at launch. Top and
+bottom are editable and default to Keyboard light and Media scrub.
 
-For a basic hardware check, assign System volume to an edge, click Enable, and swipe along that physical trackpad edge. The right edge is assigned to volume by default; the left edge is assigned to display brightness.
+- Screen brightness and System volume use system setters and show a meter.
+- Keyboard light and media controls post special key events. They require
+  Accessibility permission; use the **Accessibility** button in the sidebar
+  to open the privacy pane. Each rebuild changes the ad-hoc signature, so the
+  grant may need to be renewed.
+- Media scrub sends fast-forward/rewind keys. Next / previous track sends
+  track-skip keys.
+- Typing guard pauses gestures briefly after a keystroke. It uses a public
+  API and needs no Input Monitoring permission.
+- Gesture sensitivity is adjustable on the Gestures page.
+- Preview gestures drives the selected edge with simulated deltas.
+
+Raw contacts come from Apple's private `MultitouchSupport` framework. A
+pointer-at-screen-edge fallback is available if raw monitoring cannot start;
+it needs Input Monitoring permission.
+
+## Diagnostics
+
+```sh
+/usr/bin/log show --last 5m --info \
+  --predicate 'subsystem == "com.edgepilot.local"' --style compact
+```
 
 ## Limits
 
-Raw contacts use an undocumented Apple framework and may break on future macOS releases. The pointer fallback needs Input Monitoring permission. The edge assignment UI currently performs volume and display-brightness actions; keyboard illumination and media actions are labeled but not connected. Gesture tuning, corner taps, profile switching, and the preview slider are still prototypes. This is an independent implementation and does not include Fader code or assets.
+Private frameworks and fixed contact offsets may break on future macOS
+releases. Keyboard light and media behaviour depends on the connected
+hardware and the frontmost app. Corner taps and profiles are visual prototypes.
+Startup uses the last values EdgePilot set, or 50% on first run; it does not
+read the live system level.
