@@ -1,6 +1,13 @@
 {
   "version": 2,
   "skills": {
+    "agent-reach": {
+      "source": "Panniantong/Agent-Reach",
+      "commit": "8d9ecc1f5521fe7d223cde782aaa4005695e2671",
+      "sourceType": "github",
+      "skillPath": "agent_reach/skill/SKILL.md",
+      "computedHash": "871e4c85834be6bbfccd9e71a4c9c61b308cd33dca7fa7ad58022cd387d600b6"
+    },
     "cavecrew": {
       "source": "JuliusBrussee/caveman",
       "commit": "a8c62ab1661162dab985d7a0473a1d0ee122624c",
