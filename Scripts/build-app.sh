@@ -7,6 +7,9 @@ cd "$project_root"
 # Single source of truth for the icon resource name; must match
 # CFBundleIconFile in Resources/Info.plist.
 icon_name="EdgePilotMark"
+# A stable local identity keeps macOS TCC grants across rebuilds. Ad-hoc
+# signing changes the cdhash every build and drops Accessibility permission.
+sign_identity="${EDGEPILOT_SIGN_IDENTITY:-EdgePilot Local}"
 
 swift build --disable-sandbox
 
@@ -30,7 +33,7 @@ done
 python3 Scripts/make-icns.py "$iconset" "Resources/${icon_name}.icns"
 cp "Resources/${icon_name}.icns" "$app/Contents/Resources/${icon_name}.icns"
 printf 'APPL????' > "$app/Contents/PkgInfo"
-codesign --force --deep --sign - "$app"
+codesign --force --deep --sign "$sign_identity" "$app"
 echo "Built $app"
 
 # Install over the running copy, but never leave a stale process behind: an

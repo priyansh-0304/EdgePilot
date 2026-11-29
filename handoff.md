@@ -332,3 +332,12 @@ The user uses Brave and Spotify, and reported that the keyboard bar can read 0 w
 The user reported media scrubbing ran opposite to finger motion: moving left fast-forwarded, moving right rewound. For horizontal edges `along = x`, so rightward motion makes the accumulator positive. `applyInput` had treated a negative accumulator as forward. Flipped both `.media` and `.skip` to use `accumulator > 0`, so rightward motion now moves forward and leftward rewinds.
 
 Build succeeded. `open` returned LaunchServices error -600 once after the bundle was replaced; `open -n` launched the installed copy successfully. Launch log still reports `Media keys available: false, cursor guard available: false`, so the working media path in the user's session appears to be MediaRemote, not synthetic keys; the direction fix applies to both. Cursor suppression remains inactive until Accessibility is granted.
+
+### Session update: 2026-11-30 (stable code signing)
+
+The user asked whether Accessibility must be granted after every launch. It must not, but ad-hoc signing had been invalidating the grant on every rebuild because the cdhash changed. The user chose stable signing.
+
+- Created a self-signed code-signing identity named `EdgePilot Local` (CN=EdgePilot Local, codeSigning EKU) imported into the login keychain and trusted in the user domain. `security find-identity -v -p codesigning` reports it as valid.
+- `Scripts/build-app.sh` now signs with `${EDGEPILOT_SIGN_IDENTITY:-EdgePilot Local}` instead of ad-hoc. The designated requirement is now `identifier "com.edgepilot.local" and certificate root = H"ae9b..."`, which is stable across builds. `codesign --verify --deep --strict` passes.
+- The private key is only in this machine's login keychain, not in the repository. A new machine needs a new identity.
+- One re-grant is still required now because the signature changed. The installed app launched and logged `Media keys available: false, cursor guard available: false`; after the user adds `~/Applications/EdgePilot.app` in Privacy & Security > Accessibility and relaunches, both should be true and should stay true across future builds.

@@ -11,7 +11,8 @@ bash Scripts/build-app.sh
 open ~/Applications/EdgePilot.app
 ```
 
-The script builds `build/EdgePilot.app`, signs it ad hoc, and installs it to
+The script builds `build/EdgePilot.app`, signs it with the local
+`EdgePilot Local` identity, and installs it to
 `~/Applications/EdgePilot.app`. An Xcode project is also included.
 
 ## Controls
@@ -30,7 +31,9 @@ bottom are editable and default to Keyboard light and Media scrub.
   Edge directly, so it works even when EdgePilot is frontmost. The same
   permission enables pointer-event suppression during
   edge gestures, so the cursor stays still while adjusting a level. Relaunch
-  after granting.
+  after granting. The stable signing identity keeps this grant across builds;
+  only the first grant is needed on a machine. `EDGEPILOT_SIGN_IDENTITY` can
+  override the identity name.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Gestures page.
