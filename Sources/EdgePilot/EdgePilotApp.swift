@@ -144,6 +144,7 @@ private final class LevelHUD {
     private var hideTask: Task<Void, Never>?
     private var side: HUDSide = .left
     private var generation = 0
+    private var heldSides: Set<HUDSide> = []
 
     private static let width: CGFloat = 78
     private static let height: CGFloat = 250
@@ -192,6 +193,27 @@ private final class LevelHUD {
         panel.displayIfNeeded()
         panel.orderFrontRegardless()
 
+        if heldSides.isEmpty {
+            scheduleHide()
+        } else {
+            hideTask?.cancel()
+            hideTask = nil
+        }
+    }
+
+    /// A contact resting on an edge keeps its meter up. The hide countdown
+    /// starts only after every held edge is released.
+    func setHeld(_ side: HUDSide, held: Bool) {
+        if held { heldSides.insert(side) } else { heldSides.remove(side) }
+        if held {
+            hideTask?.cancel()
+            hideTask = nil
+        } else if heldSides.isEmpty {
+            scheduleHide()
+        }
+    }
+
+    private func scheduleHide() {
         hideTask?.cancel()
         hideTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
@@ -376,6 +398,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         pointerMonitor.onDelta = { [weak self] edge, delta in self?.applyInput(edge: edge, delta: delta) }
+        rawTouchMonitor.onEdgePresence = { [weak self] edge, active in
+            Task { @MainActor in
+                guard let self else { return }
+                switch edge {
+                case "Left edge": self.levelHUD.setHeld(.left, held: active)
+                case "Right edge": self.levelHUD.setHeld(.right, held: active)
+                default: break
+                }
+            }
+        }
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -630,6 +662,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inputButton.title = "Enable"
             inputStatus.stringValue = "Input is off"
             inputSettingsButton.isHidden = true
+            levelHUD.setHeld(.left, held: false)
+            levelHUD.setHeld(.right, held: false)
         } else {
             do {
                 try rawTouchMonitor.start()

@@ -188,6 +188,14 @@ Phase 0 (ground truth) and Phase 1 (core control correctness) of the agreed plan
 - `README.md` is still stale and `AGENTS.md` does not exist.
 - The corrupt-preferences crash loop has no guard. A launch-time validation that backs up and resets an unreadable preferences domain would close it.
 
+## 14. Session update: 2026-11-30
+
+- The user requested Caveman and the `karpathy-guidelines` skill. Node.js 22.23.2 is present.
+- npm network access is unavailable in this shell: `npm ping --fetch-timeout=5000 --fetch-retries=0` returned `ENOTFOUND registry.npmjs.org`. The Caveman CLI (`npx @caveman-ai/cli@latest`) and the user's `npx skills add multica-ai/andrej-karpathy-skills --skill karpathy-guidelines` command could not download packages.
+- Project-local skill files now exist at `.agents/skills/caveman/SKILL.md` and `.agents/skills/karpathy-guidelines/SKILL.md`, copied from their public GitHub raw sources. They are project scoped, not installed in `~/.codex/skills`. Continue applying their concise, simple, surgical guidance in this project.
+- Latest EdgePilot source uses `EdgePilotMark.icns` as the uniquely named bundle icon, bundle version 2, explicit app icon assignment at launch, and a 72 px HUD card whose outer side is square and placed against `NSScreen.frame` edge. The latest build succeeded and the installed bundle's signature and icon resource were checked. A physical gesture still needs to confirm the HUD.
+- When npm DNS works, install Caveman CLI with `npx @caveman-ai/cli@latest` (Node 22.13+ required), then disable its default telemetry with `caveman telemetry off` if the user wants local-only usage. The CLI itself is not installed yet.
+
 ### Session update: 2026-11-30 (typing guard, sidebar, HUD)
 
 Requested by the user: install the `karpathy-guidelines` skill and use it from now on; fix the weak typing guard; fix the sidebar being too narrow to read; and redo the on-screen meter boxes, which were misaligned and needed to be white.
@@ -219,3 +227,14 @@ User feedback: the boxes look right but are too broad; the sidebar is now readab
 ### Session update: 2026-11-30 (caveman skills installed)
 
 The user installed the skill bundle from `https://github.com/JuliusBrussee/caveman` with `npx skills add` and asked for it to be used from now on. It copied 22 skills into `.agents/skills/`, including `caveman`, `cavecrew`, `caveman-commit`, `caveman-compress`, `caveman-discover`, `caveman-evidence-review`, `caveman-explore`, `caveman-help`, `caveman-learn`, `caveman-manage`, `caveman-optimize`, `caveman-review`, `caveman-setup`, `caveman-stats`, `investigate-first`, `lean-build`, `megacave`, `migration`, `safe-refactor`, `surgical-patch`, `ultracave` and `verify-and-stop`. The main `caveman` skill is a terse chat voice that persists until the user says "stop caveman" or "normal mode"; it does not change code, comments, commits or documentation. `AGENTS.md` now records both this and the karpathy-guidelines requirement. The installed files were reviewed: no destructive commands or credential exfiltration were found. The `caveman-compress` scripts reference API keys only for their own summarisation feature and are not used by the app.
+
+### Session update: 2026-11-30 (hold meters during contact, palm latch)
+
+User reported that meters vanished while a finger still rested on the edge, and that the previous palm heuristics did not stop gestures during typing. Work followed the installed `surgical-patch`, `lean-build` and `verify-and-stop` skills: narrow fix at the layer owning the behaviour, no unrelated cleanup, focused build and launch checks only.
+
+- **Meters now stay visible while an accepted edge contact is present.** `RawTouchMonitor` publishes edge presence through `onEdgePresence`, derived from accepted contacts only, so a rejected palm cannot hold a meter. `LevelHUD.setHeld(_:held:)` cancels the hide countdown for that side; the 1.5 s countdown plus the 0.3 s slide-and-fade starts only after every held edge is released. Disabling input releases both holds. Pointer-fallback presence is not published; this applies to the raw trackpad path.
+- **Palm rejection latched to typing.** On the transition into a typing window, every contact already tracked on the device is marked unaccepted, and contact IDs seen while typing are kept in `palmContactsByDevice` until they lift. A contact can only be accepted if it appeared outside a typing window and was never seen during one. This replaces reliance on the idle timer alone, which failed because small continuous palm jitter kept refreshing `lastMove`.
+- Presence callbacks are invoked synchronously from the monitor callback and hop to the main actor with `Task { @MainActor ... }` in `AppDelegate`, which keeps Swift 6 region isolation satisfied.
+- Build is clean apart from the known CommandLineTools linker search-path warnings. Installed copy launches, logs `Main window shown`, and reports no Auto Layout conflicts.
+
+**Not verified:** no physical gesture test was possible; screen capture is unavailable to the agent. The user must confirm that the meter stays up during a held swipe, that it animates away after lifting, and that typing with a palm on the edge no longer moves volume or brightness. If palm rejection now over-blocks, `RawTouchMonitor.typingWindow` is the value to shorten; if it still under-blocks, contact-size filtering is the next mechanism, which needs logging first to calibrate a threshold.

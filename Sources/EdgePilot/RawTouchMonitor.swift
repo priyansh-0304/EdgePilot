@@ -21,6 +21,7 @@ final class RawTouchMonitor {
     }
 
     var onDelta: ((String, Double) -> Void)?
+    var onEdgePresence: ((String, Bool) -> Void)?
 
     private typealias Device = UnsafeMutableRawPointer
     private typealias DeviceList = @convention(c) () -> Unmanaged<CFArray>?
@@ -54,6 +55,9 @@ final class RawTouchMonitor {
     private var startDevice: DeviceControl?
     private var stopDevice: DeviceControl?
     private var contactsByDevice: [UInt: [Int32: ActiveContact]] = [:]
+    private var palmContactsByDevice: [UInt: Set<Int32>] = [:]
+    private var activeEdgesByDevice: [UInt: Set<String>] = [:]
+    private var wasTyping = false
 
     func start() throws {
         guard framework == nil else { return }
@@ -107,6 +111,9 @@ final class RawTouchMonitor {
         }
         devices.removeAll()
         contactsByDevice.removeAll()
+        palmContactsByDevice.removeAll()
+        activeEdgesByDevice.removeAll()
+        wasTyping = false
         retainedDeviceList = nil
         if Self.activeMonitor === self { Self.activeMonitor = nil }
         if let framework { dlclose(framework) }
@@ -131,8 +138,22 @@ final class RawTouchMonitor {
     private func consume(device: Device, data: UnsafeRawPointer, count: Int) {
         let key = UInt(bitPattern: device)
         let now = ProcessInfo.processInfo.systemUptime
+        let typing = Self.typingRecently()
         var contacts = contactsByDevice[key, default: [:]]
         var present = Set<Int32>()
+        var palmContacts = palmContactsByDevice[key, default: []]
+
+        // When typing begins, every contact already on the pad is a resting
+        // palm. Latch it out until it lifts, so it cannot fire in a key gap.
+        if typing && !wasTyping {
+            for identifier in contacts.keys {
+                guard var contact = contacts[identifier] else { continue }
+                contact.accepted = false
+                contacts[identifier] = contact
+            }
+            palmContacts.formUnion(present)
+        }
+        wasTyping = typing
 
         for index in 0..<count {
             let touch = data.advanced(by: index * Self.touchStride)
@@ -143,6 +164,7 @@ final class RawTouchMonitor {
             guard identifier >= 0, ((phase & 0xffff_fffe) == 4),
                   x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { continue }
             present.insert(identifier)
+            if typing { palmContacts.insert(identifier) }
 
             let classification = Self.classify(x: x, y: y)
             guard let (edge, along) = classification else {
@@ -166,14 +188,30 @@ final class RawTouchMonitor {
             } else {
                 // A palm landing on the edge mid-sentence is not a swipe.
                 contacts[identifier] = ActiveContact(edge: edge, lastAlong: along,
-                                                     lastMove: now, accepted: !Self.typingRecently())
+                                                     lastMove: now,
+                                                     accepted: !typing && !palmContacts.contains(identifier))
             }
         }
 
+        palmContacts = palmContacts.intersection(present)
         for identifier in contacts.keys where !present.contains(identifier) {
             contacts.removeValue(forKey: identifier)
         }
         contactsByDevice[key] = contacts
+        palmContactsByDevice[key] = palmContacts
+        publishPresence(key: key, edges: Set(contacts.values.filter { $0.accepted }.map(\.edge)))
+    }
+
+    private func publishPresence(key: UInt, edges: Set<String>) {
+        let before = activeEdgesByDevice
+        activeEdgesByDevice[key] = edges
+        for edge in (before[key] ?? []).symmetricDifference(edges) {
+            let wasActive = before.values.contains { $0.contains(edge) }
+            let isActive = activeEdgesByDevice.values.contains { $0.contains(edge) }
+            if wasActive != isActive {
+                self.onEdgePresence?(edge, isActive)
+            }
+        }
     }
 
     private static func typingRecently() -> Bool {
