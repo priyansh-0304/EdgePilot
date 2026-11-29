@@ -4,6 +4,11 @@ Read `.agents/skills/karpathy-guidelines/SKILL.md` and follow it for all work in
 this repository: think before coding, state assumptions, prefer the smallest
 change that solves the problem, and touch only what the request requires.
 
+Read `.agents/skills/caveman/SKILL.md` and follow its voice rules in chat from
+now on, alongside the karpathy guidelines. It stays on until the user says
+"stop caveman" or "normal mode". Files, comments, commits and documentation stay
+in plain prose.
+
 Project-specific conventions:
 
 - Build and install with `bash Scripts/build-app.sh`. It emits `build/EdgePilot.app`
