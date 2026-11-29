@@ -293,3 +293,12 @@ The user reported media controls still did nothing. The MediaRemote command numb
 A **Media keys** sidebar button opens Accessibility settings; it is hidden once permission is granted. Failure messages in the meter now ask for Accessibility. Build clean; installed; screenshot shows the button and no constraint conflicts.
 
 **Not verified:** the user must grant Accessibility, relaunch, and test scrubbing in a playing browser tab. MediaRemote only path remains dependent on the target app.
+
+### Session update: 2026-11-30 (edge mapping fix, Accessibility prompt)
+
+The user reported that the lower trackpad area drove keyboard light even though the top edge was assigned to it, and asked what media keys do.
+
+- **Raw contact coordinates fixed.** MultitouchSupport y is bottom-origin, so `classify` had Top and Bottom reversed: small y was labelled Top. Now `y >= 1 - edgeBand` is Top and `y <= edgeBand` is Bottom, matching the pointer fallback and the physical pad. Left/right direction is unchanged.
+- **Media keys explained**: they exist because browsers ignore MediaRemote commands. With Accessibility granted, EdgePilot posts Left/Right arrows in browsers and media keys in other apps. `AXIsProcessTrusted()` remains false here, so only the MediaRemote path is active, which is why scrubbing did nothing.
+- The **Media keys** button now calls `AXIsProcessTrustedWithOptions` with the prompt option, so macOS should show the grant dialog directly instead of only opening System Settings. A literal option key is used because the Swift global constant is not concurrency-safe.
+- Build clean; installed and launched. Physical verification of edge mapping and keyboard/media behaviour still required.

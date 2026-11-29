@@ -208,8 +208,9 @@ final class RawTouchMonitor {
     private static func classify(x: Double, y: Double) -> (String, Double)? {
         if x <= edgeBand, y > cornerCutoff, y < 1 - cornerCutoff { return ("Left edge", 1 - y) }
         if x >= 1 - edgeBand, y > cornerCutoff, y < 1 - cornerCutoff { return ("Right edge", 1 - y) }
-        if y <= edgeBand, x > cornerCutoff, x < 1 - cornerCutoff { return ("Top edge", x) }
-        if y >= 1 - edgeBand, x > cornerCutoff, x < 1 - cornerCutoff { return ("Bottom edge", x) }
+        // Raw contact y is bottom-origin: small y is the near/bottom edge.
+        if y >= 1 - edgeBand, x > cornerCutoff, x < 1 - cornerCutoff { return ("Top edge", x) }
+        if y <= edgeBand, x > cornerCutoff, x < 1 - cornerCutoff { return ("Bottom edge", x) }
         return nil
     }
 }

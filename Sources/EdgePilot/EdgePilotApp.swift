@@ -719,7 +719,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openAccessibilitySettings() {
-        MediaActions.openAccessibilitySettings()
+        MediaActions.requestAccess()
     }
 
     @objc private func openInputMonitoringSettings() {
