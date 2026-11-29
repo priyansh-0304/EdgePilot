@@ -792,9 +792,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                               title: "Keyboard light", symbol: "light.max", side: .left)
                 return
             }
-            currentKeyboard = level
-            UserDefaults.standard.set(level, forKey: "edgePilotKeyboard")
-            levelHUD.show(title: "Keyboard light", symbol: "light.max", value: level, side: .left)
+            // Hardware may clamp to a nonzero floor; show the real level so
+            // the bar never claims a darker keyboard than the device reports.
+            let actual = keyboardBrightness.level() ?? level
+            currentKeyboard = actual
+            UserDefaults.standard.set(actual, forKey: "edgePilotKeyboard")
+            levelHUD.show(title: "Keyboard light", symbol: "light.max", value: actual, side: .left)
         case .media:
             mediaAccumulator += scaled
             guard abs(mediaAccumulator) >= 0.05 else { return }

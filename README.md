@@ -26,7 +26,9 @@ bottom are editable and default to Keyboard light and Media scrub.
 - Media scrub tries MediaRemote rewind/forward commands first. Browsers such
   as Chrome often ignore those commands, so the **Media keys** button grants
   Accessibility and switches to real arrow keys in browsers, media keys in
-  other apps. The same permission enables pointer-event suppression during
+  other apps. Targets Spotify, Music, Brave, Chrome, Safari, Firefox, Opera or
+  Edge directly, so it works even when EdgePilot is frontmost. The same
+  permission enables pointer-event suppression during
   edge gestures, so the cursor stays still while adjusting a level. Relaunch
   after granting.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public

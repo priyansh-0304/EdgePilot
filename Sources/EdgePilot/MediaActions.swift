@@ -28,30 +28,38 @@ enum MediaActions {
 
     @discardableResult
     static func scrub(forward: Bool) -> Bool {
-        if canPostKeys {
-            // Arrows seek in browsers. Send them to the browser itself so it
-            // works even when EdgePilot's window is frontmost.
-            if let pid = browserPID { return post(forward ? 124 : 123, to: pid) }
-            return post(Int(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND))
+        if canPostKeys, let target = mediaTarget {
+            let key = target.browser ? (forward ? 124 : 123)
+                                     : Int(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND)
+            return post(key, to: target.pid)
         }
         return sendRemote(forward ? forward15 : rewind15)
     }
 
     @discardableResult
     static func skip(forward: Bool) -> Bool {
-        if canPostKeys {
-            return post(Int(forward ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS))
+        if canPostKeys, let target = mediaTarget {
+            return post(Int(forward ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS), to: target.pid)
         }
         return sendRemote(forward ? nextTrack : previousTrack)
     }
 
-    private static var browserPID: pid_t? {
-        let names = ["chrome", "safari", "firefox", "brave", "opera", "edge"]
-        let apps = NSWorkspace.shared.runningApplications.filter { app in
-            guard let id = app.bundleIdentifier?.lowercased() else { return false }
-            return names.contains { id.contains($0) }
+    private static var mediaTarget: (pid: pid_t, browser: Bool)? {
+        let running = NSWorkspace.shared.runningApplications
+        let browsers = ["brave", "chrome", "safari", "firefox", "opera", "edge"]
+        let players = ["spotify", "music", "itunes", "vlc"]
+        func first(_ names: [String]) -> NSRunningApplication? {
+            for name in names {
+                if let app = running.first(where: { ($0.bundleIdentifier?.lowercased() ?? "").contains(name) }) {
+                    return app
+                }
+            }
+            return nil
         }
-        return (apps.first { $0.isActive } ?? apps.first)?.processIdentifier
+        let active = running.first { $0.isActive && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
+        guard let app = active ?? first(players) ?? first(browsers) else { return nil }
+        let id = app.bundleIdentifier?.lowercased() ?? ""
+        return (app.processIdentifier, browsers.contains { id.contains($0) })
     }
 
     private static func post(_ keyCode: Int, to pid: pid_t? = nil) -> Bool {

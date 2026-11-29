@@ -318,3 +318,11 @@ The user reversed the earlier "leave cursor as is" decision and chose a modifyin
 - Pointer suppression cannot be verified until the user grants Accessibility and relaunches. A modifying tap that cannot be created fails quietly and is logged.
 
 Keyboard light read 0.52 at launch in this run, confirming direct continuous control and persistence work.
+
+### Session update: 2026-11-30 (media targets and backlight floor)
+
+The user uses Brave and Spotify, and reported that the keyboard bar can read 0 while the hardware light stays at 10-20%.
+
+- `MediaActions` now chooses a target app from running processes: the active non-EdgePilot app first, then Spotify/Music/iTunes/VLC, then Brave/Chrome/Safari/Firefox/Opera/Edge. Events go to that PID with `CGEvent.postToPid`, so EdgePilot being frontmost no longer blocks control. Browsers receive Left/Right arrows; media players receive fast-forward/rewind and track-skip keys. MediaRemote is the fallback when Accessibility is absent.
+- Keyboard light now reads `brightnessForKeyboard:` after every write and stores that real value. The device can clamp to a nonzero floor, so the bar now matches the hardware instead of the requested value.
+- Launch log still reports `Media keys available: false, cursor guard available: false`; the user has not completed the Accessibility grant. Both features stay inactive until EdgePilot is added in System Settings > Privacy & Security > Accessibility and relaunched.
