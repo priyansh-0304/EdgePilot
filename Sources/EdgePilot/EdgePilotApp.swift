@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import QuartzCore
 
 private enum Ink {
     static let background = NSColor(calibratedRed: 0.025, green: 0.03, blue: 0.04, alpha: 1)
@@ -141,8 +142,10 @@ private final class LevelHUD {
     private var fillView: NSView?
     private var fillHeightConstraint: NSLayoutConstraint?
     private var hideTask: Task<Void, Never>?
+    private var side: HUDSide = .left
+    private var generation = 0
 
-    private static let width: CGFloat = 96
+    private static let width: CGFloat = 78
     private static let height: CGFloat = 250
 
     func show(title: String, symbol: String, value: Double, side: HUDSide) {
@@ -161,6 +164,10 @@ private final class LevelHUD {
     private func present(title: String, symbol: String, valueText: String, fill normalized: Double, side: HUDSide) {
         buildIfNeeded()
         guard let panel, let iconView, let titleField, let valueField, let fillView else { return }
+
+        generation += 1
+        self.side = side
+        panel.alphaValue = 1
 
         titleField.stringValue = title
         iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -188,9 +195,31 @@ private final class LevelHUD {
         hideTask?.cancel()
         hideTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled else { return }
-            self?.panel?.orderOut(nil)
+            guard !Task.isCancelled, let self else { return }
+            self.fadeOut(generation: self.generation)
         }
+    }
+
+    /// Slides the card off its own screen edge while fading, instead of
+    /// vanishing between frames.
+    private func fadeOut(generation token: Int) {
+        guard let panel else { return }
+        let distance = panel.frame.width + 24
+        let targetX = side == .left
+            ? panel.frame.origin.x - distance
+            : panel.frame.origin.x + distance
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.3
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+            panel.animator().setFrameOrigin(NSPoint(x: targetX, y: panel.frame.origin.y))
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == token else { return }
+                panel.orderOut(nil)
+                panel.alphaValue = 1
+            }
+        })
     }
 
     private func buildIfNeeded() {
@@ -705,7 +734,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func typingRecently() -> Bool {
         guard typingGuardEnabled else { return false }
         let since = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-        return since >= 0 && since < 0.45
+        return since >= 0 && since < 1.0
     }
 
     /// A rejected system write used to be invisible: no HUD, only a sidebar

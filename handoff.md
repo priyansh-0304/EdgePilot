@@ -200,3 +200,18 @@ Requested by the user: install the `karpathy-guidelines` skill and use it from n
 - Build succeeded, installed to `~/Applications/EdgePilot.app`, and the app launches with `Main window shown` in the log.
 
 **Not verified:** the HUD and sidebar appearance were not seen by the agent. `screencapture` fails in this environment (`could not create image from display`), so a human must confirm the visuals. The typing-guard timing and gesture direction also still need a physical test. The white card keeps a blue fill; if the user wanted the fill white as well, that is a one-line change to `fill.layer?.backgroundColor` in `LevelHUD.buildIfNeeded()`.
+
+### Session update: 2026-11-30 (narrower HUD, dismiss animation, palm rejection)
+
+User feedback: the boxes look right but are too broad; the sidebar is now readable; gestures fire when a palm rests on the trackpad edge while typing; the meters should animate away instead of vanishing.
+
+- **HUD narrowed** from 96 to 78 px (`LevelHUD.width`). Height, inset, colours and centred layout unchanged.
+- **HUD dismiss is animated.** After the 1.5 s hold, `LevelHUD.fadeOut(generation:)` fades alpha to 0 while sliding the panel 24 px past its own screen edge over 0.3 s with an ease-in curve, then orders it out. A `generation` counter makes a stale completion handler harmless if a new gesture arrives mid-animation, and `present` restores `alphaValue` and the origin on every show.
+- **Palm rejection added in `RawTouchMonitor`**, using two rules that need no private-API offsets:
+  - A contact that first appears within 1.0 s of a key-down is marked unaccepted for its entire lifetime, so a palm that lands while typing can never drive a control even after the guard expires.
+  - A contact that has not moved for 0.8 s loses acceptance, so a palm that was already resting before typing started stops responding.
+  Accepted contacts emit deltas as before; movement smaller than 0.0005 is used only to refresh the idle timer.
+- **App-level typing guard window raised** from 0.45 s to 1.0 s to match `RawTouchMonitor.typingWindow`.
+- Builds with no Swift warnings; the only remaining warnings are the environment's missing CommandLineTools search paths. Installed copy launches and logs no Auto Layout conflicts.
+
+**Not verified:** the HUD's new width, the slide/fade, and the palm behaviour all need a physical test; screen capture is unavailable to the agent. The palm heuristics are timing-based rather than size-based, so if they over-block, `RawTouchMonitor.idleTimeout` and `typingWindow` are the two values to tune. If they under-block, the next step is contact-size filtering using the `size`/`majorAxis` fields of the contact struct, which would need logging first to calibrate a threshold.
