@@ -801,7 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .media:
             mediaAccumulator += scaled
             guard abs(mediaAccumulator) >= 0.05 else { return }
-            let forward = mediaAccumulator < 0
+            let forward = mediaAccumulator > 0
             let steps = min(3, max(1, Int(abs(mediaAccumulator) / 0.05)))
             for _ in 0..<steps {
                 guard MediaActions.scrub(forward: forward) else {
@@ -815,7 +815,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .skip:
             skipAccumulator += scaled
             guard abs(skipAccumulator) >= 0.12 else { return }
-            let forward = skipAccumulator < 0
+            let forward = skipAccumulator > 0
             guard MediaActions.skip(forward: forward) else {
                 reportFailure("Allow Accessibility for track keys",
                               title: "Track", symbol: "backward.end.fill", side: .right)

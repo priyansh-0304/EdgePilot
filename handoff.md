@@ -326,3 +326,9 @@ The user uses Brave and Spotify, and reported that the keyboard bar can read 0 w
 - `MediaActions` now chooses a target app from running processes: the active non-EdgePilot app first, then Spotify/Music/iTunes/VLC, then Brave/Chrome/Safari/Firefox/Opera/Edge. Events go to that PID with `CGEvent.postToPid`, so EdgePilot being frontmost no longer blocks control. Browsers receive Left/Right arrows; media players receive fast-forward/rewind and track-skip keys. MediaRemote is the fallback when Accessibility is absent.
 - Keyboard light now reads `brightnessForKeyboard:` after every write and stores that real value. The device can clamp to a nonzero floor, so the bar now matches the hardware instead of the requested value.
 - Launch log still reports `Media keys available: false, cursor guard available: false`; the user has not completed the Accessibility grant. Both features stay inactive until EdgePilot is added in System Settings > Privacy & Security > Accessibility and relaunched.
+
+### Session update: 2026-11-30 (media direction inverted)
+
+The user reported media scrubbing ran opposite to finger motion: moving left fast-forwarded, moving right rewound. For horizontal edges `along = x`, so rightward motion makes the accumulator positive. `applyInput` had treated a negative accumulator as forward. Flipped both `.media` and `.skip` to use `accumulator > 0`, so rightward motion now moves forward and leftward rewinds.
+
+Build succeeded. `open` returned LaunchServices error -600 once after the bundle was replaced; `open -n` launched the installed copy successfully. Launch log still reports `Media keys available: false, cursor guard available: false`, so the working media path in the user's session appears to be MediaRemote, not synthetic keys; the direction fix applies to both. Cursor suppression remains inactive until Accessibility is granted.
