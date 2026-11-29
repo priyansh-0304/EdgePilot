@@ -1,0 +1,167 @@
+import CoreFoundation
+import Foundation
+import Darwin
+
+/// Independent adapter for the macOS MultitouchSupport private framework.
+/// The API is undocumented and can change between macOS releases.
+final class RawTouchMonitor {
+    enum StartError: Error, CustomStringConvertible {
+        case frameworkUnavailable
+        case missingSymbols
+        case noDevices
+
+        var description: String {
+            switch self {
+            case .frameworkUnavailable: "MultitouchSupport is unavailable"
+            case .missingSymbols: "Required MultitouchSupport symbols are missing"
+            case .noDevices: "No trackpad devices were found"
+            }
+        }
+    }
+
+    var onDelta: ((String, Double) -> Void)?
+
+    private typealias Device = UnsafeMutableRawPointer
+    private typealias DeviceList = @convention(c) () -> Unmanaged<CFArray>?
+    private typealias RegisterCallback = @convention(c) (Device, ContactCallback) -> Void
+    private typealias UnregisterCallback = @convention(c) (Device, ContactCallback) -> Void
+    private typealias DeviceControl = @convention(c) (Device, Int32) -> Int32
+    private typealias ContactCallback = @convention(c) (Device?, UnsafeRawPointer?, Int32, Double, Int32) -> Int32
+
+    private struct ActiveContact {
+        let edge: String
+        var lastAlong: Double
+    }
+
+    nonisolated(unsafe) private static var activeMonitor: RawTouchMonitor?
+    private static let touchStride = 0x60
+    private static let edgeBand = 0.055
+    private static let cornerCutoff = 0.14
+
+    private var framework: UnsafeMutableRawPointer?
+    private var devices: [Device] = []
+    private var retainedDeviceList: CFArray?
+    private var register: RegisterCallback?
+    private var unregister: UnregisterCallback?
+    private var startDevice: DeviceControl?
+    private var stopDevice: DeviceControl?
+    private var contactsByDevice: [UInt: [Int32: ActiveContact]] = [:]
+
+    func start() throws {
+        guard framework == nil else { return }
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_NOW) else {
+            throw StartError.frameworkUnavailable
+        }
+        framework = handle
+
+        guard let createList = symbol("MTDeviceCreateList", as: DeviceList.self),
+              let register = symbol("MTRegisterContactFrameCallback", as: RegisterCallback.self),
+              let start = symbol("MTDeviceStart", as: DeviceControl.self) else {
+            stop()
+            throw StartError.missingSymbols
+        }
+        self.register = register
+        self.unregister = symbol("MTUnregisterContactFrameCallback", as: UnregisterCallback.self)
+        startDevice = start
+        stopDevice = symbol("MTDeviceStop", as: DeviceControl.self)
+
+        guard let list = createList() else {
+            stop()
+            throw StartError.noDevices
+        }
+        let retained = list.takeRetainedValue()
+        retainedDeviceList = retained
+        let count = CFArrayGetCount(retained)
+        guard count > 0 else {
+            stop()
+            throw StartError.noDevices
+        }
+
+        Self.activeMonitor = self
+        for index in 0..<count {
+            let opaque = CFArrayGetValueAtIndex(retained, index)
+            guard let opaque else { continue }
+            let device = UnsafeMutableRawPointer(mutating: opaque)
+            register(device, Self.contactCallback)
+            _ = start(device, 0)
+            devices.append(device)
+        }
+        if devices.isEmpty {
+            stop()
+            throw StartError.noDevices
+        }
+    }
+
+    func stop() {
+        for device in devices {
+            unregister?(device, Self.contactCallback)
+            _ = stopDevice?(device, 0)
+        }
+        devices.removeAll()
+        contactsByDevice.removeAll()
+        retainedDeviceList = nil
+        if Self.activeMonitor === self { Self.activeMonitor = nil }
+        if let framework { dlclose(framework) }
+        framework = nil
+        register = nil
+        unregister = nil
+        startDevice = nil
+        stopDevice = nil
+    }
+
+    private func symbol<T>(_ name: String, as type: T.Type) -> T? {
+        guard let framework, let address = dlsym(framework, name) else { return nil }
+        return unsafeBitCast(address, to: type)
+    }
+
+    private static let contactCallback: ContactCallback = { device, data, count, _, _ in
+        guard let device, let data, count > 0, let monitor = RawTouchMonitor.activeMonitor else { return 0 }
+        monitor.consume(device: device, data: data, count: min(Int(count), 20))
+        return 0
+    }
+
+    private func consume(device: Device, data: UnsafeRawPointer, count: Int) {
+        let key = UInt(bitPattern: device)
+        var contacts = contactsByDevice[key, default: [:]]
+        var present = Set<Int32>()
+
+        for index in 0..<count {
+            let touch = data.advanced(by: index * Self.touchStride)
+            let identifier = touch.load(fromByteOffset: 0x10, as: Int32.self)
+            let phase = touch.load(fromByteOffset: 0x14, as: UInt32.self)
+            let x = Double(touch.load(fromByteOffset: 0x20, as: Float.self))
+            let y = Double(touch.load(fromByteOffset: 0x24, as: Float.self))
+            guard identifier >= 0, ((phase & 0xffff_fffe) == 4),
+                  x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { continue }
+            present.insert(identifier)
+
+            let classification = Self.classify(x: x, y: y)
+            guard let (edge, along) = classification else {
+                contacts.removeValue(forKey: identifier)
+                continue
+            }
+
+            if var active = contacts[identifier], active.edge == edge {
+                let delta = along - active.lastAlong
+                active.lastAlong = along
+                contacts[identifier] = active
+                if abs(delta) >= 0.002 { onDelta?(edge, delta) }
+            } else {
+                contacts[identifier] = ActiveContact(edge: edge, lastAlong: along)
+            }
+        }
+
+        for identifier in contacts.keys where !present.contains(identifier) {
+            contacts.removeValue(forKey: identifier)
+        }
+        contactsByDevice[key] = contacts
+    }
+
+    private static func classify(x: Double, y: Double) -> (String, Double)? {
+        if x <= edgeBand, y > cornerCutoff, y < 1 - cornerCutoff { return ("Left edge", 1 - y) }
+        if x >= 1 - edgeBand, y > cornerCutoff, y < 1 - cornerCutoff { return ("Right edge", 1 - y) }
+        if y <= edgeBand, x > cornerCutoff, x < 1 - cornerCutoff { return ("Top edge", x) }
+        if y >= 1 - edgeBand, x > cornerCutoff, x < 1 - cornerCutoff { return ("Bottom edge", x) }
+        return nil
+    }
+}

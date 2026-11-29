@@ -1,0 +1,152 @@
+# EdgePilot handoff
+
+Last inspected: 2026-11-29. Project root: `/Users/Priyansh/Projects/EdgePilot`.
+
+## 1. Project overview
+
+EdgePilot is an independently implemented macOS trackpad edge-control prototype inspired by the user's desired Fader-style workflow. Its purpose is to let a user swipe along a physical trackpad edge to change a system level. It is original code and branding; it does not include Fader source code or assets. The intended experience includes configurable edge assignments, brightness and volume adjustment, a temporary on-screen level display, typing protection, and eventually keyboard illumination, media controls, profiles, and gesture tuning.
+
+The immediate user goal is to get a usable app launching reliably and make the requested edge controls behave predictably. The latest user report before handoff was that the app would not open. During the current session history, an earlier launch had shown a macOS crash-recovery prompt; choosing “Don't Reopen” exposed the EdgePilot window. Treat that as evidence the UI did open once after the prompt, not proof that the current installed copy always opens cleanly.
+
+## 2. Technology stack
+
+- Swift 6 language mode; Swift Package Manager executable target; macOS deployment target 13.0.
+- AppKit builds the app window and floating HUD. CoreGraphics provides display enumeration and event taps; CoreAudio/AudioToolbox sets output volume; Foundation, CoreFoundation, Darwin, and Quartz APIs support persistence, dynamic loading, and event monitoring.
+- The app dynamically loads Apple's private `MultitouchSupport.framework` to read raw contact frames and `DisplayServices.framework` to set display brightness. These APIs are undocumented/private and may change across macOS versions.
+- No database, network service, or third-party package dependencies.
+- `Scripts/build-app.sh` runs `swift build`, assembles a hand-built `.app`, creates an icon with Swift and Python scripts, then ad-hoc signs the bundle. An Xcode project is present, but Xcode is not required for the command-line build.
+- Environment seen in the preceding work: Apple Silicon MacBook Air, macOS 27.2.1. Verify on the actual target machine if it differs.
+
+## 3. Architecture and data flow
+
+- `Sources/EdgePilot/EdgePilotApp.swift` contains the AppKit application entry point, `AppDelegate`, UI, assignment persistence, `PointerEdgeMonitor`, and `LevelHUD`.
+  - `EdgePilotMain.main()` explicitly creates `NSApplication`, sets regular activation policy and a Quit menu, assigns the delegate, then runs the event loop. This replaced a previous entrypoint that appeared stuck in AppKit's default delegate main path.
+  - `AppDelegate` builds Edges, Gestures, and Profiles screens. Edge assignments and last app-set levels are persisted in `UserDefaults`.
+  - Raw touch deltas and pointer fallback deltas are dispatched to `applyInput(edge:delta:)`. The assigned action is applied relative to an in-memory/persisted level, clamped to 0...1.
+  - `LevelHUD` is a borderless, non-activating `NSPanel` at status-bar window level. Successful brightness/volume writes show a symbol, name, percent, and bar for about 1.1 seconds.
+  - `PointerEdgeMonitor` uses a listen-only CoreGraphics session event tap for pointer motion and/or key-down events. Pointer fallback monitors the pointer near screen edges; the keyboard event tap supports the typing guard. Input Monitoring permission may be needed.
+- `Sources/EdgePilot/RawTouchMonitor.swift` dynamically loads `MultitouchSupport`, registers frame callbacks on devices, decodes contact fields at fixed byte offsets, classifies contacts in edge bands, and emits per-contact along-edge deltas. It retains the device list while monitoring and unregisters/stops devices when stopped.
+- `Sources/EdgePilot/SystemActions.swift` sets volume through CoreAudio, probing master, left/right channel, and virtual-main volume properties. It sets display brightness through dynamically loaded `DisplayServicesSetBrightness` and `DisplayServicesCanChangeBrightness` symbols.
+- `Resources/Info.plist` supplies the hand-built app bundle metadata and identifier `com.edgepilot.local`.
+- `Package.swift` defines the executable. `EdgePilot.xcodeproj/project.pbxproj` is an alternate Xcode project definition with the same source files and bundle ID.
+- `Scripts/build-app.sh` builds `build/EdgePilot.app`; the script does not install it. A prior workflow manually copied it to `~/Applications/EdgePilot.app`.
+
+## 4. Current progress (verified from code)
+
+Implemented in current source:
+
+- Programmatic AppKit window and sidebar with Edges, Gestures, and Profiles navigation.
+- Persisted edge-to-action assignments, with left edge forcibly set to Screen brightness and right edge forcibly set to System volume at every launch. Top/bottom assignments are retained from defaults and editable.
+- Raw trackpad contact monitoring through the private MultitouchSupport API, plus an opt-in pointer-at-screen-edge fallback if raw monitor start fails.
+- Relative delta logic: a contact records its along-edge coordinate at entry, then emits movements from that point. The UI applies those movements to the last app-known level. Both volume and brightness use the same delta direction.
+- Brightness and output-volume setters, plus the temporary HUD after successful setter calls.
+- Typing Guard checkbox and suppression logic: when enabled and the keyboard event tap is active, edge deltas are ignored for 0.9 seconds after a key-down event.
+- Custom generated app icon and hand-built app bundle recipe.
+
+Not verified just because code exists: physical trackpad gesture direction, whether the HUD is visible during real adjustments, Input Monitoring prompt/permission behavior, and the accuracy of the level state versus macOS's actual current brightness/volume.
+
+Latest update: the app now subtracts the raw delta from both stored levels to restore the previously requested direction. Its HUD is a vertical meter, brightness on the left and volume on the right. The interface and generated icon use black/blue accents. A new build succeeded and was copied to `~/Applications/EdgePilot.app`; signature verification passed. EdgePilot was already open in the UI session after replacement, so it may still be running the prior executable image. Quit and relaunch before evaluating these changes. Gesture direction and HUD placement still need physical/runtime verification.
+
+The icon was redesigned again as a bright blue geometric E inside a dark trackpad outline because the prior version looked too similar to the old icon. The Input Monitoring flow no longer requests access or opens System Settings automatically during enable; it checks permission, and shows an explicit Settings button only when permission appears missing. In pointer fallback mode, pointer monitoring is kept active when the Typing Guard event tap cannot start. The guard pause after key input was shortened from 0.9 to 0.35 seconds. The updated app rebuilt, was copied to `~/Applications/EdgePilot.app`, and passed strict signature verification. LaunchServices force-registration failed with a Spotlight scan error, and restarting Dock was blocked by process-list permissions; the user may need to remove/re-add the Dock item if its icon cache stays stale. No real key/trackpad hardware check was made after these changes.
+
+Latest requested UI change: the HUD meter is a transparent side overlay whose white track is anchored directly to the left screen edge for brightness and the right screen edge for volume; the fill remains blue. Current installed copy is `/Users/Priyansh/Applications/EdgePilot.app`; its `Contents/Resources/AppIcon.icns` SHA-256 matches the project icon, its Info.plist has `CFBundleIconFile=AppIcon`, and strict code-signature verification passed. The HUD layout was rebuilt and installed, but not visually exercised via a real gesture. The user asked for remaining-feature requirements only; do not implement those yet.
+
+Follow-up visual adjustment: the user asked to retain a box around the meters but make it narrow. HUD panels now have a 72 px width with a dark translucent background and thin blue border; the white track/blue fill remains pinned to the outer screen edge. Rebuilt and copied to `~/Applications/EdgePilot.app`; signature verification passed. Runtime appearance remains untested.
+
+The user reported that boxes were not visible and the Dock still showed the prior icon. Inspection showed the HUD source and installed bundle were updated, but the app process was old. It was quit and relaunched directly from `/Users/Priyansh/Applications/EdgePilot.app`; the fresh window appeared with input off. The meters only appear during a successful brightness/volume adjustment, so their latest appearance still needs a physical gesture check. Dock relaunch/cache refresh could not be performed due process permissions; the Applications copy contains the new icon.
+
+After the user still saw no boxes and a stale Dock icon, HUD card rendering was moved from a layer background to an explicit `NSView.draw(_:)` rounded dark card with a blue stroke. The display duration increased to 1.5 seconds. App launch now assigns `NSApp.applicationIconImage` from the packaged `AppIcon.icns` to refresh the running Dock icon. Rebuilt, installed, signature-verified, quit, and relaunched the home Applications app; its main window opened. Still no physical gesture check for the HUD and no Dock screenshot/verification.
+
+## 5. Current task
+
+Recover and validate the app launch after the user reported “the app is not opening.” In the previous troubleshooting, attempted startup reads for system brightness and volume caused crashes. Those getters were removed; startup now uses the last levels EdgePilot persisted or defaults to 50%. A build succeeded, the resulting app was copied to `~/Applications/EdgePilot.app`, and its ad-hoc signature verified. A macOS crash-recovery prompt had appeared; after selecting “Don't Reopen,” the app window was visible in a CUA session. The user then switched to a model with this handoff request. Continue by helping the user verify/open the current home-directory app copy, then address the launch reliability and control behavior based on concrete results.
+
+## 6. Important technical decisions and rationale
+
+- Keep this as an independent implementation; do not copy Fader binaries, assets, or code. Reverse-engineering is not required to continue the current prototype.
+- Use Swift command-line tools and a shell packaging script; user previously objected to installing Xcode because of its large download size. Xcode project remains available but is not a prerequisite.
+- Explicitly construct/run `NSApplication` and install a Quit menu so the app is a normal foreground app with a window. The previous default `@main AppDelegate` behavior was associated with an app that appeared running without showing the window.
+- Prefer raw touch contacts where available because public macOS APIs do not expose raw trackpad edge contact data. Keep pointer edge monitoring as a clearly limited fallback.
+- Apply relative contact deltas to the last app-known level, rather than treating the first finger location as an absolute level. This addresses the reported jump to near maximum when touching near the top of the trackpad.
+- Persist app-known brightness/volume. Do not restore the old startup getters without investigating safe supported APIs: `DisplayServicesGetBrightness` produced a SIGSEGV in observed crash logs; a CoreAudio volume read attempt was associated with a SIGTRAP during HAL initialization. Current setters remain, but actual-device operation needs retesting.
+- Force left=brightness and right=volume because the user explicitly requested this layout. This means saved assignments on those two sides are intentionally overwritten each launch.
+- Typing Guard relies on a global key-down event tap, so it can fail until macOS Input Monitoring permission is granted. The UI tries to open the relevant Privacy settings pane when permission is unavailable.
+- `~/Applications/EdgePilot.app` is the intended current user-installed copy. The build script emits only `build/EdgePilot.app`; copy/re-sign separately if installing. During this inspection `/Applications/EdgePilot.app` was not found in the current shell environment, despite historical reports of duplicate icons. Check Finder/LaunchServices on the user's machine before cleanup.
+
+## 7. Important files and changes from the existing implementation
+
+This project directory has no Git metadata, so a reliable source-control diff is unavailable. The following files contain implementation work made during the ongoing EdgePilot task; this handoff does not attribute every line to a specific past edit:
+
+- `Sources/EdgePilot/EdgePilotApp.swift` — app entry point, AppKit UI, edge assignments, fallback monitor, permission status and explicit Settings button, typing guard, relative level state, UserDefaults persistence, HUD, preview/prototype screens.
+- `Sources/EdgePilot/RawTouchMonitor.swift` — private MultitouchSupport integration and edge contact parsing/deltas.
+- `Sources/EdgePilot/SystemActions.swift` — CoreAudio volume setter and DisplayServices brightness setter; unsafe startup getters are absent.
+- `Resources/Info.plist` — app metadata, including `com.edgepilot.local` identifier.
+- `EdgePilot.xcodeproj/project.pbxproj` — matching Xcode target metadata and bundle ID.
+- `Scripts/build-app.sh` — command-line Swift build and app/icon/signing packaging flow (inspected; do not claim it was edited during this handoff).
+- `Scripts/make-icon.swift`, `Scripts/make-icns.py`, `Resources/AppIcon.icns` — generated black-and-blue EdgePilot trackpad/E icon and packaging pipeline. The icon script and `.icns` asset were updated in the latest turns.
+- `README.md` — basic build/use and limitations. It is now stale/incomplete about relative-level behavior, HUD, typing guard, and launch troubleshooting.
+- `handoff.md` — created for this handoff; only file modified in the current handoff task.
+
+## 8. Pending work
+
+- Verify the latest installed app launches for the user with no crash-recovery dialog and show the expected UI.
+- Physically verify left-edge brightness and right-edge volume, including direction, continuity, OSD visibility, and no jump on first contact.
+- Verify raw monitor works on this exact trackpad/macOS version; fixed private-API struct offsets can be wrong across versions.
+- Verify Typing Guard with Input Monitoring granted and denied; clarify whether Apple event taps actually deliver key events to this app on the user's configuration.
+- Decide how to initialize the true current system levels safely. Current first-run fallback is 50%, which can jump from the OS's actual setting when the first gesture starts. Persisted levels only track values changed by EdgePilot.
+- Implement or explicitly remove/disable placeholder actions: keyboard illumination, media scrub, next/previous track, corner taps, gesture sensitivity tuning, real preview behavior, and profile switching.
+- Update README so it matches current functionality and accurately documents packaging, permissions, and limitations.
+- Consider adding structured logging/diagnostics to make startup and monitor failures observable to the user.
+- Resolve duplicate app/icon confusion only after checking actual installed copies and bundle IDs on the user's machine. Do not remove user applications blindly.
+
+## 9. Known issues and prior failures
+
+- Startup crash investigation found `DisplayServicesGetBrightness` crashing in `SystemActions.screenBrightness()` during launch (SIGSEGV). A CoreAudio `SystemActions.volume()` getter attempt was associated with a SIGTRAP in HAL initialization. Both getters were removed; do not reintroduce them based on assumption.
+- The latest implementation defaults each uninitialized level to 0.5. This is safer at launch but does not reflect the actual OS level and can produce an initial level mismatch.
+- The GUI checkbox for Corner taps is visual only. The Gestures and Profiles pages are static mock content. The preview slider changes its displayed percentage but is not wired to real adjustments. Keyboard/media/skip assigned actions report “isn't connected yet.”
+- Typing Guard only suppresses gestures if its keyboard event tap starts. Input Monitoring denial leaves it inactive and updates status/opens System Settings.
+- `RawTouchMonitor` uses undocumented private API symbols and hard-coded contact stride/offsets (`0x60`, ID `0x10`, phase `0x14`, x `0x20`, y `0x24`). This is fragile and needs runtime validation.
+- Raw contact callback state is global via one static `activeMonitor`; design assumes only one monitor instance at a time.
+- Pointer fallback responds to pointer movement near screen boundaries, not a raw finger contact. It cannot faithfully reproduce edge-only trackpad gestures.
+- Older launch history included a stale process that kept the old app alive after rebuilding. Fully quit/force-quit EdgePilot before judging a newly copied binary.
+- Earlier attempt to open the bundle from the agent shell returned LaunchServices `kLSNoExecutableErr`, although the binary existed and was signed. This may be an execution environment limitation; separately verify through Finder or the user's Terminal.
+- No automated test suite was found. This directory is not a Git repository, so use explicit file backups/diffs if edits need review.
+- Current shell inspection found `~/Applications/EdgePilot.app` and `build/EdgePilot.app`, both identified as `com.edgepilot.local`; `/Applications/EdgePilot.app` was absent in this environment. `codesign --verify --deep --strict ~/Applications/EdgePilot.app` returned success. Process-list inspection was blocked by the local sysmon/pgrep environment, so no current runtime status is asserted.
+- In the latest turn, source was changed so both brightness and volume apply `currentLevel - delta`; build and installation succeeded, and the bundled icon was visually inspected. CUA showed an EdgePilot window, but because the app was already running when its bundle was replaced, that does not verify the new executable or HUD at runtime. Quit/relaunch before testing.
+- In the follow-up, the event tap no longer calls `CGRequestListenEventAccess` and Settings opens only via an explicit button. The guard's quiet period is now 0.35s. Pointer fallback can continue without keyboard monitoring. New icon artwork was inspected; the copied icon and app signature verify. LaunchServices scan registration and `killall Dock` were blocked by environment permissions. Runtime key event behavior remains unverified.
+- Latest: HUD track is white with blue fill, with its outer side flush to the matching display edge. Build and install succeeded, and app bundle icon metadata/resource hash were verified. No physical gesture test or Dock-cache refresh was possible.
+- Latest follow-up: the meter boxes were restored at 72 px wide, keeping the track flush to the screen edge. Build and install succeeded; code signature passed. No runtime visual test was run.
+- After the user's report, the prior app instance was quit and the home Applications copy was launched directly; its window opened. No brightness/volume gesture was available to visually verify the boxes. Dock cache still needs refresh by removing the old Dock shortcut and re-adding the home Applications copy.
+- Latest follow-up: explicit rounded card drawing and 1.5 s duration were added to the HUD; the app sets the bundled icon on launch. Build/signature passed and a fresh process from `~/Applications/EdgePilot.app` opened. Verify the actual HUD with a successful control gesture; Dock still needs user-side confirmation.
+
+## 10. Prioritized next steps
+
+1. Ask the user to launch `~/Applications/EdgePilot.app` (or use Finder) and report whether the window appears or macOS shows another recovery/error dialog. First check Activity Monitor and quit stale EdgePilot instances after any rebuild.
+2. If launch fails, inspect the newest `~/Library/Logs/DiagnosticReports/EdgePilot-*.ips` and Console output before changing code. Do not put private hardware-level getters back into startup.
+3. Rebuild with `bash Scripts/build-app.sh`; inspect/signature-check `build/EdgePilot.app`; install by copying to `~/Applications/EdgePilot.app` and verify the installed executable timestamp/identifier. Avoid silently testing a stale `/Applications` copy.
+4. With the current app visibly open, grant Input Monitoring if requested and test the typing guard. Then enable input and test left brightness and right volume using small gestures; record direction, jumps, and HUD behavior.
+5. Fix the most reproducible control bug. Pay particular attention to the raw contact coordinate orientation and whether first-contact delta handling preserves the prior level. Confirm on hardware before claiming behavior.
+6. Design a safe way to synchronize the initial brightness/volume state, using supported APIs or a deliberate user calibration flow. Avoid repeating the crashing getters.
+7. After core controls are stable, implement or remove placeholder UI actions, then update README and packaging instructions.
+
+## 11. Testing and verification status
+
+- Latest recorded build: `bash Scripts/build-app.sh` completed successfully after removing the startup getters. The build included ad-hoc signing; linker emitted harmless warnings about missing Command Line Tools framework/library search paths in this environment.
+- Latest recorded install: copied `build/EdgePilot.app` to `~/Applications/EdgePilot.app`; strict deep signature verification succeeded.
+- Latest recorded UI launch: the recovery prompt was dismissed with “Don't Reopen,” and an EdgePilot window was observed in the CUA session. This was a launch/UI observation only.
+- Latest build after the black/blue palette, icon, vertical side HUD, and direction update: `bash Scripts/build-app.sh` succeeded, the home Applications copy was replaced, `codesign --verify --deep --strict` succeeded, and `AppIcon.icns` was present. The app window was visible in CUA, but it was already running during the bundle replacement; a fresh launch of the new executable remains unverified.
+- Latest follow-up build after redesigning the app icon and changing Input Monitoring/Typing Guard handling also succeeded. The installed `.icns` matches the project resource and the app signature verifies. LaunchServices re-registration could not scan the bundle, and process permissions prevented restarting Dock. No hardware validation was done.
+- No automated tests exist and no test suite was run. No physical gesture, HUD, brightness/volume-direction, or typing-guard verification was completed after the latest changes.
+- During this handoff preparation, code and packaging metadata were inspected; no build or test was run.
+
+## 12. Instructions for the next agent
+
+- Treat this document and the current source as the handoff baseline; verify actual machine state before assuming an installed copy is active.
+- Do not modify Fader or use its assets/code. Keep EdgePilot independently implemented.
+- Do not reinstall Hopper or Xcode just to build: Swift command-line tools are the established build path. Ghidra was previously discussed for binary inspection, but this immediate task is app launch/control troubleshooting.
+- Do not reintroduce the observed crashing startup getters. Any new hardware API should be investigated and validated in isolation before launch-time use.
+- Do not claim raw touch, HUD, typing guard, or placeholder actions work until verified on the target hardware and permission state.
+- Preserve left=brightness/right=volume unless the user asks to change it. Preserve relative delta behavior and the last app-set values while investigating the first-run baseline issue.
+- The shell environment could not inspect `/Applications` or process listing reliably in this turn; use user-visible Finder/Activity Monitor or a user-authorized Terminal command if necessary.
+- The user asked not to add or run tests unless explicitly requested in the preceding developer instructions. Do not add/run tests without a request; builds and direct runtime checks are appropriate when they advance launch verification.
+- Modify application code only when continuing the implementation task, and keep this handoff file updated if important state changes.
