@@ -394,3 +394,14 @@ The user reported the cursor still moved during brightness, volume and keyboard-
 - The event tap remains in place as a second layer. The pointer fallback still bypasses both, because it needs motion events.
 - A 15 second watchdog on a background queue restores association if the main thread stalls. Normal quit and toggle-off call `stop()`, which unfreezes first. `start()` also re-associates on launch, so a force-killed run cannot leave the pointer frozen across restarts.
 - Wired from `rawTouchMonitor.onEdgePresence`; freeze and unfreeze only run for raw contacts.
+
+### Session update: 2026-12-01 (glassy banner, icon HUD, editable edge actions)
+
+The user asked for a glassy blue-white banner, macOS-style symbol-only HUD cards, every edge action editable as in the Fader reel, and labels on the edges.
+
+- `StatusBanner` now uses an `NSVisualEffectView` (`.popover`, `.behindWindow`, forced Aqua) with a blue wash over the material, a white border, navy text and the blue state dot. Size and position are unchanged at 240×50, 60 pt below the top edge.
+- `LevelHUD` dropped the written title and percentage. It now shows only the SF Symbol above the vertical meter, with a narrower 66×220 card. All call sites use `show(symbol:value:side:)` and `showUnavailable(symbol:side:)`.
+- Added `EdgeAction.playPause` and `MediaActions.playPause()`, which posts `NX_KEYTYPE_PLAY` and falls back to MediaRemote command 2. The gesture is rate-limited to one toggle per 0.7 seconds.
+- The Edges page now lists all four edges at once under **EDGE ACTIONS**, each with an icon, edge name and action popup. The trackpad map shows labeled pills on every edge and updates live. Removed the launch-time override that forced left to brightness and right to volume, so saved assignments apply.
+- Edge labels are the pills on the map plus the names in the editor. No separate on-screen overlay yet.
+- Verified layout with temporary launch calls for the banner and HUD, then removed them before the final build.

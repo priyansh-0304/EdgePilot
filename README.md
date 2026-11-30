@@ -17,30 +17,33 @@ The script builds `build/EdgePilot.app`, signs it with the local
 
 ## Controls
 
-Swipe along a physical trackpad edge to change the assigned level. Left is
-forced to Screen brightness and right to System volume at launch. Top and
-bottom are editable and default to Keyboard light and Media scrub.
+Swipe along a physical trackpad edge to run the action assigned to it. Every
+edge is editable: Screen brightness, Keyboard light, System volume, Media
+scrub, Next / previous track, Play / pause or Off. Defaults are Left brightness,
+Top keyboard light, Right volume and Bottom media scrub. Change them on the
+Edges page; assignments apply immediately and survive restarts.
 
 Input starts off. Double-tap Command to toggle it by default, or click **Shortcut** in the
 sidebar to record a different key combination or modifier double-tap. Key
 combinations are registered exclusively, so macOS reports combinations already
 owned by another app or by a system shortcut; modifier double-taps cannot be
-conflict-checked. A small banner in the top-right corner confirms the new
-state. The shortcut is stored and survives restarts.
+conflict-checked. A glassy blue-white banner in the top-right corner confirms
+the new state. The shortcut is stored and survives restarts.
 
-- Screen brightness and System volume use system setters and show a meter.
+- Screen brightness, System volume and Keyboard light show a macOS-style HUD
+  with only the symbol and a vertical meter.
 - Keyboard light uses a private CoreBrightness client. The real level is read
   at launch, and changes are continuous like brightness and volume.
 - Media scrub tries MediaRemote rewind/forward commands first. Browsers such
   as Chrome often ignore those commands, so the **Media keys** button grants
   Accessibility and switches to real arrow keys in browsers, media keys in
-  other apps. Targets Spotify, Music, Brave, Chrome, Safari, Firefox, Opera or
-  Edge directly, so it works even when EdgePilot is frontmost. The same
-  permission enables pointer-event suppression during
-  edge gestures, so the cursor stays still while adjusting a level. Relaunch
-  after granting. The stable signing identity keeps this grant across builds;
-  only the first grant is needed on a machine. `EDGEPILOT_SIGN_IDENTITY` can
-  override the identity name.
+  other apps. Next / previous and Play / pause use the same path. Targets
+  Spotify, Music, Brave, Chrome, Safari, Firefox, Opera or Edge directly, so it
+  works even when EdgePilot is frontmost. The same permission enables the
+  pointer freeze during edge gestures, so the cursor stays still while
+  adjusting a level. Relaunch after granting. The stable signing identity keeps
+  this grant across builds; only the first grant is needed on a machine.
+  `EDGEPILOT_SIGN_IDENTITY` can override the identity name.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Gestures page.

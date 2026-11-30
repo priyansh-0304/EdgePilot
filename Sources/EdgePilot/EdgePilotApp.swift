@@ -40,7 +40,8 @@ private enum Edge: String, CaseIterable {
 
 private enum EdgeAction: String, CaseIterable {
     case brightness = "Screen brightness", keyboard = "Keyboard light", volume = "System volume"
-    case media = "Media scrub", skip = "Next / previous track", off = "Off"
+    case media = "Media scrub", skip = "Next / previous track", playPause = "Play / pause"
+    case off = "Off"
     var symbol: String {
         switch self {
         case .brightness: "sun.max.fill"
@@ -48,7 +49,19 @@ private enum EdgeAction: String, CaseIterable {
         case .volume: "speaker.wave.2.fill"
         case .media: "waveform"
         case .skip: "backward.end.fill"
+        case .playPause: "playpause.fill"
         case .off: "minus"
+        }
+    }
+    var shortLabel: String {
+        switch self {
+        case .brightness: "Brightness"
+        case .keyboard: "Keyboard"
+        case .volume: "Volume"
+        case .media: "Media"
+        case .skip: "Skip"
+        case .playPause: "Play"
+        case .off: "Off"
         }
     }
 }
@@ -137,8 +150,6 @@ private final class PointerEdgeMonitor {
 private final class LevelHUD {
     private var panel: NSPanel?
     private var iconView: NSImageView?
-    private var titleField: NSTextField?
-    private var valueField: NSTextField?
     private var fillView: NSView?
     private var fillHeightConstraint: NSLayoutConstraint?
     private var hideTask: Task<Void, Never>?
@@ -146,33 +157,29 @@ private final class LevelHUD {
     private var generation = 0
     private var heldSides: Set<HUDSide> = []
 
-    private static let width: CGFloat = 78
-    private static let height: CGFloat = 250
+    private static let width: CGFloat = 66
+    private static let height: CGFloat = 220
 
-    func show(title: String, symbol: String, value: Double, side: HUDSide) {
+    func show(symbol: String, value: Double, side: HUDSide) {
         let normalized = min(1, max(0, value))
-        present(title: title, symbol: symbol,
-                valueText: "\(Int((normalized * 100).rounded()))%",
-                fill: normalized, side: side)
+        present(symbol: symbol, fill: normalized, side: side)
     }
 
     /// Shown when the system rejects the change, so a failed adjustment is not
     /// indistinguishable from no gesture at all.
-    func showUnavailable(title: String, symbol: String, side: HUDSide) {
-        present(title: title, symbol: symbol, valueText: "n/a", fill: 0, side: side)
+    func showUnavailable(symbol: String, side: HUDSide) {
+        present(symbol: symbol, fill: 0, side: side)
     }
 
-    private func present(title: String, symbol: String, valueText: String, fill normalized: Double, side: HUDSide) {
+    private func present(symbol: String, fill normalized: Double, side: HUDSide) {
         buildIfNeeded()
-        guard let panel, let iconView, let titleField, let valueField, let fillView else { return }
+        guard let panel, let iconView, let fillView else { return }
 
         generation += 1
         self.side = side
         panel.alphaValue = 1
 
-        titleField.stringValue = title
         iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        valueField.stringValue = valueText
 
         fillHeightConstraint?.isActive = false
         let height = fillView.heightAnchor.constraint(equalTo: fillView.superview!.heightAnchor, multiplier: normalized)
@@ -261,25 +268,12 @@ private final class LevelHUD {
         root.autoresizingMask = [.width, .height]
         panel.contentView = root
 
-        let ink = NSColor(calibratedWhite: 0.12, alpha: 1)
-
         let icon = NSImageView()
         icon.image = NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: nil)
         icon.contentTintColor = Ink.blue
         icon.imageScaling = .scaleProportionallyDown
-        icon.widthAnchor.constraint(equalToConstant: 15).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: 15).isActive = true
-
-        let title = NSTextField(labelWithString: "Brightness")
-        title.font = .systemFont(ofSize: 10, weight: .semibold)
-        title.textColor = ink.withAlphaComponent(0.6)
-        title.alignment = .center
-        title.lineBreakMode = .byTruncatingTail
-
-        let value = NSTextField(labelWithString: "0%")
-        value.font = .monospacedDigitSystemFont(ofSize: 17, weight: .semibold)
-        value.textColor = ink
-        value.alignment = .center
+        icon.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 20).isActive = true
 
         let track = NSView()
         track.wantsLayer = true
@@ -291,30 +285,22 @@ private final class LevelHUD {
         fill.layer?.backgroundColor = Ink.blue.cgColor
         fill.layer?.cornerRadius = 4
 
-        for view in [icon, title, value, track] {
+        for view in [icon, track] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
         fill.translatesAutoresizingMaskIntoConstraints = false
         track.addSubview(fill)
 
-        // Everything shares one vertical axis, so the icon, label, percentage
-        // and meter all line up instead of the meter hugging the screen edge.
+        // macOS-style HUD: the symbol alone above a vertical meter. No written
+        // label and no percentage, so the card reads at a glance.
         NSLayoutConstraint.activate([
             icon.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            icon.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
-
-            title.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 7),
-            title.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 8),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -8),
-
-            value.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            value.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
+            icon.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
 
             track.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            track.topAnchor.constraint(equalTo: value.bottomAnchor, constant: 12),
-            track.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+            track.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 16),
+            track.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -18),
             track.widthAnchor.constraint(equalToConstant: 8),
 
             fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
@@ -324,8 +310,6 @@ private final class LevelHUD {
 
         self.panel = panel
         iconView = icon
-        titleField = title
-        valueField = value
         fillView = fill
         fillHeightConstraint = fill.heightAnchor.constraint(equalTo: track.heightAnchor, multiplier: 0)
         fillHeightConstraint?.isActive = true
@@ -399,13 +383,25 @@ private final class StatusBanner {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
 
-        let root = NSView()
+        let root = NSVisualEffectView()
+        root.material = .popover
+        root.blendingMode = .behindWindow
+        root.state = .active
+        root.appearance = NSAppearance(named: .aqua)
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(calibratedWhite: 0.04, alpha: 0.96).cgColor
         root.layer?.cornerRadius = 14
+        root.layer?.masksToBounds = true
         root.layer?.borderWidth = 1
-        root.layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.12).cgColor
+        root.layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.65).cgColor
         panel.contentView = root
+
+        // Blue wash over the frosted material, so the card reads as blue-white
+        // glass instead of a flat grey panel.
+        let tint = NSView(frame: root.bounds)
+        tint.autoresizingMask = [.width, .height]
+        tint.wantsLayer = true
+        tint.layer?.backgroundColor = NSColor(calibratedRed: 0.52, green: 0.71, blue: 1.0, alpha: 0.46).cgColor
+        root.addSubview(tint)
 
         let dot = NSView()
         dot.wantsLayer = true
@@ -416,7 +412,7 @@ private final class StatusBanner {
 
         let text = NSTextField(labelWithString: "EdgePilot: Off")
         text.font = .systemFont(ofSize: 15, weight: .semibold)
-        text.textColor = NSColor(calibratedWhite: 0.95, alpha: 1)
+        text.textColor = NSColor(calibratedRed: 0.05, green: 0.12, blue: 0.30, alpha: 1)
 
         let row = NSStackView(views: [dot, text])
         row.orientation = .horizontal
@@ -444,10 +440,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var selectedPage = "Edges"
     private var assignments: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
     private var edgeButtons: [Edge: NSButton] = [:]
-    private var edgeIcon: NSImageView!
-    private var edgeTitle: NSTextField!
-    private var actionPicker: NSPopUpButton!
+    private var actionPickers: [Edge: NSPopUpButton] = [:]
     private var previewSlider: NSSlider!
+    private var previewIcon: NSImageView!
     private var previewValue: NSTextField!
     private var previewButton: NSButton!
     private var previewing = false
@@ -465,6 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var currentKeyboard = 0.5
     private var mediaAccumulator = 0.0
     private var skipAccumulator = 0.0
+    private var lastPlayPause = 0.0
     private var sensitivity = 1.0
     private var sensitivityLabel: NSTextField?
     private var previewTask: Task<Void, Never>?
@@ -493,8 +489,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        assignments[.left] = .brightness
-        assignments[.right] = .volume
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
         currentBrightness = (UserDefaults.standard.object(forKey: "edgePilotBrightness") as? Double) ?? 0.5
         currentVolume = (UserDefaults.standard.object(forKey: "edgePilotVolume") as? Double) ?? 0.5
@@ -684,63 +678,91 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let toggles = makeToggleRow()
         add(toggles, to: content, constraints: [toggles.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34), toggles.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34), toggles.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 18), toggles.heightAnchor.constraint(equalToConstant: 68)])
-        updateAssignment()
     }
 
     private func makeTrackpadMap() -> NSView {
         let panel = card(); panel.layer?.cornerRadius = 12
         let cap = label("TRACKPAD MAP", size: 8, color: Ink.muted, weight: .semibold)
-        let foot = label("Select an edge to edit", size: 9, color: Ink.muted)
+        let foot = label("Assignments apply instantly", size: 9, color: Ink.muted)
         add(cap, to: panel, constraints: [cap.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 14), cap.topAnchor.constraint(equalTo: panel.topAnchor, constant: 13)])
         add(foot, to: panel, constraints: [foot.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 14), foot.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -12)])
 
         let surface = NSView(); surface.wantsLayer = true; surface.layer?.backgroundColor = Ink.background.cgColor; surface.layer?.cornerRadius = 10
         surface.layer?.borderWidth = 1; surface.layer?.borderColor = NSColor.white.withAlphaComponent(0.1).cgColor
         add(surface, to: panel, constraints: [surface.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 47), surface.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -47), surface.topAnchor.constraint(equalTo: panel.topAnchor, constant: 33), surface.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -32)])
-        let center = vertical([symbol("hand.point.up.left.fill", color: Ink.muted, size: 18), label("SWIPE ALONG EDGE", size: 8, color: Ink.muted, weight: .medium)], spacing: 8)
-        center.alignment = .centerX
+        let center = symbol("hand.point.up.left.fill", color: Ink.muted, size: 18)
         add(center, to: surface, constraints: [center.centerXAnchor.constraint(equalTo: surface.centerXAnchor), center.centerYAnchor.constraint(equalTo: surface.centerYAnchor)])
 
         for edge in Edge.allCases {
             let button = NSButton(title: "", target: self, action: #selector(selectEdge(_:)))
             button.identifier = NSUserInterfaceItemIdentifier(edge.rawValue)
             button.image = NSImage(systemSymbolName: assignments[edge]?.symbol ?? "minus", accessibilityDescription: edge.rawValue)
-            button.imagePosition = .imageOnly; button.isBordered = false; button.wantsLayer = true; button.layer?.cornerRadius = 6
+            button.title = assignments[edge]?.shortLabel ?? "Off"
+            button.font = .systemFont(ofSize: 10, weight: .medium)
+            button.imagePosition = .imageLeading; button.alignment = .center
+            button.isBordered = false; button.wantsLayer = true; button.layer?.cornerRadius = 6
             button.contentTintColor = edge == selectedEdge ? .white : Ink.muted
             edgeButtons[edge] = button; surface.addSubview(button); button.translatesAutoresizingMaskIntoConstraints = false
-            let edgeConstraint: NSLayoutConstraint
             switch edge {
             case .top:
-                edgeConstraint = button.heightAnchor.constraint(equalToConstant: 27)
-                NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7), button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7), button.topAnchor.constraint(equalTo: surface.topAnchor, constant: 7), edgeConstraint])
+                NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7), button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7), button.topAnchor.constraint(equalTo: surface.topAnchor, constant: 7), button.heightAnchor.constraint(equalToConstant: 27)])
             case .bottom:
-                edgeConstraint = button.heightAnchor.constraint(equalToConstant: 27)
-                NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7), button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7), button.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -7), edgeConstraint])
+                NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7), button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7), button.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -7), button.heightAnchor.constraint(equalToConstant: 27)])
             case .left:
-                edgeConstraint = button.widthAnchor.constraint(equalToConstant: 30)
-                NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7), button.topAnchor.constraint(equalTo: surface.topAnchor, constant: 40), button.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -40), edgeConstraint])
+                NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 7), button.centerYAnchor.constraint(equalTo: surface.centerYAnchor), button.widthAnchor.constraint(equalToConstant: 96), button.heightAnchor.constraint(equalToConstant: 27)])
             case .right:
-                edgeConstraint = button.widthAnchor.constraint(equalToConstant: 30)
-                NSLayoutConstraint.activate([button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7), button.topAnchor.constraint(equalTo: surface.topAnchor, constant: 40), button.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -40), edgeConstraint])
+                NSLayoutConstraint.activate([button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -7), button.centerYAnchor.constraint(equalTo: surface.centerYAnchor), button.widthAnchor.constraint(equalToConstant: 96), button.heightAnchor.constraint(equalToConstant: 27)])
             }
         }
+        updateEdgeHighlight()
         return panel
     }
 
     private func makeAssignmentPanel() -> NSView {
         let panel = card(); panel.layer?.cornerRadius = 12
-        let eyebrow = label("ASSIGNMENT", size: 8, color: Ink.muted, weight: .semibold)
-        edgeIcon = symbol(selectedEdge.symbol, color: Ink.blue, size: 14); edgeIcon.imageAlignment = .alignCenter; edgeIcon.wantsLayer = true; edgeIcon.layer?.backgroundColor = Ink.blue.withAlphaComponent(0.15).cgColor; edgeIcon.layer?.cornerRadius = 7
-        edgeTitle = label(selectedEdge.rawValue, size: 14, color: Ink.white, weight: .semibold)
-        actionPicker = NSPopUpButton(frame: .zero, pullsDown: false)
-        actionPicker.addItems(withTitles: EdgeAction.allCases.map(\.rawValue))
-        actionPicker.target = self; actionPicker.action = #selector(changeAction(_:)); actionPicker.font = .systemFont(ofSize: 11)
-        let hint = label("Slide along this edge to adjust the selected control.", size: 10, color: Ink.muted)
-        let heading = horizontal([edgeIcon, edgeTitle], spacing: 9)
-        add(eyebrow, to: panel, constraints: [eyebrow.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16), eyebrow.topAnchor.constraint(equalTo: panel.topAnchor, constant: 17)])
-        add(heading, to: panel, constraints: [heading.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16), heading.topAnchor.constraint(equalTo: eyebrow.bottomAnchor, constant: 14), heading.heightAnchor.constraint(equalToConstant: 31)])
-        add(actionPicker, to: panel, constraints: [actionPicker.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16), actionPicker.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16), actionPicker.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12), actionPicker.heightAnchor.constraint(equalToConstant: 31)])
-        add(hint, to: panel, constraints: [hint.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16), hint.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16), hint.topAnchor.constraint(equalTo: actionPicker.bottomAnchor, constant: 12)])
+        let eyebrow = label("EDGE ACTIONS", size: 8, color: Ink.muted, weight: .semibold)
+        let hint = label("Any action on any edge", size: 9, color: Ink.muted)
+        add(eyebrow, to: panel, constraints: [eyebrow.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16), eyebrow.topAnchor.constraint(equalTo: panel.topAnchor, constant: 15)])
+        add(hint, to: panel, constraints: [hint.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16), hint.centerYAnchor.constraint(equalTo: eyebrow.centerYAnchor)])
+
+        actionPickers.removeAll()
+        var previous: NSView = eyebrow
+        for edge in Edge.allCases {
+            let row = NSView()
+
+            let icon = symbol(edge.symbol, color: Ink.blue, size: 11)
+            icon.imageAlignment = .alignCenter
+            icon.wantsLayer = true
+            icon.layer?.backgroundColor = Ink.blue.withAlphaComponent(0.15).cgColor
+            icon.layer?.cornerRadius = 6
+
+            let name = label(edge.rawValue, size: 11, color: Ink.white, weight: .medium)
+
+            let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+            picker.addItems(withTitles: EdgeAction.allCases.map(\.rawValue))
+            picker.selectItem(withTitle: (assignments[edge] ?? .off).rawValue)
+            picker.font = .systemFont(ofSize: 10)
+            picker.controlSize = .small
+            picker.tag = Edge.allCases.firstIndex(of: edge) ?? 0
+            picker.target = self
+            picker.action = #selector(changeAction(_:))
+            picker.widthAnchor.constraint(equalToConstant: 146).isActive = true
+
+            let line = horizontal([icon, name, spacer(), picker], spacing: 9)
+            add(line, to: row, constraints: [
+                line.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+                line.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+                line.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+            ])
+            add(row, to: panel, constraints: [
+                row.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
+                row.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -16),
+                row.topAnchor.constraint(equalTo: previous.bottomAnchor, constant: 9),
+                row.heightAnchor.constraint(equalToConstant: 32)
+            ])
+            previous = row
+            actionPickers[edge] = picker
+        }
         return panel
     }
 
@@ -748,6 +770,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = card(); panel.layer?.cornerRadius = 11
         let heading = horizontal([symbol("waveform.path", color: Ink.blue, size: 12), label("Gesture preview", size: 12, color: Ink.white, weight: .semibold), spacer(), label("READY", size: 8, color: Ink.muted, weight: .bold)])
         let icon = symbol(assignments[selectedEdge]?.symbol ?? "minus", color: Ink.blue, size: 13)
+        previewIcon = icon
         previewSlider = NSSlider(value: 0.42, minValue: 0, maxValue: 1, target: self, action: #selector(updatePreviewValue(_:)))
         previewSlider.isContinuous = true; previewSlider.controlSize = .small
         previewValue = label("42%", size: 10, color: Ink.muted, weight: .medium)
@@ -784,18 +807,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func selectEdge(_ sender: NSButton) {
         guard let raw = sender.identifier?.rawValue, let edge = Edge(rawValue: raw) else { return }
         selectedEdge = edge
+        updateEdgeHighlight()
+    }
+
+    private func updateEdgeHighlight() {
         for (key, button) in edgeButtons {
-            button.contentTintColor = key == edge ? .white : Ink.muted
-            button.layer?.backgroundColor = key == edge ? Ink.blue.cgColor : Ink.raised.cgColor
+            button.contentTintColor = key == selectedEdge ? .white : Ink.muted
+            button.layer?.backgroundColor = key == selectedEdge ? Ink.blue.cgColor : Ink.raised.cgColor
         }
-        updateAssignment()
     }
 
     @objc private func changeAction(_ sender: NSPopUpButton) {
-        guard let action = EdgeAction(rawValue: sender.titleOfSelectedItem ?? "") else { return }
-        assignments[selectedEdge] = action
+        let edges = Edge.allCases
+        guard edges.indices.contains(sender.tag),
+              let action = EdgeAction(rawValue: sender.titleOfSelectedItem ?? "") else { return }
+        let edge = edges[sender.tag]
+        assignments[edge] = action
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
-        if let button = edgeButtons[selectedEdge] { button.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.rawValue) }
+        refreshEdgeButtons()
+        if edge == selectedEdge {
+            previewIcon?.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.rawValue)
+        }
+    }
+
+    private func refreshEdgeButtons() {
+        for (edge, button) in edgeButtons {
+            let action = assignments[edge] ?? .off
+            button.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.rawValue)
+            button.title = action.shortLabel
+        }
     }
 
     @objc private func toggleInput() {
@@ -932,10 +972,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 currentVolume = level
                 lastActionFailure = nil
                 UserDefaults.standard.set(level, forKey: "edgePilotVolume")
-                levelHUD.show(title: "Volume", symbol: "speaker.wave.2.fill", value: level, side: .right)
+                levelHUD.show(symbol: "speaker.wave.2.fill", value: level, side: .right)
             } else {
                 reportFailure("Output device has no scalar volume control",
-                              title: "Volume", symbol: "speaker.wave.2.fill", side: .right)
+                              symbol: "speaker.wave.2.fill", side: .right)
             }
         case .brightness:
             let level = min(1, max(0, currentBrightness - scaled))
@@ -943,10 +983,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 currentBrightness = level
                 lastActionFailure = nil
                 UserDefaults.standard.set(level, forKey: "edgePilotBrightness")
-                levelHUD.show(title: "Brightness", symbol: "sun.max.fill", value: level, side: .left)
+                levelHUD.show(symbol: "sun.max.fill", value: level, side: .left)
             } else {
                 reportFailure("Display brightness control is unavailable",
-                              title: "Brightness", symbol: "sun.max.fill", side: .left)
+                              symbol: "sun.max.fill", side: .left)
             }
         case .keyboard:
             // Top-edge swipes run opposite to the other edges so a rightward
@@ -954,7 +994,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let level = min(1, max(0, currentKeyboard + scaled))
             guard keyboardBrightness.set(level) else {
                 reportFailure("Keyboard light is unavailable",
-                              title: "Keyboard light", symbol: "light.max", side: .left)
+                              symbol: "light.max", side: .left)
                 return
             }
             // Hardware may clamp to a nonzero floor; show the real level so
@@ -962,7 +1002,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let actual = keyboardBrightness.level() ?? level
             currentKeyboard = actual
             UserDefaults.standard.set(actual, forKey: "edgePilotKeyboard")
-            levelHUD.show(title: "Keyboard light", symbol: "light.max", value: actual, side: .left)
+            levelHUD.show(symbol: "light.max", value: actual, side: .left)
         case .media:
             mediaAccumulator += scaled
             guard abs(mediaAccumulator) >= 0.05 else { return }
@@ -971,7 +1011,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for _ in 0..<steps {
                 guard MediaActions.scrub(forward: forward) else {
                     reportFailure("Allow Accessibility for media keys",
-                                  title: "Media", symbol: "waveform", side: .right)
+                                  symbol: "waveform", side: .right)
                     return
                 }
             }
@@ -983,11 +1023,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let forward = skipAccumulator > 0
             guard MediaActions.skip(forward: forward) else {
                 reportFailure("Allow Accessibility for track keys",
-                              title: "Track", symbol: "backward.end.fill", side: .right)
+                              symbol: "backward.end.fill", side: .right)
                 return
             }
             skipAccumulator = 0
             inputStatus.stringValue = forward ? "Next track" : "Previous track"
+        case .playPause:
+            let now = Date().timeIntervalSince1970
+            guard now - lastPlayPause >= 0.7 else { return }
+            guard MediaActions.playPause() else {
+                reportFailure("Allow Accessibility for media keys",
+                              symbol: "playpause.fill", side: .right)
+                return
+            }
+            lastPlayPause = now
+            inputStatus.stringValue = "Play / pause"
         case .off: break
         }
     }
@@ -1010,9 +1060,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A rejected system write used to be invisible: no HUD, only a sidebar
     /// line. Surface it in the same place a successful adjustment appears.
-    private func reportFailure(_ message: String, title: String, symbol: String, side: HUDSide) {
+    private func reportFailure(_ message: String, symbol: String, side: HUDSide) {
         inputStatus.stringValue = message
-        levelHUD.showUnavailable(title: title, symbol: symbol, side: side)
+        levelHUD.showUnavailable(symbol: symbol, side: side)
         guard lastActionFailure != message else { return }
         lastActionFailure = message
         Log.failure(message)
@@ -1049,12 +1099,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func updatePreviewValue(_ sender: NSSlider) {
         previewValue.stringValue = "\(Int(sender.doubleValue * 100))%"
-    }
-
-    private func updateAssignment() {
-        edgeIcon.image = NSImage(systemSymbolName: selectedEdge.symbol, accessibilityDescription: nil)
-        edgeTitle.stringValue = selectedEdge.rawValue
-        actionPicker.selectItem(withTitle: (assignments[selectedEdge] ?? .off).rawValue)
     }
 
     private func showSimplePage(_ page: String) {
@@ -1098,6 +1142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func clearContent() {
         for view in content.subviews { view.removeFromSuperview() }
         edgeButtons.removeAll()
+        actionPickers.removeAll()
     }
 
     private func card() -> NSView {

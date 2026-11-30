@@ -16,6 +16,7 @@ enum MediaActions {
     private static let forward15 = 13
     private static let nextTrack = 4
     private static let previousTrack = 5
+    private static let togglePlayPause = 2
 
     static var canPostKeys: Bool { AXIsProcessTrusted() }
 
@@ -43,6 +44,12 @@ enum MediaActions {
             return true
         }
         return sendRemote(forward ? nextTrack : previousTrack)
+    }
+
+    @discardableResult
+    static func playPause() -> Bool {
+        if canPostKeys, postMediaKey(NX_KEYTYPE_PLAY) { return true }
+        return sendRemote(togglePlayPause)
     }
 
     private static var mediaTarget: (pid: pid_t, browser: Bool)? {
