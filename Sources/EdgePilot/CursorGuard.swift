@@ -33,6 +33,7 @@ final class CursorGuard {
         let mask: CGEventMask = (1 << CGEventType.mouseMoved.rawValue)
             | (1 << CGEventType.leftMouseDragged.rawValue)
             | (1 << CGEventType.rightMouseDragged.rawValue)
+            | (1 << CGEventType.otherMouseDragged.rawValue)
         guard let newTap = CGEvent.tapCreate(tap: .cgSessionEventTap,
                                             place: CGEventTapPlacement(rawValue: 0)!,
                                             options: CGEventTapOptions(rawValue: 0)!,

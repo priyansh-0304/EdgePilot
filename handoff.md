@@ -377,3 +377,11 @@ The user asked for the input banner to be black, larger and lower.
 The user asked to reverse the keyboard backlight direction.
 
 - The `.keyboard` case in `applyInput` now uses `currentKeyboard + scaled` instead of `- scaled`, so a rightward swipe along the top edge raises the keyboard light. Brightness and volume keep their existing direction.
+
+### Session update: 2026-12-01 (media key codes, banner lifetime, cursor latch)
+
+The user reported digits "2" and "3" appearing in a text field while scrubbing the media edge, the banner disappearing when toggling again, and the cursor still moving during edge gestures.
+
+- Media bug: `NX_KEYTYPE_FAST`, `NX_KEYTYPE_REWIND`, `NX_KEYTYPE_NEXT` and `NX_KEYTYPE_PREVIOUS` are media-key identifiers (19, 20, 17, 18), not virtual key codes. Passing them to `CGEvent` typed key codes 19 and 20, which are "2" and "3". `MediaActions.postMediaKey` now posts proper `.systemDefined` subtype 8 media events. Browsers still receive Left/Right arrows by PID; MediaRemote remains the fallback when Accessibility is absent.
+- Banner: a fade-out completion from an earlier show could call `orderOut` after a new toggle, hiding the new banner. `StatusBanner` now increments a generation token on every show and both the delayed hide and the fade completion check it. Hold time raised from 1.2 to 2.5 seconds.
+- Cursor: edge presence was published only while the contact stayed inside the 5.5% edge band. Drifting inward removed the contact and released the guard mid-swipe. Accepted contacts are now latched by identifier until the finger lifts, and presence is derived from that latch. Typing still clears the latch. The guard mask also includes `otherMouseDragged`.

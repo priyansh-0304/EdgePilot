@@ -28,18 +28,19 @@ enum MediaActions {
 
     @discardableResult
     static func scrub(forward: Bool) -> Bool {
-        if canPostKeys, let target = mediaTarget {
-            let key = target.browser ? (forward ? 124 : 123)
-                                     : Int(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND)
-            return post(key, to: target.pid)
+        if canPostKeys, let target = mediaTarget, target.browser {
+            return post(forward ? 124 : 123, to: target.pid)
+        }
+        if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND) {
+            return true
         }
         return sendRemote(forward ? forward15 : rewind15)
     }
 
     @discardableResult
     static func skip(forward: Bool) -> Bool {
-        if canPostKeys, let target = mediaTarget {
-            return post(Int(forward ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS), to: target.pid)
+        if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS) {
+            return true
         }
         return sendRemote(forward ? nextTrack : previousTrack)
     }
@@ -60,6 +61,25 @@ enum MediaActions {
         guard let app = active ?? first(players) ?? first(browsers) else { return nil }
         let id = app.bundleIdentifier?.lowercased() ?? ""
         return (app.processIdentifier, browsers.contains { id.contains($0) })
+    }
+
+    /// NX key types are media-key identifiers, not virtual key codes. Posting
+    /// them as CGKeyCode typed "2" and "3" instead of seeking.
+    private static func postMediaKey(_ keyType: Int32) -> Bool {
+        let flags = 0xa00
+        let data1 = (Int(keyType) << 16) | (flags << 8)
+        guard let event = NSEvent.otherEvent(with: .systemDefined,
+                                             location: .zero,
+                                             modifierFlags: [],
+                                             timestamp: 0,
+                                             windowNumber: 0,
+                                             context: nil,
+                                             subtype: 8,
+                                             data1: data1,
+                                             data2: -1),
+              let cgEvent = event.cgEvent else { return false }
+        cgEvent.post(tap: .cghidEventTap)
+        return true
     }
 
     private static func post(_ keyCode: Int, to pid: pid_t? = nil) -> Bool {

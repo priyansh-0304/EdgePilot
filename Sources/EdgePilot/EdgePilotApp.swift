@@ -340,6 +340,7 @@ private final class StatusBanner {
     private var textField: NSTextField?
     private var dot: NSView?
     private var hideTask: Task<Void, Never>?
+    private var generation = 0
 
     private static let width: CGFloat = 240
     private static let height: CGFloat = 50
@@ -348,6 +349,8 @@ private final class StatusBanner {
         buildIfNeeded()
         guard let panel, let textField else { return }
 
+        generation += 1
+        let token = generation
         hideTask?.cancel()
         hideTask = nil
         textField.stringValue = on ? "EdgePilot: On" : "EdgePilot: Off"
@@ -363,18 +366,24 @@ private final class StatusBanner {
         panel.orderFrontRegardless()
 
         hideTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(1.2))
-            guard !Task.isCancelled, let self, let panel = self.panel else { return }
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.25
-                panel.animator().alphaValue = 0
-            }, completionHandler: {
-                Task { @MainActor in
-                    panel.orderOut(nil)
-                    panel.alphaValue = 1
-                }
-            })
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled, let self, self.generation == token else { return }
+            self.fadeOut(token: token)
         }
+    }
+
+    private func fadeOut(token: Int) {
+        guard let panel, generation == token else { return }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.3
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == token else { return }
+                panel.orderOut(nil)
+                panel.alphaValue = 1
+            }
+        })
     }
 
     private func buildIfNeeded() {

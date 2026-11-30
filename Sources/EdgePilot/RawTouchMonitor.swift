@@ -53,6 +53,9 @@ final class RawTouchMonitor {
     private var contactsByDevice: [UInt: [Int32: ActiveContact]] = [:]
     private var palmContactsByDevice: [UInt: Set<Int32>] = [:]
     private var activeEdgesByDevice: [UInt: Set<String>] = [:]
+    /// Accepted edge contacts stay latched until the finger lifts, even if it
+    /// drifts outside the narrow edge band. Presence drives cursor suppression.
+    private var acceptedContactsByDevice: [UInt: [Int32: String]] = [:]
     private var wasTyping = false
 
     func start() throws {
@@ -137,6 +140,7 @@ final class RawTouchMonitor {
         var contacts = contactsByDevice[key, default: [:]]
         var present = Set<Int32>()
         var palmContacts = palmContactsByDevice[key, default: []]
+        var acceptedContacts = acceptedContactsByDevice[key, default: [:]]
 
         // When typing begins, every contact already on the pad is a resting
         // palm. Latch it out until it lifts, so it cannot fire in a key gap.
@@ -147,6 +151,7 @@ final class RawTouchMonitor {
                 contacts[identifier] = contact
             }
             palmContacts.formUnion(present)
+            acceptedContacts.removeAll()
         }
         wasTyping = typing
 
@@ -159,7 +164,10 @@ final class RawTouchMonitor {
             guard identifier >= 0, ((phase & 0xffff_fffe) == 4),
                   x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { continue }
             present.insert(identifier)
-            if typing { palmContacts.insert(identifier) }
+            if typing {
+                palmContacts.insert(identifier)
+                acceptedContacts.removeValue(forKey: identifier)
+            }
 
             let classification = Self.classify(x: x, y: y)
             guard let (edge, along) = classification else {
@@ -171,11 +179,16 @@ final class RawTouchMonitor {
                 let delta = along - active.lastAlong
                 active.lastAlong = along
                 contacts[identifier] = active
-                if active.accepted, abs(delta) >= 0.002 { onDelta?(edge, delta) }
+                if active.accepted {
+                    acceptedContacts[identifier] = edge
+                    if abs(delta) >= 0.002 { onDelta?(edge, delta) }
+                }
             } else {
                 // A palm landing on the edge mid-sentence is not a swipe.
+                let accepted = !typing && !palmContacts.contains(identifier)
                 contacts[identifier] = ActiveContact(edge: edge, lastAlong: along,
-                                                     accepted: !typing && !palmContacts.contains(identifier))
+                                                     accepted: accepted)
+                if accepted { acceptedContacts[identifier] = edge }
             }
         }
 
@@ -183,9 +196,13 @@ final class RawTouchMonitor {
         for identifier in contacts.keys where !present.contains(identifier) {
             contacts.removeValue(forKey: identifier)
         }
+        for identifier in acceptedContacts.keys where !present.contains(identifier) {
+            acceptedContacts.removeValue(forKey: identifier)
+        }
         contactsByDevice[key] = contacts
         palmContactsByDevice[key] = palmContacts
-        publishPresence(key: key, edges: Set(contacts.values.filter { $0.accepted }.map(\.edge)))
+        acceptedContactsByDevice[key] = acceptedContacts
+        publishPresence(key: key, edges: Set(acceptedContacts.values))
     }
 
     private func publishPresence(key: UInt, edges: Set<String>) {
