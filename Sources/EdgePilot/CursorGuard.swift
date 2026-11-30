@@ -10,6 +10,10 @@ final class CursorGuard {
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
+    private let lock = NSLock()
+    private var isFrozen = false
+    private var frozenPoint: CGPoint?
+    private var watchdog: DispatchSourceTimer?
 
     /// Modifying taps need Accessibility.
     static var available: Bool { AXIsProcessTrusted() }
@@ -48,7 +52,62 @@ final class CursorGuard {
         return true
     }
 
+    /// Freeze the pointer while an edge gesture is in progress. The event tap
+    /// alone is not enough: the WindowServer can still move the cursor when the
+    /// tap is briefly disabled under load, which is why brightness and volume
+    /// swipes dragged the pointer while media scrub did not.
+    func freeze() {
+        lock.lock()
+        let alreadyFrozen = isFrozen
+        if !alreadyFrozen {
+            isFrozen = true
+            frozenPoint = CGEvent(source: nil)?.location
+        }
+        lock.unlock()
+        guard !alreadyFrozen else { return }
+
+        CGAssociateMouseAndMouseCursorPosition(0)
+        startWatchdog()
+    }
+
+    func unfreeze() {
+        lock.lock()
+        let wasFrozen = isFrozen
+        let point = frozenPoint
+        isFrozen = false
+        frozenPoint = nil
+        lock.unlock()
+        guard wasFrozen else { return }
+
+        cancelWatchdog()
+        CGAssociateMouseAndMouseCursorPosition(1)
+        // Association can replay the deltas that built up while frozen. Put the
+        // pointer back where it was so it never jumps on release.
+        if let point { CGWarpMouseCursorPosition(point) }
+    }
+
+    /// Safety net: if the app dies mid-gesture, the watchdog restores pointer
+    /// association instead of leaving the cursor frozen system-wide.
+    private func startWatchdog() {
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+        timer.schedule(deadline: .now() + 15)
+        timer.setEventHandler { [weak self] in self?.unfreeze() }
+        timer.resume()
+        lock.lock()
+        watchdog?.cancel()
+        watchdog = timer
+        lock.unlock()
+    }
+
+    private func cancelWatchdog() {
+        lock.lock()
+        watchdog?.cancel()
+        watchdog = nil
+        lock.unlock()
+    }
+
     func stop() {
+        unfreeze()
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
         tap = nil

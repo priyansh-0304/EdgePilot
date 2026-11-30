@@ -385,3 +385,12 @@ The user reported digits "2" and "3" appearing in a text field while scrubbing t
 - Media bug: `NX_KEYTYPE_FAST`, `NX_KEYTYPE_REWIND`, `NX_KEYTYPE_NEXT` and `NX_KEYTYPE_PREVIOUS` are media-key identifiers (19, 20, 17, 18), not virtual key codes. Passing them to `CGEvent` typed key codes 19 and 20, which are "2" and "3". `MediaActions.postMediaKey` now posts proper `.systemDefined` subtype 8 media events. Browsers still receive Left/Right arrows by PID; MediaRemote remains the fallback when Accessibility is absent.
 - Banner: a fade-out completion from an earlier show could call `orderOut` after a new toggle, hiding the new banner. `StatusBanner` now increments a generation token on every show and both the delayed hide and the fade completion check it. Hold time raised from 1.2 to 2.5 seconds.
 - Cursor: edge presence was published only while the contact stayed inside the 5.5% edge band. Drifting inward removed the contact and released the guard mid-swipe. Accepted contacts are now latched by identifier until the finger lifts, and presence is derived from that latch. Typing still clears the latch. The guard mask also includes `otherMouseDragged`.
+
+### Session update: 2026-12-01 (hard cursor freeze)
+
+The user reported the cursor still moved during brightness, volume and keyboard-light gestures, while media scrub kept it still. The event tap alone was not reliable: the WindowServer can move the pointer before or while the tap is disabled under load, and the slow CoreAudio/DisplayServices calls widen that window.
+
+- `CursorGuard` now freezes pointer association with `CGAssociateMouseAndMouseCursorPosition(0)` when an accepted edge contact appears and restores it with `(1)` when the last contact lifts. It records the pointer position at freeze time and warps back on release, so accumulated deltas cannot make the cursor jump.
+- The event tap remains in place as a second layer. The pointer fallback still bypasses both, because it needs motion events.
+- A 15 second watchdog on a background queue restores association if the app is stuck or dies mid-gesture. Normal quit and toggle-off already call `stop()`, which unfreezes first.
+- Wired from `rawTouchMonitor.onEdgePresence`; freeze and unfreeze only run for raw contacts.

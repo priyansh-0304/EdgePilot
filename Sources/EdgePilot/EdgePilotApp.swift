@@ -526,6 +526,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 self.cursorGuard.suppressing = active && !self.usingPointerFallback
+                if active && !self.usingPointerFallback {
+                    self.cursorGuard.freeze()
+                } else {
+                    self.cursorGuard.unfreeze()
+                }
                 switch edge {
                 case "Left edge": self.levelHUD.setHeld(.left, held: active)
                 case "Right edge": self.levelHUD.setHeld(.right, held: active)
