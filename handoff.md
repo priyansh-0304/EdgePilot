@@ -362,3 +362,12 @@ The user asked for a small banner in the top-right corner showing whether EdgePi
 - Positioned inside `NSScreen.visibleFrame` with a 14 pt margin, so it clears the menu bar and screen corner.
 - Shown from `toggleInput` on both transitions: enabling after the monitors start, disabling after they stop. It holds for 1.2 seconds, then fades over 0.25 seconds. A second toggle cancels the pending hide and resets opacity.
 - Layout checked with a temporary launch call and a screenshot: the card renders at the top right with the dot and text aligned. The temporary call was removed; the banner now appears only on a real toggle.
+
+### Session update: 2026-11-30 (banner styling)
+
+The user asked for the input banner to be black, larger and lower.
+
+- Card changed from white to near-black (`0.04` white, 0.96 alpha) with a subtle white border, and the label from dark to near-white.
+- Size raised from 152×38 to 196×50, corner radius 12 to 14, text 12 to 15 pt, dot 7 to 9 px, row padding 14 to 18.
+- Vertical offset increased from 14 to 34 pt below `visibleFrame.maxY`, so the banner sits lower while the right margin stays 14 pt.
+- Layout checked with a temporary launch call and screenshot; the temporary call was removed before the final build.

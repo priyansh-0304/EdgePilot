@@ -341,8 +341,8 @@ private final class StatusBanner {
     private var dot: NSView?
     private var hideTask: Task<Void, Never>?
 
-    private static let width: CGFloat = 152
-    private static let height: CGFloat = 38
+    private static let width: CGFloat = 196
+    private static let height: CGFloat = 50
 
     func show(on: Bool) {
         buildIfNeeded()
@@ -358,7 +358,7 @@ private final class StatusBanner {
             let visible = screen.visibleFrame
             let margin: CGFloat = 14
             panel.setFrameOrigin(NSPoint(x: visible.maxX - panel.frame.width - margin,
-                                         y: visible.maxY - panel.frame.height - margin))
+                                         y: visible.maxY - panel.frame.height - 34))
         }
         panel.orderFrontRegardless()
 
@@ -392,34 +392,34 @@ private final class StatusBanner {
 
         let root = NSView()
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(calibratedWhite: 0.99, alpha: 0.97).cgColor
-        root.layer?.cornerRadius = 12
+        root.layer?.backgroundColor = NSColor(calibratedWhite: 0.04, alpha: 0.96).cgColor
+        root.layer?.cornerRadius = 14
         root.layer?.borderWidth = 1
-        root.layer?.borderColor = NSColor(calibratedWhite: 0, alpha: 0.10).cgColor
+        root.layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.12).cgColor
         panel.contentView = root
 
         let dot = NSView()
         dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3.5
+        dot.layer?.cornerRadius = 4.5
         dot.layer?.backgroundColor = Ink.blue.cgColor
-        dot.widthAnchor.constraint(equalToConstant: 7).isActive = true
-        dot.heightAnchor.constraint(equalToConstant: 7).isActive = true
+        dot.widthAnchor.constraint(equalToConstant: 9).isActive = true
+        dot.heightAnchor.constraint(equalToConstant: 9).isActive = true
 
         let text = NSTextField(labelWithString: "EdgePilot: Off")
-        text.font = .systemFont(ofSize: 12, weight: .semibold)
-        text.textColor = NSColor(calibratedWhite: 0.12, alpha: 1)
+        text.font = .systemFont(ofSize: 15, weight: .semibold)
+        text.textColor = NSColor(calibratedWhite: 0.95, alpha: 1)
 
         let row = NSStackView(views: [dot, text])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 8
+        row.spacing = 9
         row.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(row)
         NSLayoutConstraint.activate([
             row.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             row.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            row.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 14),
-            row.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -14)
+            row.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 18),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -18)
         ])
 
         self.panel = panel
