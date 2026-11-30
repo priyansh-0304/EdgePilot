@@ -5,7 +5,7 @@ import Foundation
 /// Swallows pointer-motion events while a real trackpad edge contact is
 /// active, so adjusting a level does not drag the cursor. Only used with raw
 /// contacts; the pointer fallback must keep receiving motion events.
-final class CursorGuard {
+final class CursorGuard: @unchecked Sendable {
     nonisolated(unsafe) private static var active: CursorGuard?
 
     private var tap: CFMachPort?
@@ -14,6 +14,8 @@ final class CursorGuard {
     private var isFrozen = false
     private var frozenPoint: CGPoint?
     private var watchdog: DispatchSourceTimer?
+    private var pendingUnfreeze: DispatchWorkItem?
+    private var generation = 0
 
     /// Modifying taps need Accessibility.
     static var available: Bool { AXIsProcessTrusted() }
@@ -58,10 +60,13 @@ final class CursorGuard {
     /// swipes dragged the pointer while media scrub did not.
     func freeze() {
         lock.lock()
+        pendingUnfreeze?.cancel()
+        pendingUnfreeze = nil
         let alreadyFrozen = isFrozen
         if !alreadyFrozen {
             isFrozen = true
             frozenPoint = CGEvent(source: nil)?.location
+            generation += 1
         }
         lock.unlock()
         guard !alreadyFrozen else { return }
@@ -71,20 +76,47 @@ final class CursorGuard {
         startWatchdog()
     }
 
+    /// Release after a short settle delay. The last motion event of a swipe can
+    /// still arrive after the finger lifts; re-associating immediately lets that
+    /// delta drag the cursor before the warp back.
+    func release() {
+        lock.lock()
+        guard isFrozen else { lock.unlock(); return }
+        pendingUnfreeze?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.unfreeze() }
+        pendingUnfreeze = item
+        lock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: item)
+    }
+
     func unfreeze() {
         lock.lock()
+        pendingUnfreeze?.cancel()
+        pendingUnfreeze = nil
         let wasFrozen = isFrozen
         let point = frozenPoint
         isFrozen = false
         frozenPoint = nil
+        generation += 1
+        let token = generation
         lock.unlock()
         guard wasFrozen else { return }
 
         cancelWatchdog()
         CGAssociateMouseAndMouseCursorPosition(1)
         // Association can replay the deltas that built up while frozen. Put the
-        // pointer back where it was so it never jumps on release.
-        if let point { CGWarpMouseCursorPosition(point) }
+        // pointer back where it was, then once more on the next runloop in case
+        // the replay lands after the first warp.
+        if let point {
+            CGWarpMouseCursorPosition(point)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                let current = self.generation
+                self.lock.unlock()
+                if current == token { CGWarpMouseCursorPosition(point) }
+            }
+        }
         Log.input("Cursor unfrozen")
     }
 

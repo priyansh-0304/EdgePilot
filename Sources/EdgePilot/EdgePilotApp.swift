@@ -546,6 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mediaAccumulator = 0.0
     private var skipAccumulator = 0.0
     private var lastPlayPause = 0.0
+    private var playPauseArmed: Set<Edge> = []
     private var volumeBeforeMute = 0.5
     private var sensitivity = 1.0
     private var sensitivityLabel: NSTextField?
@@ -615,14 +616,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         pointerMonitor.onDelta = { [weak self] edge, delta in self?.applyInput(edge: edge, delta: delta) }
+        let guardRef = cursorGuard
         rawTouchMonitor.onEdgePresence = { [weak self] edge, active in
+            // Freeze on the raw contact thread. Waiting for the main queue lets
+            // the pointer move first, and the freeze point then drifts a little
+            // on every swipe.
+            if active { guardRef.freeze() }
             Task { @MainActor in
                 guard let self else { return }
                 self.cursorGuard.suppressing = active && !self.usingPointerFallback
                 if active && !self.usingPointerFallback {
                     self.cursorGuard.freeze()
                 } else {
-                    self.cursorGuard.unfreeze()
+                    self.cursorGuard.release()
                 }
                 switch edge {
                 case "Left edge": self.levelHUD.setHeld(.left, held: active)
@@ -630,6 +636,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "Top edge": self.levelHUD.setHeld(.top, held: active)
                 case "Bottom edge": self.levelHUD.setHeld(.bottom, held: active)
                 default: break
+                }
+                // One play/pause per gesture. A swipe can last longer than the
+                // old cooldown, which toggled twice and looked like nothing
+                // happened.
+                if active, let parsed = Edge(rawValue: edge),
+                   Date().timeIntervalSince1970 - self.lastPlayPause >= 0.9 {
+                    self.playPauseArmed.insert(parsed)
                 }
             }
         }
@@ -1159,6 +1172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updateInputStatus()
             statusBanner.show(on: false)
             levelHUD.releaseAll()
+            playPauseArmed.removeAll()
             cursorGuard.stop()
         } else {
             do {
@@ -1341,14 +1355,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             skipAccumulator = 0
             inputStatus.stringValue = forward ? "Next track" : "Previous track"
         case .playPause:
-            let now = Date().timeIntervalSince1970
-            guard now - lastPlayPause >= 0.7 else { return }
+            guard playPauseArmed.contains(edge) else { return }
+            playPauseArmed.remove(edge)
             guard MediaActions.playPause() else {
                 reportFailure("Allow Accessibility for media keys",
                               symbol: "playpause.fill", position: edge)
                 return
             }
-            lastPlayPause = now
+            lastPlayPause = Date().timeIntervalSince1970
             inputStatus.stringValue = "Play / pause"
         case .off: break
         }

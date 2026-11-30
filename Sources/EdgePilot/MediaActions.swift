@@ -48,8 +48,16 @@ enum MediaActions {
 
     @discardableResult
     static func playPause() -> Bool {
-        if canPostKeys, postMediaKey(NX_KEYTYPE_PLAY) { return true }
-        return sendRemote(togglePlayPause)
+        if canPostKeys, postMediaKey(NX_KEYTYPE_PLAY) {
+            Log.input("Play/pause via media key")
+            return true
+        }
+        if sendRemote(togglePlayPause) {
+            Log.input("Play/pause via MediaRemote")
+            return true
+        }
+        Log.failure("Play/pause had no working media path")
+        return false
     }
 
     private static var mediaTarget: (pid: pid_t, browser: Bool)? {
@@ -73,20 +81,24 @@ enum MediaActions {
     /// NX key types are media-key identifiers, not virtual key codes. Posting
     /// them as CGKeyCode typed "2" and "3" instead of seeking.
     private static func postMediaKey(_ keyType: Int32) -> Bool {
-        let flags = 0xa00
-        let data1 = (Int(keyType) << 16) | (flags << 8)
-        guard let event = NSEvent.otherEvent(with: .systemDefined,
-                                             location: .zero,
-                                             modifierFlags: [],
-                                             timestamp: 0,
-                                             windowNumber: 0,
-                                             context: nil,
-                                             subtype: 8,
-                                             data1: data1,
-                                             data2: -1),
-              let cgEvent = event.cgEvent else { return false }
-        cgEvent.post(tap: .cghidEventTap)
-        return true
+        // Media keys need a down and an up event. Play/pause in particular is
+        // ignored when only the down half is posted.
+        func send(flags: Int) -> Bool {
+            let data1 = (Int(keyType) << 16) | (flags << 8)
+            guard let event = NSEvent.otherEvent(with: .systemDefined,
+                                                 location: .zero,
+                                                 modifierFlags: [],
+                                                 timestamp: 0,
+                                                 windowNumber: 0,
+                                                 context: nil,
+                                                 subtype: 8,
+                                                 data1: data1,
+                                                 data2: -1),
+                  let cgEvent = event.cgEvent else { return false }
+            cgEvent.post(tap: .cghidEventTap)
+            return true
+        }
+        return send(flags: 0xa00) && send(flags: 0xb00)
     }
 
     private static func post(_ keyCode: Int, to pid: pid_t? = nil) -> Bool {

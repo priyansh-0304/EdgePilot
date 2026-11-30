@@ -420,3 +420,9 @@ The user asked for a white banner like the HUD cards, percentages back in the HU
 ### Session update: 2026-12-01 (corner names)
 
 Renamed the four trackpad corners in the UI to Top left, Top right, Bottom left and Bottom right. The internal cases stay `northWest`, `northEast`, `southWest` and `southEast`. Stored corner actions are read from the new names first, then from the old "North west" style keys, so existing assignments survive the rename.
+
+### Session update: 2026-12-01 (play/pause reliability, cursor drift)
+
+Play/pause toggled on every delta while the old 0.7 s cooldown was open, so a swipe longer than 0.7 s toggled twice and the track ended where it started. Each edge now arms play/pause once per gesture (on edge presence, if 0.9 s have passed since the last toggle), fires once, and disarms. `MediaActions.postMediaKey` now posts the canonical down (`0xa00`) and up (`0xb00`) pair; the old single down event was ignored for `NX_KEYTYPE_PLAY`. `playPause()` logs which path ran.
+
+Cursor drift came from the freeze point being captured after the pointer had already moved. `CursorGuard` now freezes synchronously on the raw contact thread before the main-queue hop, `release()` re-associates 0.18 s after the last presence so trailing motion events settle, and `unfreeze()` warps back once more on the next runloop (guarded by a generation token) in case re-association replays accumulated deltas.
