@@ -27,11 +27,19 @@ Input starts off. Double-tap Command to toggle it by default, or click **Shortcu
 sidebar to record a different key combination or modifier double-tap. Key
 combinations are registered exclusively, so macOS reports combinations already
 owned by another app or by a system shortcut; modifier double-taps cannot be
-conflict-checked. A glassy blue-white banner in the top-right corner confirms
-the new state. The shortcut is stored and survives restarts.
+conflict-checked. A white banner in the top-right corner confirms the new
+state. The shortcut is stored and survives restarts.
+
+Double-tap a trackpad corner to run a corner action. The four corners are
+separate from the edges: north west, north east, south west and south east.
+Assign Show Desktop, Calculator, Volume (mute), Play / pause or Off on the
+Corners page. Only a double-tap inside the outer corner region fires, so edge
+swipes keep working.
 
 - Screen brightness, System volume and Keyboard light show a macOS-style HUD
-  with only the symbol and a vertical meter.
+  with the symbol, percentage and a meter. The meter follows the edge it came
+  from: left and right are vertical on their screen side, top and bottom are
+  horizontal at the top and bottom centre.
 - Keyboard light uses a private CoreBrightness client. The real level is read
   at launch, and changes are continuous like brightness and volume.
 - Media scrub tries MediaRemote rewind/forward commands first. Browsers such
@@ -65,6 +73,7 @@ framework and may break on future macOS releases.
 
 Private frameworks and fixed contact offsets may break on future macOS
 releases. Keyboard light and media behaviour depends on the connected
-hardware and the frontmost app. Corner taps and profiles are visual prototypes.
+hardware and the frontmost app. Profiles are a visual prototype. Show Desktop
+uses the F11 system shortcut, so a custom Show Desktop key may not trigger.
 Startup uses the last values EdgePilot set, or 50% on first run; it does not
 read the live system level.

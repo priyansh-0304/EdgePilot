@@ -405,3 +405,14 @@ The user asked for a glassy blue-white banner, macOS-style symbol-only HUD cards
 - The Edges page now lists all four edges at once under **EDGE ACTIONS**, each with an icon, edge name and action popup. The trackpad map shows labeled pills on every edge and updates live. Removed the launch-time override that forced left to brightness and right to volume, so saved assignments apply.
 - Edge labels are the pills on the map plus the names in the editor. No separate on-screen overlay yet.
 - Verified layout with temporary launch calls for the banner and HUD, then removed them before the final build.
+
+### Session update: 2026-12-01 (white banner, edge-aligned HUD, corner taps)
+
+The user asked for a white banner like the HUD cards, percentages back in the HUD with the symbol instead of a written title, corner-tap actions, and meters that follow the edge they came from.
+
+- Banner: dropped the visual-effect material and returned to a white rounded card with a thin border, dark text and the blue state dot.
+- HUD: symbol at the top (or left), percentage beside/below it, then the meter. `LevelHUD` now takes the `Edge` that fired, rebuilds as a 66×220 vertical card for left/right or a 220×66 horizontal card for top/bottom, and positions itself at the matching screen edge. Top and bottom sit at the horizontal centre. The fade slides off the same edge.
+- Cursor: removed `CGAssociateMouseAndMouseCursorPosition(1)` from `CursorGuard.start()`. It could race a freeze that arrived between raw monitoring starting and the guard starting, which explains why the cursor moved again after the previous build. Recovery now runs once in `applicationDidFinishLaunching`. `applyInput` also freezes on every delta, and raw contacts are clamped to 0...1 instead of being dropped when they report just outside the edge. Freeze and unfreeze now log under the input category.
+- Corners: `RawTouchMonitor` detects double-taps in the outer 16% corner regions (NW, NE, SW, SE). Corner contacts are excluded from edge classification. A tap must lift within 0.3 s with less than 3% travel; two taps within 0.45 s fire `onCornerTap`.
+- Corner actions: Show Desktop (F11), Calculator, Volume (mute/unmute), Play / pause, Off. New Corners page with a trackpad map showing the four corner icons and an editable list for all four. Stored under `edgePilotCornerActions`. Defaults are NW Show Desktop, NE Calculator, SW Volume, SE Off.
+- Verified the white banner, top-centre horizontal HUD with `62%`, and the Corners page with a temporary launch call and screenshot; removed the temporary calls before the final build.
