@@ -21,6 +21,12 @@ Swipe along a physical trackpad edge to change the assigned level. Left is
 forced to Screen brightness and right to System volume at launch. Top and
 bottom are editable and default to Keyboard light and Media scrub.
 
+Input starts off. Double-tap Command to toggle it by default, or click **Shortcut** in the
+sidebar to record a different key combination or modifier double-tap. Key
+combinations are registered exclusively, so macOS reports combinations already
+owned by another app or by a system shortcut; modifier double-taps cannot be
+conflict-checked. The shortcut is stored and survives restarts.
+
 - Screen brightness and System volume use system setters and show a meter.
 - Keyboard light uses a private CoreBrightness client. The real level is read
   at launch, and changes are continuous like brightness and volume.

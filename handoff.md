@@ -341,3 +341,15 @@ The user asked whether Accessibility must be granted after every launch. It must
 - `Scripts/build-app.sh` now signs with `${EDGEPILOT_SIGN_IDENTITY:-EdgePilot Local}` instead of ad-hoc. The designated requirement is now `identifier "com.edgepilot.local" and certificate root = H"ae9b..."`, which is stable across builds. `codesign --verify --deep --strict` passes.
 - The private key is only in this machine's login keychain, not in the repository. A new machine needs a new identity.
 - One re-grant is still required now because the signature changed. The installed app launched and logged `Media keys available: false, cursor guard available: false`; after the user adds `~/Applications/EdgePilot.app` in Privacy & Security > Accessibility and relaunches, both should be true and should stay true across future builds.
+
+### Session update: 2026-11-30 (global shortcut replaces Enable button)
+
+The user asked to remove the Enable button and replace it with a changeable hotkey, preferring a double Command tap and asking for a check against combinations owned by other apps.
+
+- `Sources/EdgePilot/HotkeyManager.swift` added. It stores the shortcut in `edgePilotShortcut`, installs either a Carbon key combination or a modifier double-tap detector, and notifies the app through `onTrigger`.
+- Modifier double-taps are detected by polling `CGEventSource.flagsState(.combinedSessionState)` every 30 ms. This needs no Accessibility grant. A keyDown during the hold invalidates the tap, so Command shortcuts such as Command-C do not toggle input.
+- Key combinations use `RegisterEventHotKey` with `kEventHotKeyExclusive`. macOS then returns `eventHotKeyExistsErr` (-9878) when another process already owns the combination exclusively. `Shortcut.usedBySystem` also scans `com.apple.symbolichotkeys` for enabled macOS shortcuts. A rejected combination reverts to the previous shortcut and shows an alert.
+- The sidebar Enable/Disable button is gone. A **Shortcut** button shows the current shortcut and opens a recorder sheet that accepts a modifier plus key, or a double-tap of one modifier. Escape cancels.
+- Input still starts off; the status line reports the current shortcut.
+- Observed in use: the log recorded `Shortcut changed to ⌥⌥` and then `Shortcut changed to ⌘⌘` while the recorder was used, confirming capture, registration and persistence. The modifier double-tap path itself has not been tested from the agent shell: synthesized modifier events did not update `CGEventSource.flagsState`, so a physical double-tap is still required.
+- Limits: apps that use event taps instead of exclusive Carbon registration cannot be detected, and modifier double-taps cannot be conflict-checked at all.

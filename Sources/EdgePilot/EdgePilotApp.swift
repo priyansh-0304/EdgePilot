@@ -366,7 +366,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastActionFailure: String?
     private var inputEnabled = false
     private var inputStatus: NSTextField!
-    private var inputButton: NSButton!
+    private var shortcutButton: NSButton!
+    private var shortcutState = HotkeyManager.Registration.registered
+    private let hotkey = HotkeyManager()
+    private let shortcutRecorder = ShortcutRecorder()
     private let levelHUD = LevelHUD()
     private let keyboardBrightness = KeyboardBrightness()
     private let cursorGuard = CursorGuard()
@@ -429,6 +432,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         Log.lifecycle("Main window shown")
         Log.lifecycle("Media keys available: \(MediaActions.canPostKeys), cursor guard available: \(CursorGuard.available)")
+        hotkey.onTrigger = { [weak self] in self?.toggleInput() }
+        switch hotkey.start() {
+        case .registered:
+            Log.lifecycle("Shortcut \(hotkey.shortcut.display) registered")
+        case .conflict:
+            shortcutState = .conflict
+            Log.failure("Shortcut \(hotkey.shortcut.display) is already used by another app")
+        case .failed:
+            shortcutState = .failed
+            Log.failure("Shortcut \(hotkey.shortcut.display) could not be registered")
+        }
         updateInputStatus()
     }
 
@@ -498,15 +512,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inputStatus = label("Input is off", size: 9, color: Ink.muted)
         inputStatus.lineBreakMode = .byWordWrapping
         inputStatus.maximumNumberOfLines = 2
-        inputButton = NSButton(title: "Enable", target: self, action: #selector(toggleInput))
-        inputButton.isBordered = false; inputButton.font = .systemFont(ofSize: 10, weight: .semibold); inputButton.contentTintColor = Ink.blue
+        shortcutButton = NSButton(title: "Shortcut \(hotkey.shortcut.display)", target: self, action: #selector(editShortcut))
+        shortcutButton.isBordered = false; shortcutButton.font = .systemFont(ofSize: 10, weight: .semibold); shortcutButton.contentTintColor = Ink.blue
         inputSettingsButton = NSButton(title: "Settings", target: self, action: #selector(openInputMonitoringSettings))
         inputSettingsButton.isBordered = false; inputSettingsButton.font = .systemFont(ofSize: 10, weight: .semibold); inputSettingsButton.contentTintColor = Ink.blue
         inputSettingsButton.isHidden = true
         accessibilityButton = NSButton(title: "Media keys", target: self, action: #selector(openAccessibilitySettings))
         accessibilityButton.isBordered = false; accessibilityButton.font = .systemFont(ofSize: 10, weight: .semibold); accessibilityButton.contentTintColor = Ink.blue
         accessibilityButton.isHidden = true
-        let buttonRow = horizontal([inputSettingsButton, accessibilityButton, inputButton], spacing: 10)
+        let buttonRow = horizontal([inputSettingsButton, accessibilityButton, shortcutButton], spacing: 10)
         let statusWrap = NSView(); statusWrap.wantsLayer = true; statusWrap.layer?.backgroundColor = Ink.panel.cgColor; statusWrap.layer?.cornerRadius = 8
         // Pinned on both sides so the status wraps to a second line instead of
         // being squeezed out of view by the buttons.
@@ -680,9 +694,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inputEnabled = false
             usingPointerFallback = false
             requiresInputMonitoring = false
-            inputButton.title = "Enable"
-            inputStatus.stringValue = "Input is off"
             inputSettingsButton.isHidden = true
+            updateInputStatus()
             levelHUD.setHeld(.left, held: false)
             levelHUD.setHeld(.right, held: false)
             cursorGuard.stop()
@@ -713,7 +726,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if inputEnabled {
-                inputButton.title = "Disable"
                 updateInputStatus()
             }
         }
@@ -726,6 +738,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openAccessibilitySettings() {
         MediaActions.requestAccess()
+    }
+
+    @objc private func editShortcut() {
+        shortcutRecorder.begin(attachedTo: window) { [weak self] shortcut in
+            guard let self, let shortcut else { return }
+            let result = self.hotkey.apply(shortcut)
+            self.shortcutState = result
+            self.shortcutButton.title = "Shortcut \(self.hotkey.shortcut.display)"
+            self.updateInputStatus()
+            switch result {
+            case .registered:
+                Log.input("Shortcut changed to \(shortcut.display)")
+            case .conflict:
+                self.presentShortcutFailure("That shortcut is already used by macOS or another app. Choose a different one.")
+            case .failed:
+                self.presentShortcutFailure("macOS rejected that shortcut. Choose a different one.")
+            }
+        }
+    }
+
+    private func presentShortcutFailure(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Shortcut not changed"
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
     }
 
     @objc private func openInputMonitoringSettings() {
@@ -749,7 +792,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateInputStatus() {
         inputSettingsButton.isHidden = !requiresInputMonitoring
         accessibilityButton.isHidden = MediaActions.canPostKeys
-        guard inputEnabled else { return }
+        if shortcutState != .registered {
+            inputStatus.stringValue = "Shortcut unavailable — click \(hotkey.shortcut.display) to change"
+            return
+        }
+        guard inputEnabled else {
+            inputStatus.stringValue = "Input is off — \(hotkey.shortcut.display) toggles it"
+            return
+        }
         if usingPointerFallback {
             inputStatus.stringValue = typingGuardEnabled ? "Pointer fallback; typing guard on" : "Pointer fallback active"
         } else {
@@ -977,6 +1027,7 @@ extension AppDelegate {
         pointerMonitor.stop()
         keyboardBrightness.stop()
         cursorGuard.stop()
+        hotkey.stop()
     }
 }
 
