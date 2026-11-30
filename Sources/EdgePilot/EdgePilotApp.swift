@@ -935,7 +935,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                               title: "Brightness", symbol: "sun.max.fill", side: .left)
             }
         case .keyboard:
-            let level = min(1, max(0, currentKeyboard - scaled))
+            // Top-edge swipes run opposite to the other edges so a rightward
+            // swipe raises the keyboard light.
+            let level = min(1, max(0, currentKeyboard + scaled))
             guard keyboardBrightness.set(level) else {
                 reportFailure("Keyboard light is unavailable",
                               title: "Keyboard light", symbol: "light.max", side: .left)

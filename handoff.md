@@ -371,3 +371,9 @@ The user asked for the input banner to be black, larger and lower.
 - Size raised from 152×38 to 240×50, corner radius 12 to 14, text 12 to 15 pt, dot 7 to 9 px, row padding 14 to 18.
 - Vertical offset increased from 14 to 60 pt below `visibleFrame.maxY`, so the banner sits lower while the right margin stays 14 pt.
 - Layout checked with a temporary launch call and screenshot; the temporary call was removed before the final build.
+
+### Session update: 2026-12-01 (keyboard light direction)
+
+The user asked to reverse the keyboard backlight direction.
+
+- The `.keyboard` case in `applyInput` now uses `currentKeyboard + scaled` instead of `- scaled`, so a rightward swipe along the top edge raises the keyboard light. Brightness and volume keep their existing direction.
