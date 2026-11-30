@@ -353,3 +353,12 @@ The user asked to remove the Enable button and replace it with a changeable hotk
 - Input still starts off; the status line reports the current shortcut.
 - Observed in use: the log recorded `Shortcut changed to ⌥⌥` and then `Shortcut changed to ⌘⌘` while the recorder was used, confirming capture, registration and persistence. The modifier double-tap path itself has not been tested from the agent shell: synthesized modifier events did not update `CGEventSource.flagsState`, so a physical double-tap is still required.
 - Limits: apps that use event taps instead of exclusive Carbon registration cannot be detected, and modifier double-taps cannot be conflict-checked at all.
+
+### Session update: 2026-11-30 (input state banner)
+
+The user asked for a small banner in the top-right corner showing whether EdgePilot input is on or off.
+
+- `StatusBanner` added in `EdgePilotApp.swift`. It is a borderless non-activating `NSPanel` at status-bar level, ignores mouse events, joins all spaces and shows over full-screen apps. It draws a small white rounded card with a blue or grey dot and the text `EdgePilot: On` or `EdgePilot: Off`.
+- Positioned inside `NSScreen.visibleFrame` with a 14 pt margin, so it clears the menu bar and screen corner.
+- Shown from `toggleInput` on both transitions: enabling after the monitors start, disabling after they stop. It holds for 1.2 seconds, then fades over 0.25 seconds. A second toggle cancels the pending hide and resets opacity.
+- Layout checked with a temporary launch call and a screenshot: the card renders at the top right with the dot and text aligned. The temporary call was removed; the banner now appears only on a real toggle.

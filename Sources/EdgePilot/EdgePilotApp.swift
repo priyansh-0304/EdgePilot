@@ -332,6 +332,102 @@ private final class LevelHUD {
     }
 }
 
+/// Small non-activating banner in the top-right corner that reports the input
+/// state after the global shortcut toggles it.
+@MainActor
+private final class StatusBanner {
+    private var panel: NSPanel?
+    private var textField: NSTextField?
+    private var dot: NSView?
+    private var hideTask: Task<Void, Never>?
+
+    private static let width: CGFloat = 152
+    private static let height: CGFloat = 38
+
+    func show(on: Bool) {
+        buildIfNeeded()
+        guard let panel, let textField else { return }
+
+        hideTask?.cancel()
+        hideTask = nil
+        textField.stringValue = on ? "EdgePilot: On" : "EdgePilot: Off"
+        dot?.layer?.backgroundColor = (on ? Ink.blue : Ink.muted).cgColor
+        panel.alphaValue = 1
+
+        if let screen = NSScreen.main ?? NSScreen.screens.first {
+            let visible = screen.visibleFrame
+            let margin: CGFloat = 14
+            panel.setFrameOrigin(NSPoint(x: visible.maxX - panel.frame.width - margin,
+                                         y: visible.maxY - panel.frame.height - margin))
+        }
+        panel.orderFrontRegardless()
+
+        hideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled, let self, let panel = self.panel else { return }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.25
+                panel.animator().alphaValue = 0
+            }, completionHandler: {
+                Task { @MainActor in
+                    panel.orderOut(nil)
+                    panel.alphaValue = 1
+                }
+            })
+        }
+    }
+
+    private func buildIfNeeded() {
+        guard panel == nil else { return }
+
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+
+        let root = NSView()
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor(calibratedWhite: 0.99, alpha: 0.97).cgColor
+        root.layer?.cornerRadius = 12
+        root.layer?.borderWidth = 1
+        root.layer?.borderColor = NSColor(calibratedWhite: 0, alpha: 0.10).cgColor
+        panel.contentView = root
+
+        let dot = NSView()
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 3.5
+        dot.layer?.backgroundColor = Ink.blue.cgColor
+        dot.widthAnchor.constraint(equalToConstant: 7).isActive = true
+        dot.heightAnchor.constraint(equalToConstant: 7).isActive = true
+
+        let text = NSTextField(labelWithString: "EdgePilot: Off")
+        text.font = .systemFont(ofSize: 12, weight: .semibold)
+        text.textColor = NSColor(calibratedWhite: 0.12, alpha: 1)
+
+        let row = NSStackView(views: [dot, text])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            row.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            row.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -14)
+        ])
+
+        self.panel = panel
+        textField = text
+        self.dot = dot
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
@@ -371,6 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotkey = HotkeyManager()
     private let shortcutRecorder = ShortcutRecorder()
     private let levelHUD = LevelHUD()
+    private let statusBanner = StatusBanner()
     private let keyboardBrightness = KeyboardBrightness()
     private let cursorGuard = CursorGuard()
 
@@ -696,6 +793,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             requiresInputMonitoring = false
             inputSettingsButton.isHidden = true
             updateInputStatus()
+            statusBanner.show(on: false)
             levelHUD.setHeld(.left, held: false)
             levelHUD.setHeld(.right, held: false)
             cursorGuard.stop()
@@ -727,6 +825,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if inputEnabled {
                 updateInputStatus()
+                statusBanner.show(on: true)
             }
         }
     }

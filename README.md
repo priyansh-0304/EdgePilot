@@ -25,7 +25,8 @@ Input starts off. Double-tap Command to toggle it by default, or click **Shortcu
 sidebar to record a different key combination or modifier double-tap. Key
 combinations are registered exclusively, so macOS reports combinations already
 owned by another app or by a system shortcut; modifier double-taps cannot be
-conflict-checked. The shortcut is stored and survives restarts.
+conflict-checked. A small banner in the top-right corner confirms the new
+state. The shortcut is stored and survives restarts.
 
 - Screen brightness and System volume use system setters and show a meter.
 - Keyboard light uses a private CoreBrightness client. The real level is read
