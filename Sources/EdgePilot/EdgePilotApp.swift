@@ -581,7 +581,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let saved = UserDefaults.standard.dictionary(forKey: "edgePilotCornerActions") as? [String: String] {
             for corner in TrackpadCorner.allCases {
-                if let rawAction = saved[corner.rawValue], let action = CornerAction(rawValue: rawAction) {
+                if let rawAction = saved[corner.rawValue] ?? saved[corner.legacyName],
+                   let action = CornerAction(rawValue: rawAction) {
                     cornerAssignments[corner] = action
                 }
             }

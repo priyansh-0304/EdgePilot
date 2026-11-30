@@ -416,3 +416,7 @@ The user asked for a white banner like the HUD cards, percentages back in the HU
 - Corners: `RawTouchMonitor` detects double-taps in the outer 16% corner regions (NW, NE, SW, SE). Corner contacts are excluded from edge classification. A tap must lift within 0.3 s with less than 3% travel; two taps within 0.45 s fire `onCornerTap`.
 - Corner actions: Show Desktop (F11), Calculator, Volume (mute/unmute), Play / pause, Off. New Corners page with a trackpad map showing the four corner icons and an editable list for all four. Stored under `edgePilotCornerActions`. Defaults are NW Show Desktop, NE Calculator, SW Volume, SE Off.
 - Verified the white banner, top-centre horizontal HUD with `62%`, and the Corners page with a temporary launch call and screenshot; removed the temporary calls before the final build.
+
+### Session update: 2026-12-01 (corner names)
+
+Renamed the four trackpad corners in the UI to Top left, Top right, Bottom left and Bottom right. The internal cases stay `northWest`, `northEast`, `southWest` and `southEast`. Stored corner actions are read from the new names first, then from the old "North west" style keys, so existing assignments survive the rename.

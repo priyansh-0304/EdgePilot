@@ -4,10 +4,20 @@ import Foundation
 import Darwin
 
 enum TrackpadCorner: String, CaseIterable {
-    case northWest = "North west"
-    case northEast = "North east"
-    case southWest = "South west"
-    case southEast = "South east"
+    case northWest = "Top left"
+    case northEast = "Top right"
+    case southWest = "Bottom left"
+    case southEast = "Bottom right"
+
+    /// Names used before the rename, so saved corner actions survive.
+    var legacyName: String {
+        switch self {
+        case .northWest: "North west"
+        case .northEast: "North east"
+        case .southWest: "South west"
+        case .southEast: "South east"
+        }
+    }
 
     var symbol: String {
         switch self {

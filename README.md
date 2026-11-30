@@ -31,7 +31,7 @@ conflict-checked. A white banner in the top-right corner confirms the new
 state. The shortcut is stored and survives restarts.
 
 Double-tap a trackpad corner to run a corner action. The four corners are
-separate from the edges: north west, north east, south west and south east.
+separate from the edges: top left, top right, bottom left and bottom right.
 Assign Show Desktop, Calculator, Volume (mute), Play / pause or Off on the
 Corners page. Only a double-tap inside the outer corner region fires, so edge
 swipes keep working.
