@@ -34,6 +34,9 @@ final class CursorGuard {
     @discardableResult
     func start() -> Bool {
         guard tap == nil else { return true }
+        // Recover from a previous run that was killed mid-gesture and left
+        // pointer association off.
+        CGAssociateMouseAndMouseCursorPosition(1)
         let mask: CGEventMask = (1 << CGEventType.mouseMoved.rawValue)
             | (1 << CGEventType.leftMouseDragged.rawValue)
             | (1 << CGEventType.rightMouseDragged.rawValue)

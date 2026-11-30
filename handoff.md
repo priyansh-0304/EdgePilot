@@ -392,5 +392,5 @@ The user reported the cursor still moved during brightness, volume and keyboard-
 
 - `CursorGuard` now freezes pointer association with `CGAssociateMouseAndMouseCursorPosition(0)` when an accepted edge contact appears and restores it with `(1)` when the last contact lifts. It records the pointer position at freeze time and warps back on release, so accumulated deltas cannot make the cursor jump.
 - The event tap remains in place as a second layer. The pointer fallback still bypasses both, because it needs motion events.
-- A 15 second watchdog on a background queue restores association if the app is stuck or dies mid-gesture. Normal quit and toggle-off already call `stop()`, which unfreezes first.
+- A 15 second watchdog on a background queue restores association if the main thread stalls. Normal quit and toggle-off call `stop()`, which unfreezes first. `start()` also re-associates on launch, so a force-killed run cannot leave the pointer frozen across restarts.
 - Wired from `rawTouchMonitor.onEdgePresence`; freeze and unfreeze only run for raw contacts.
