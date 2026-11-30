@@ -341,7 +341,7 @@ private final class StatusBanner {
     private var dot: NSView?
     private var hideTask: Task<Void, Never>?
 
-    private static let width: CGFloat = 196
+    private static let width: CGFloat = 240
     private static let height: CGFloat = 50
 
     func show(on: Bool) {
@@ -358,7 +358,7 @@ private final class StatusBanner {
             let visible = screen.visibleFrame
             let margin: CGFloat = 14
             panel.setFrameOrigin(NSPoint(x: visible.maxX - panel.frame.width - margin,
-                                         y: visible.maxY - panel.frame.height - 34))
+                                         y: visible.maxY - panel.frame.height - 60))
         }
         panel.orderFrontRegardless()
 
