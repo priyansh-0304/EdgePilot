@@ -47,7 +47,9 @@ edge swipes keep working.
   as Chrome often ignore those commands, so enable Accessibility from the
   Permissions card on Gestures to use real arrow keys in browsers. Next /
   previous sends Shift+N and Shift+P to the active browser, which YouTube uses
-  for the next and previous video, then falls back to MediaRemote. Play / pause
+  for the next and previous video. Music and Spotify use an AppleScript
+  next/previous command instead; macOS asks for Automation permission on first
+  use, one prompt per player. MediaRemote is the fallback. Play / pause
   uses MediaRemote pause and toggle commands because synthetic media keys are
   ignored by current macOS; it keeps a local guess of the playing state since
   the system state getter is gated for third-party apps. Targets Spotify, Music,

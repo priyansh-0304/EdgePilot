@@ -233,3 +233,13 @@ Corner actions now include Mission Control (`com.apple.exposelauncher`), App Exp
 Skip now posts Shift+N or Shift+P to the active browser before trying MediaRemote. YouTube binds those shortcuts to the next and previous video in the queue; MediaRemote commands 4 and 5 are no-ops on macOS 27. Verified in Brave: posting Shift+N to the Brave pid on `watch?v=Vnm-ycSfJx4` navigated to `watch?v=s9Qh9fWeOAk`. A second run read an unrelated HackerRank tab afterwards because the browser's tab changed during the test, so the first run is the reliable evidence.
 
 The shortcut is YouTube-specific. Other sites may ignore it; MediaRemote and dead media keys remain as fallback. `mediaTarget` prefers the active app, so the browser must be frontmost when the gesture runs; if the EdgePilot window is frontmost, it falls back to a known player. Native-player next/previous still has no working path without Automation-based AppleScript.
+
+## 16. 2026-12-05 universal next/previous
+
+Skip now chooses a path by target:
+
+1. Active browser: post Shift+N or Shift+P to the browser pid (YouTube next/previous video).
+2. Active Music or Spotify: run `tell application "<player>" to next track` / `previous track` through `NSAppleScript` on a serial background queue. The first use triggers the macOS Automation prompt, one per player. A denied prompt (-1743) disables further script attempts for the process.
+3. MediaRemote commands 4 and 5, then dead media keys.
+
+`mediaTarget` now returns the bundle identifier too. The AppleScript path was not exercised on hardware because it needs a human to approve the Automation dialog. The browser path was verified earlier. If macOS denies Automation, skip falls back to MediaRemote, which is a no-op on this OS.

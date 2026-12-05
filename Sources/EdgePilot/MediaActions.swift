@@ -40,11 +40,16 @@ enum MediaActions {
 
     @discardableResult
     static func skip(forward: Bool) -> Bool {
-        // Browsers ignore MediaRemote next/previous. YouTube binds Shift+N and
-        // Shift+P to the next and previous video in the queue.
-        if canPostKeys, let target = mediaTarget, target.browser {
-            if post(forward ? 45 : 35, to: target.pid, flags: .maskShift) {
-                Log.input("Skip via browser Shift+\(forward ? "N" : "P")")
+        if let target = mediaTarget {
+            // Browsers ignore MediaRemote next/previous. YouTube binds Shift+N
+            // and Shift+P to the next and previous video in the queue.
+            if target.browser {
+                if canPostKeys, post(forward ? 45 : 35, to: target.pid, flags: .maskShift) {
+                    Log.input("Skip via browser Shift+\(forward ? "N" : "P")")
+                    return true
+                }
+            } else if let player = scriptablePlayer(target.bundleID),
+                      scriptSkip(player, forward: forward) {
                 return true
             }
         }
@@ -77,7 +82,7 @@ enum MediaActions {
         return false
     }
 
-    private static var mediaTarget: (pid: pid_t, browser: Bool)? {
+    private static var mediaTarget: (pid: pid_t, browser: Bool, bundleID: String)? {
         let running = NSWorkspace.shared.runningApplications
         let browsers = ["brave", "chrome", "safari", "firefox", "opera", "edge"]
         let players = ["spotify", "music", "itunes", "vlc"]
@@ -92,7 +97,43 @@ enum MediaActions {
         let active = running.first { $0.isActive && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
         guard let app = active ?? first(players) ?? first(browsers) else { return nil }
         let id = app.bundleIdentifier?.lowercased() ?? ""
-        return (app.processIdentifier, browsers.contains { id.contains($0) })
+        return (app.processIdentifier, browsers.contains { id.contains($0) }, id)
+    }
+
+    /// Players that expose next/previous through AppleScript. Automation
+    /// permission is granted on first use, one prompt per player.
+    private static func scriptablePlayer(_ bundleID: String) -> String? {
+        if bundleID.contains("com.apple.music") || bundleID.contains("itunes") { return "Music" }
+        if bundleID.contains("spotify") { return "Spotify" }
+        return nil
+    }
+
+    nonisolated(unsafe) private static var automationDenied = false
+    private static let automationQueue = DispatchQueue(label: "com.edgepilot.automation")
+
+    /// Apple events can block on a first-use permission prompt, so scripts run
+    /// off the main thread, one at a time.
+    private static func scriptSkip(_ app: String, forward: Bool) -> Bool {
+        guard !automationDenied else { return false }
+        let command = forward ? "next track" : "previous track"
+        automationQueue.async {
+            let source = "tell application \"\(app)\" to \(command)"
+            guard let script = NSAppleScript(source: source) else { return }
+            var error: NSDictionary?
+            script.executeAndReturnError(&error)
+            if let error {
+                let code = error[NSAppleScript.errorNumber] as? Int ?? 0
+                if code == -1743 {
+                    automationDenied = true
+                    Log.failure("Automation permission for \(app) was denied")
+                } else {
+                    Log.failure("Skip script for \(app) failed with \(code)")
+                }
+            } else {
+                Log.input("Skip via \(app) script")
+            }
+        }
+        return true
     }
 
     /// NX key types are media-key identifiers, not virtual key codes. Posting
