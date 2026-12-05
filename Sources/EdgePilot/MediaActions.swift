@@ -40,6 +40,14 @@ enum MediaActions {
 
     @discardableResult
     static func skip(forward: Bool) -> Bool {
+        // Browsers ignore MediaRemote next/previous. YouTube binds Shift+N and
+        // Shift+P to the next and previous video in the queue.
+        if canPostKeys, let target = mediaTarget, target.browser {
+            if post(forward ? 45 : 35, to: target.pid, flags: .maskShift) {
+                Log.input("Skip via browser Shift+\(forward ? "N" : "P")")
+                return true
+            }
+        }
         if sendRemote(forward ? nextTrack : previousTrack) { return true }
         if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS) { return true }
         return false
@@ -111,9 +119,11 @@ enum MediaActions {
         return send(flags: 0xa00) && send(flags: 0xb00)
     }
 
-    private static func post(_ keyCode: Int, to pid: pid_t? = nil) -> Bool {
+    private static func post(_ keyCode: Int, to pid: pid_t? = nil, flags: CGEventFlags = []) -> Bool {
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: false) else { return false }
+        down.flags = flags
+        up.flags = flags
         if let pid {
             down.postToPid(pid)
             up.postToPid(pid)

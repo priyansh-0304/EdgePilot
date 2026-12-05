@@ -227,3 +227,9 @@ The Gestures page has a General card with a launch-at-login checkbox backed by `
 The first launch shows a one-time welcome alert that names the current shortcut and points at Accessibility, with an **Open Gestures** button. It is guarded by the `edgePilotDidWelcome` default.
 
 Corner actions now include Mission Control (`com.apple.exposelauncher`), App Exposé (Control-Down), Lock Screen (`SACLockScreenImmediate` from `login.framework`, falling back to display sleep), Screenshot (Command-Shift-3, falling back to `screencapture -x`), Sleep display (`pmset displaysleepnow`) and Mute microphone (CoreAudio input scalar toggle). Microphone mute was tested: toggled to muted, then restored. Mission Control, App Exposé, Lock Screen, Screenshot and Sleep display were not exercised on hardware in this session.
+
+## 15. 2026-12-05 browser next/previous
+
+Skip now posts Shift+N or Shift+P to the active browser before trying MediaRemote. YouTube binds those shortcuts to the next and previous video in the queue; MediaRemote commands 4 and 5 are no-ops on macOS 27. Verified in Brave: posting Shift+N to the Brave pid on `watch?v=Vnm-ycSfJx4` navigated to `watch?v=s9Qh9fWeOAk`. A second run read an unrelated HackerRank tab afterwards because the browser's tab changed during the test, so the first run is the reliable evidence.
+
+The shortcut is YouTube-specific. Other sites may ignore it; MediaRemote and dead media keys remain as fallback. `mediaTarget` prefers the active app, so the browser must be frontmost when the gesture runs; if the EdgePilot window is frontmost, it falls back to a known player. Native-player next/previous still has no working path without Automation-based AppleScript.

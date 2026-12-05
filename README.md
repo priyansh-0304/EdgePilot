@@ -45,14 +45,15 @@ edge swipes keep working.
   at launch, and changes are continuous like brightness and volume.
 - Media scrub tries MediaRemote rewind/forward commands first. Browsers such
   as Chrome often ignore those commands, so enable Accessibility from the
-  Permissions card on Gestures to use real arrow keys in browsers and media
-  keys in other apps. Next / previous and Play / pause use the same path. Targets
-  Spotify, Music, Brave, Chrome, Safari, Firefox, Opera or Edge directly, so it
-  works even when EdgePilot is frontmost. Synthetic media keys are ignored by
-  current macOS, so Play / pause uses MediaRemote pause and toggle commands
-  instead; it keeps a local guess of the playing state because the system state
-  getter is gated for third-party apps. Native-player skip and scrub may be
-  ignored by macOS. The same permission enables the
+  Permissions card on Gestures to use real arrow keys in browsers. Next /
+  previous sends Shift+N and Shift+P to the active browser, which YouTube uses
+  for the next and previous video, then falls back to MediaRemote. Play / pause
+  uses MediaRemote pause and toggle commands because synthetic media keys are
+  ignored by current macOS; it keeps a local guess of the playing state since
+  the system state getter is gated for third-party apps. Targets Spotify, Music,
+  Brave, Chrome, Safari, Firefox, Opera or Edge directly, so it works even when
+  EdgePilot is frontmost. Native-player skip and scrub may be ignored by macOS.
+  The same permission enables the
   pointer freeze during edge gestures, so the cursor stays still while
   adjusting a level. Relaunch after granting. The stable signing identity keeps
   this grant across builds; only the first grant is needed on a machine.
