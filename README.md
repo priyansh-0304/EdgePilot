@@ -43,19 +43,33 @@ swipes keep working.
 - Keyboard light uses a private CoreBrightness client. The real level is read
   at launch, and changes are continuous like brightness and volume.
 - Media scrub tries MediaRemote rewind/forward commands first. Browsers such
-  as Chrome often ignore those commands, so the **Media keys** button grants
-  Accessibility and switches to real arrow keys in browsers, media keys in
-  other apps. Next / previous and Play / pause use the same path. Targets
+  as Chrome often ignore those commands, so enable Accessibility from the
+  Permissions card on Gestures to use real arrow keys in browsers and media
+  keys in other apps. Next / previous and Play / pause use the same path. Targets
   Spotify, Music, Brave, Chrome, Safari, Firefox, Opera or Edge directly, so it
-  works even when EdgePilot is frontmost. The same permission enables the
+  works even when EdgePilot is frontmost. Synthetic media keys are ignored by
+  current macOS, so Play / pause uses MediaRemote pause and toggle commands
+  instead; it keeps a local guess of the playing state because the system state
+  getter is gated for third-party apps. Native-player skip and scrub may be
+  ignored by macOS. The same permission enables the
   pointer freeze during edge gestures, so the cursor stays still while
   adjusting a level. Relaunch after granting. The stable signing identity keeps
   this grant across builds; only the first grant is needed on a machine.
   `EDGEPILOT_SIGN_IDENTITY` can override the identity name.
+- Accessibility and Input Monitoring status and Settings links are on the
+  Gestures page under **Permissions**. Accessibility is used for media keys,
+  keyboard shortcuts and pointer control. Input Monitoring is only needed for
+  pointer-edge fallback.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Gestures page.
 - Preview gestures drives the selected edge with simulated deltas.
+- The boxed **Editing app** selector on Edges, Corners and Apps lets you choose
+  Default or a saved app setup. Open **Apps** and choose an app from
+  `/Applications` to create app-specific controls. New app controls copy the
+  current edge and corner actions and sensitivity, then activate when that app
+  comes to the front. Apps without a setup use the existing default settings.
+  Remove app controls from **Apps**.
 
 Raw contacts come from Apple's private `MultitouchSupport` framework. A
 pointer-at-screen-edge fallback is available if raw monitoring cannot start;
@@ -73,7 +87,8 @@ framework and may break on future macOS releases.
 
 Private frameworks and fixed contact offsets may break on future macOS
 releases. Keyboard light and media behaviour depends on the connected
-hardware and the frontmost app. Profiles are a visual prototype. Show Desktop
-uses the F11 system shortcut, so a custom Show Desktop key may not trigger.
+hardware and the frontmost app. Show Desktop asks the Dock to toggle desktop
+reveal, then falls back to the configured macOS Show Desktop shortcut when the
+private Dock command is unavailable.
 Startup uses the last values EdgePilot set, or 50% on first run; it does not
 read the live system level.

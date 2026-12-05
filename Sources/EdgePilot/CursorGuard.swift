@@ -14,6 +14,7 @@ final class CursorGuard: @unchecked Sendable {
     private var isFrozen = false
     private var frozenPoint: CGPoint?
     private var watchdog: DispatchSourceTimer?
+    private var holdTimer: DispatchSourceTimer?
     private var pendingUnfreeze: DispatchWorkItem?
     private var generation = 0
 
@@ -63,15 +64,21 @@ final class CursorGuard: @unchecked Sendable {
         pendingUnfreeze?.cancel()
         pendingUnfreeze = nil
         let alreadyFrozen = isFrozen
+        var point: CGPoint?
+        let token: Int
         if !alreadyFrozen {
             isFrozen = true
-            frozenPoint = CGEvent(source: nil)?.location
+            let location = CGEvent(source: nil)?.location
+            frozenPoint = location
+            point = location
             generation += 1
+            CGAssociateMouseAndMouseCursorPosition(0)
         }
+        token = generation
         lock.unlock()
-        guard !alreadyFrozen else { return }
+        guard !alreadyFrozen, let point else { return }
 
-        CGAssociateMouseAndMouseCursorPosition(0)
+        startHold(point, generation: token)
         Log.input("Cursor frozen")
         startWatchdog()
     }
@@ -93,22 +100,26 @@ final class CursorGuard: @unchecked Sendable {
         lock.lock()
         pendingUnfreeze?.cancel()
         pendingUnfreeze = nil
+        holdTimer?.cancel()
+        holdTimer = nil
         let wasFrozen = isFrozen
         let point = frozenPoint
         isFrozen = false
         frozenPoint = nil
         generation += 1
         let token = generation
+        if wasFrozen {
+            CGAssociateMouseAndMouseCursorPosition(1)
+            if let point { CGWarpMouseCursorPosition(point) }
+        }
         lock.unlock()
         guard wasFrozen else { return }
 
         cancelWatchdog()
-        CGAssociateMouseAndMouseCursorPosition(1)
         // Association can replay the deltas that built up while frozen. Put the
         // pointer back where it was, then once more on the next runloop in case
         // the replay lands after the first warp.
         if let point {
-            CGWarpMouseCursorPosition(point)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
                 guard let self else { return }
                 self.lock.lock()
@@ -118,6 +129,32 @@ final class CursorGuard: @unchecked Sendable {
             }
         }
         Log.input("Cursor unfrozen")
+    }
+
+    /// Keeps the pointer pinned for the whole gesture. Association alone is not
+    /// enough: another process can re-associate the cursor, and the WindowServer
+    /// can apply a movement before the tap or the association takes effect.
+    private func startHold(_ point: CGPoint, generation token: Int) {
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInteractive))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(16))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            if self.isFrozen && self.generation == token {
+                CGWarpMouseCursorPosition(point)
+            }
+            self.lock.unlock()
+        }
+        lock.lock()
+        guard isFrozen, generation == token else {
+            lock.unlock()
+            timer.cancel()
+            return
+        }
+        holdTimer?.cancel()
+        holdTimer = timer
+        lock.unlock()
+        timer.resume()
     }
 
     /// Safety net: if the app dies mid-gesture, the watchdog restores pointer

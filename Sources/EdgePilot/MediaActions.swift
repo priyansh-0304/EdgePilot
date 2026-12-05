@@ -17,14 +17,15 @@ enum MediaActions {
     private static let nextTrack = 4
     private static let previousTrack = 5
     private static let togglePlayPause = 2
+    private static let pauseCommand = 1
+
+    /// The state getter is gated, so this is the last state we asked for.
+    nonisolated(unsafe) private static var assumedPlaying = true
 
     static var canPostKeys: Bool { AXIsProcessTrusted() }
 
     static func requestAccess() {
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        if !AXIsProcessTrustedWithOptions(options) {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-        }
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
     @discardableResult
@@ -32,28 +33,36 @@ enum MediaActions {
         if canPostKeys, let target = mediaTarget, target.browser {
             return post(forward ? 124 : 123, to: target.pid)
         }
-        if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND) {
-            return true
-        }
-        return sendRemote(forward ? forward15 : rewind15)
+        if sendRemote(forward ? forward15 : rewind15) { return true }
+        if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND) { return true }
+        return false
     }
 
     @discardableResult
     static func skip(forward: Bool) -> Bool {
-        if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS) {
-            return true
-        }
-        return sendRemote(forward ? nextTrack : previousTrack)
+        if sendRemote(forward ? nextTrack : previousTrack) { return true }
+        if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS) { return true }
+        return false
     }
 
     @discardableResult
     static func playPause() -> Bool {
-        if canPostKeys, postMediaKey(NX_KEYTYPE_PLAY) {
-            Log.input("Play/pause via media key")
+        // Synthetic media keys are ignored on current macOS. The now-playing
+        // state getter is gated too, so track the last command we sent.
+        // Pause (1) works everywhere; play (0) is ignored by Spotify, but
+        // toggle (2) starts playback there and in Music.
+        if let target = mediaTarget, target.browser, sendRemote(togglePlayPause) {
+            Log.input("Play/pause via MediaRemote toggle (browser)")
             return true
         }
-        if sendRemote(togglePlayPause) {
-            Log.input("Play/pause via MediaRemote")
+        let command = assumedPlaying ? pauseCommand : togglePlayPause
+        assumedPlaying.toggle()
+        if sendRemote(command) {
+            Log.input("Play/pause via MediaRemote \(command == pauseCommand ? "pause" : "toggle")")
+            return true
+        }
+        if canPostKeys, postMediaKey(NX_KEYTYPE_PLAY) {
+            Log.input("Play/pause via media key")
             return true
         }
         Log.failure("Play/pause had no working media path")
@@ -87,6 +96,7 @@ enum MediaActions {
             let data1 = (Int(keyType) << 16) | (flags << 8)
             guard let event = NSEvent.otherEvent(with: .systemDefined,
                                                  location: .zero,
+                                                 // NX key phase is encoded in data1, not modifier flags.
                                                  modifierFlags: [],
                                                  timestamp: 0,
                                                  windowNumber: 0,

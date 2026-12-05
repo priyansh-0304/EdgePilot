@@ -1,6 +1,8 @@
 import AppKit
 import CoreGraphics
+import Darwin
 import QuartzCore
+import UniformTypeIdentifiers
 
 private enum Ink {
     static let background = NSColor(calibratedRed: 0.025, green: 0.03, blue: 0.04, alpha: 1)
@@ -513,6 +515,14 @@ private final class StatusBanner {
     }
 }
 
+private struct AppProfile: Codable {
+    var bundleIdentifier: String
+    var applicationName: String
+    var edgeAssignments: [String: String]
+    var cornerAssignments: [String: String]
+    var sensitivity: Double
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
@@ -540,6 +550,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var requiresInputMonitoring = false
     private var inputSettingsButton: NSButton!
     private var accessibilityButton: NSButton!
+    private var accessibilityStatus: NSTextField?
+    private var inputMonitoringStatus: NSTextField?
     private var currentBrightness = 0.5
     private var currentVolume = 0.5
     private var currentKeyboard = 0.5
@@ -550,6 +562,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var volumeBeforeMute = 0.5
     private var sensitivity = 1.0
     private var sensitivityLabel: NSTextField?
+    private var appProfiles: [String: AppProfile] = [:]
+    private var activeProfileBundleIdentifier: String?
+    private var profileList: NSStackView?
+    private let profilesStorageKey = "edgePilotAppProfiles"
     private var previewTask: Task<Void, Never>?
     private var lastActionFailure: String?
     private var inputEnabled = false
@@ -598,6 +614,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ?? 0.5
         Log.lifecycle("Keyboard light available: \(keyboardBrightness.level() != nil), level \(currentKeyboard)")
         sensitivity = (UserDefaults.standard.object(forKey: "edgePilotSensitivity") as? Double) ?? 1.0
+        if let data = UserDefaults.standard.data(forKey: profilesStorageKey),
+           let savedProfiles = try? JSONDecoder().decode([String: AppProfile].self, from: data) {
+            appProfiles = savedProfiles
+        }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         Log.lifecycle("Launched \(version) from \(Bundle.main.bundlePath); brightness \(currentBrightness), volume \(currentVolume)")
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 680),
@@ -609,6 +629,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.backgroundColor = Ink.background
         window.minSize = NSSize(width: 880, height: 620)
         buildWindow()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(activeApplicationChanged(_:)),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
         rawTouchMonitor.onDelta = { [weak self] edgeName, delta in
             DispatchQueue.main.async {
                 guard let self, let edge = Edge(rawValue: edgeName) else { return }
@@ -668,6 +694,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateInputStatus()
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        updateInputStatus()
+    }
+
     private func buildWindow() {
         let root = NSView()
         root.wantsLayer = true
@@ -708,7 +738,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
 
         let nav = vertical([], spacing: 5)
-        for (name, icon) in [("Edges", "rectangle.split.2x2"), ("Corners", "square.grid.2x2"), ("Gestures", "hand.draw"), ("Profiles", "square.stack.3d.up")] {
+        for (name, icon) in [("Edges", "rectangle.split.2x2"), ("Corners", "square.grid.2x2"), ("Gestures", "hand.draw"), ("Apps", "square.stack.3d.up")] {
             let button = NSButton(title: "  \(name)", target: self, action: #selector(navigate(_:)))
             button.identifier = NSUserInterfaceItemIdentifier(name)
             button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
@@ -736,13 +766,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inputStatus.maximumNumberOfLines = 2
         shortcutButton = NSButton(title: "Shortcut \(hotkey.shortcut.display)", target: self, action: #selector(editShortcut))
         shortcutButton.isBordered = false; shortcutButton.font = .systemFont(ofSize: 10, weight: .semibold); shortcutButton.contentTintColor = Ink.blue
-        inputSettingsButton = NSButton(title: "Settings", target: self, action: #selector(openInputMonitoringSettings))
-        inputSettingsButton.isBordered = false; inputSettingsButton.font = .systemFont(ofSize: 10, weight: .semibold); inputSettingsButton.contentTintColor = Ink.blue
-        inputSettingsButton.isHidden = true
-        accessibilityButton = NSButton(title: "Media keys", target: self, action: #selector(openAccessibilitySettings))
-        accessibilityButton.isBordered = false; accessibilityButton.font = .systemFont(ofSize: 10, weight: .semibold); accessibilityButton.contentTintColor = Ink.blue
-        accessibilityButton.isHidden = true
-        let buttonRow = horizontal([inputSettingsButton, accessibilityButton, shortcutButton], spacing: 10)
+        let buttonRow = horizontal([shortcutButton], spacing: 10)
         let statusWrap = NSView(); statusWrap.wantsLayer = true; statusWrap.layer?.backgroundColor = Ink.panel.cgColor; statusWrap.layer?.cornerRadius = 8
         // Pinned on both sides so the status wraps to a second line instead of
         // being squeezed out of view by the buttons.
@@ -784,10 +808,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let header = horizontal([headerText, spacer(), previewButton], spacing: 12)
         add(header, to: content, constraints: [header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34), header.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34), header.topAnchor.constraint(equalTo: content.topAnchor, constant: 38), header.heightAnchor.constraint(equalToConstant: 46)])
 
+        let appSelector = makeAppSelectionCard()
+        add(appSelector, to: content, constraints: [
+            appSelector.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
+            appSelector.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
+            appSelector.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
+            appSelector.heightAnchor.constraint(equalToConstant: 50)
+        ])
+
         let map = makeTrackpadMap()
         let editor = makeAssignmentPanel()
         let top = horizontal([map, editor], spacing: 18)
-        add(top, to: content, constraints: [top.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34), top.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34), top.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24), top.heightAnchor.constraint(equalToConstant: 236)])
+        add(top, to: content, constraints: [top.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34), top.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34), top.topAnchor.constraint(equalTo: appSelector.bottomAnchor, constant: 14), top.heightAnchor.constraint(equalToConstant: 236)])
         map.widthAnchor.constraint(equalTo: top.widthAnchor, multiplier: 0.53).isActive = true
 
         let preview = makePreviewPanel()
@@ -801,10 +833,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clearContent()
         let title = label("Corner taps", size: 21, color: Ink.white, weight: .semibold)
         let subtitle = label("Double-tap a trackpad corner to run its action.", size: 11, color: Ink.muted)
-        let header = vertical([title, subtitle], spacing: 4)
+        let headerText = vertical([title, subtitle], spacing: 4)
+        let header = horizontal([headerText, spacer()], spacing: 12)
         add(header, to: content, constraints: [
             header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
+            header.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
             header.topAnchor.constraint(equalTo: content.topAnchor, constant: 38)
+        ])
+
+        let appSelector = makeAppSelectionCard()
+        add(appSelector, to: content, constraints: [
+            appSelector.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
+            appSelector.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
+            appSelector.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
+            appSelector.heightAnchor.constraint(equalToConstant: 50)
         ])
 
         let map = makeCornerMap()
@@ -813,7 +855,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(top, to: content, constraints: [
             top.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
             top.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            top.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
+            top.topAnchor.constraint(equalTo: appSelector.bottomAnchor, constant: 14),
             top.heightAnchor.constraint(equalToConstant: 300)
         ])
         map.widthAnchor.constraint(equalTo: top.widthAnchor, multiplier: 0.53).isActive = true
@@ -936,7 +978,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let action = CornerAction(rawValue: sender.titleOfSelectedItem ?? "") else { return }
         let corner = corners[sender.tag]
         cornerAssignments[corner] = action
-        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgePilotCornerActions")
+        persistCurrentSettings()
         refreshCornerIcons()
     }
 
@@ -947,17 +989,164 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func persistCurrentSettings() {
+        let edgeValues = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) })
+        let cornerValues = Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) })
+        if let bundleIdentifier = activeProfileBundleIdentifier,
+           var profile = appProfiles[bundleIdentifier] {
+            profile.edgeAssignments = edgeValues
+            profile.cornerAssignments = cornerValues
+            profile.sensitivity = sensitivity
+            appProfiles[bundleIdentifier] = profile
+            persistProfiles()
+        } else {
+            UserDefaults.standard.set(edgeValues, forKey: "edgeAssignments")
+            UserDefaults.standard.set(cornerValues, forKey: "edgePilotCornerActions")
+            UserDefaults.standard.set(sensitivity, forKey: "edgePilotSensitivity")
+        }
+    }
+
+    private func persistProfiles() {
+        guard let data = try? JSONEncoder().encode(appProfiles) else { return }
+        UserDefaults.standard.set(data, forKey: profilesStorageKey)
+    }
+
+    private func loadDefaultSettings() {
+        var edges: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
+        if let saved = UserDefaults.standard.dictionary(forKey: "edgeAssignments") as? [String: String] {
+            for edge in Edge.allCases {
+                if let rawAction = saved[edge.rawValue], let action = EdgeAction(rawValue: rawAction) {
+                    edges[edge] = action
+                }
+            }
+        }
+        assignments = edges
+
+        var corners: [TrackpadCorner: CornerAction] = [
+            .northWest: .showDesktop, .northEast: .calculator, .southWest: .volume, .southEast: .off
+        ]
+        if let saved = UserDefaults.standard.dictionary(forKey: "edgePilotCornerActions") as? [String: String] {
+            for corner in TrackpadCorner.allCases {
+                if let rawAction = saved[corner.rawValue] ?? saved[corner.legacyName],
+                   let action = CornerAction(rawValue: rawAction) {
+                    corners[corner] = action
+                }
+            }
+        }
+        cornerAssignments = corners
+        sensitivity = (UserDefaults.standard.object(forKey: "edgePilotSensitivity") as? Double) ?? 1.0
+    }
+
+    @objc private func activeApplicationChanged(_ notification: Notification) {
+        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              application.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+
+        let bundleIdentifier = application.bundleIdentifier
+        let nextProfile = bundleIdentifier.flatMap { appProfiles[$0] }
+        let nextBundleIdentifier = nextProfile?.bundleIdentifier
+        guard nextBundleIdentifier != activeProfileBundleIdentifier else { return }
+
+        activeProfileBundleIdentifier = nextBundleIdentifier
+        if let nextProfile {
+            assignments = Self.edgeActions(from: nextProfile.edgeAssignments)
+            cornerAssignments = Self.cornerActions(from: nextProfile.cornerAssignments)
+            sensitivity = nextProfile.sensitivity
+            Log.lifecycle("Activated profile \(nextProfile.applicationName) (\(nextProfile.bundleIdentifier))")
+        } else {
+            loadDefaultSettings()
+            Log.lifecycle("Activated default profile for \(application.localizedName ?? "application")")
+        }
+        refreshForActiveProfile()
+    }
+
+    private func refreshForActiveProfile() {
+        switch selectedPage {
+        case "Edges": showEdgesPage()
+        case "Corners": showCornersPage()
+        case "Gestures": showSimplePage("Gestures")
+        case "Apps": showProfilesPage()
+        default: break
+        }
+    }
+
+    private func makeAppSelectionCard() -> NSView {
+        let panel = card()
+        let title = label("EDITING APP", size: 9, color: Ink.muted, weight: .semibold)
+        let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+        picker.addItem(withTitle: "Default app controls")
+        picker.lastItem?.representedObject = ""
+        for profile in appProfiles.values.sorted(by: { $0.applicationName.localizedCaseInsensitiveCompare($1.applicationName) == .orderedAscending }) {
+            picker.addItem(withTitle: profile.applicationName)
+            picker.lastItem?.representedObject = profile.bundleIdentifier
+        }
+        let selectedIdentifier = activeProfileBundleIdentifier ?? ""
+        if let index = picker.itemArray.firstIndex(where: { ($0.representedObject as? String) == selectedIdentifier }) {
+            picker.selectItem(at: index)
+        }
+        picker.font = .systemFont(ofSize: 10)
+        picker.controlSize = .small
+        picker.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        picker.target = self
+        picker.action = #selector(selectAppControls(_:))
+        let row = horizontal([title, spacer(), picker], spacing: 12)
+        add(row, to: panel, constraints: [
+            row.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -14),
+            row.centerYAnchor.constraint(equalTo: panel.centerYAnchor)
+        ])
+        return panel
+    }
+
+    @objc private func selectAppControls(_ sender: NSPopUpButton) {
+        guard let identifier = sender.selectedItem?.representedObject as? String else { return }
+        if identifier.isEmpty {
+            activeProfileBundleIdentifier = nil
+            loadDefaultSettings()
+            Log.lifecycle("Selected default app controls")
+        } else if let profile = appProfiles[identifier] {
+            activeProfileBundleIdentifier = identifier
+            assignments = Self.edgeActions(from: profile.edgeAssignments)
+            cornerAssignments = Self.cornerActions(from: profile.cornerAssignments)
+            sensitivity = profile.sensitivity
+            Log.lifecycle("Selected app controls for \(profile.applicationName) (\(identifier))")
+        } else {
+            return
+        }
+        refreshForActiveProfile()
+    }
+
+    private static func edgeActions(from values: [String: String]) -> [Edge: EdgeAction] {
+        var result: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
+        for edge in Edge.allCases {
+            if let rawAction = values[edge.rawValue], let action = EdgeAction(rawValue: rawAction) {
+                result[edge] = action
+            }
+        }
+        return result
+    }
+
+    private static func cornerActions(from values: [String: String]) -> [TrackpadCorner: CornerAction] {
+        var result: [TrackpadCorner: CornerAction] = [
+            .northWest: .showDesktop, .northEast: .calculator, .southWest: .volume, .southEast: .off
+        ]
+        for corner in TrackpadCorner.allCases {
+            if let rawAction = values[corner.rawValue], let action = CornerAction(rawValue: rawAction) {
+                result[corner] = action
+            }
+        }
+        return result
+    }
+
     private func runCornerAction(_ corner: TrackpadCorner) {
         guard let action = cornerAssignments[corner] else { return }
         switch action {
         case .showDesktop:
-            postFunctionKey(103)
-            inputStatus.stringValue = "Show Desktop"
+            inputStatus.stringValue = postShowDesktopShortcut() ? "Show Desktop" : "Could not trigger Show Desktop"
         case .calculator:
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calculator.app"))
             inputStatus.stringValue = "Calculator"
         case .volume:
-            toggleMute(position: corner == .northWest || corner == .southWest ? .left : .right)
+            toggleMute(position: volumeControlEdge)
         case .playPause:
             if MediaActions.playPause() {
                 inputStatus.stringValue = "Play / pause"
@@ -968,6 +1157,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .off:
             break
         }
+    }
+
+    private var volumeControlEdge: Edge {
+        if assignments[selectedEdge] == .volume { return selectedEdge }
+        return Edge.allCases.first(where: { assignments[$0] == .volume }) ?? selectedEdge
     }
 
     private func toggleMute(position: Edge) {
@@ -996,11 +1190,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func postFunctionKey(_ keyCode: CGKeyCode) {
+    private func postShowDesktopShortcut() -> Bool {
+        // Use Dock's Show Desktop command directly. The keyboard shortcut can
+        // be disabled in Mission Control settings and posting key events also
+        // depends on Accessibility consent, so it is only a fallback.
+        if let handle = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_NOW),
+           let symbol = dlsym(handle, "CoreDockSendNotification") {
+            typealias SendDockNotification = @convention(c) (CFString, Int32) -> Int32
+            let sendNotification = unsafeBitCast(symbol, to: SendDockNotification.self)
+            let result = sendNotification("com.apple.showdesktop.awake" as CFString, 0)
+            Log.input("Show Desktop sent to Dock, result: \(result)")
+            return result == 0
+        }
+
+        guard MediaActions.canPostKeys else {
+            Log.input("Show Desktop unavailable: Dock command missing and Accessibility not granted")
+            return false
+        }
+
+        let hotKeys = UserDefaults(suiteName: "com.apple.symbolichotkeys")?
+            .dictionary(forKey: "AppleSymbolicHotKeys")
+        guard let shortcut = hotKeys?["36"] as? [String: Any],
+              (shortcut["enabled"] as? NSNumber)?.boolValue == true,
+              let value = shortcut["value"] as? [String: Any],
+              let parameters = value["parameters"] as? [NSNumber],
+              parameters.count >= 3,
+              parameters[1].uint32Value <= 127 else {
+            Log.input("Show Desktop unavailable: no enabled system shortcut and Dock command missing")
+            return false
+        }
+
+        let keyCode = CGKeyCode(parameters[1].uint32Value)
+        var flags = CGEventFlags(rawValue: UInt64(parameters[2].uintValue))
+
+        // On keyboards that use the top row for hardware controls, F11 needs
+        // the Fn modifier to reach the system shortcut.
+        if keyCode == 103 && !UserDefaults.standard.bool(forKey: "com.apple.keyboard.fnState") {
+            flags.insert(.maskSecondaryFn)
+        }
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) else { return }
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) else { return false }
+        down.flags = flags
+        up.flags = flags
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
+        Log.input("Posted Show Desktop shortcut, keycode \(keyCode), flags \(flags.rawValue)")
+        return true
     }
 
     private func makeTrackpadMap() -> NSView {
@@ -1146,7 +1381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let action = EdgeAction(rawValue: sender.titleOfSelectedItem ?? "") else { return }
         let edge = edges[sender.tag]
         assignments[edge] = action
-        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
+        persistCurrentSettings()
         refreshEdgeButtons()
         if edge == selectedEdge {
             previewIcon?.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.rawValue)
@@ -1168,7 +1403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inputEnabled = false
             usingPointerFallback = false
             requiresInputMonitoring = false
-            inputSettingsButton.isHidden = true
+            inputSettingsButton?.isHidden = false
             updateInputStatus()
             statusBanner.show(on: false)
             levelHUD.releaseAll()
@@ -1197,7 +1432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     inputStatus.stringValue = requiresInputMonitoring
                         ? "Allow Input Monitoring for fallback"
                         : "Pointer fallback could not start"
-                    inputSettingsButton.isHidden = !requiresInputMonitoring
+                    inputSettingsButton?.isHidden = false
                 }
             }
             if inputEnabled {
@@ -1248,7 +1483,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openInputMonitoringSettings() {
-        guard requiresInputMonitoring else { return }
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
     }
 
@@ -1266,8 +1500,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateInputStatus() {
-        inputSettingsButton.isHidden = !requiresInputMonitoring
-        accessibilityButton.isHidden = MediaActions.canPostKeys
+        inputSettingsButton?.isHidden = false
+        accessibilityStatus?.stringValue = MediaActions.canPostKeys
+            ? "Granted — media keys and cursor control"
+            : "Not granted — media keys and cursor control unavailable"
+        if usingPointerFallback {
+            inputMonitoringStatus?.stringValue = requiresInputMonitoring
+                ? "Required — permission not granted"
+                : "Allowed for pointer fallback"
+        } else {
+            inputMonitoringStatus?.stringValue = PointerEdgeMonitor.hasListenEventAccess
+                ? "Granted — used only by pointer fallback"
+                : "Not needed for raw trackpad mode"
+        }
         if shortcutState != .registered {
             inputStatus.stringValue = "Shortcut unavailable — click \(hotkey.shortcut.display) to change"
             return
@@ -1370,7 +1615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func changeSensitivity(_ sender: NSSlider) {
         sensitivity = sender.doubleValue
-        UserDefaults.standard.set(sensitivity, forKey: "edgePilotSensitivity")
+        persistCurrentSettings()
         sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
     }
 
@@ -1405,6 +1650,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showEdgesPage()
         } else if page == "Corners" {
             showCornersPage()
+        } else if page == "Apps" {
+            showProfilesPage()
         } else {
             showSimplePage(page)
         }
@@ -1431,6 +1678,142 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func updatePreviewValue(_ sender: NSSlider) {
         previewValue.stringValue = "\(Int(sender.doubleValue * 100))%"
+    }
+
+    private func showProfilesPage() {
+        clearContent()
+        let title = label("Apps", size: 21, color: Ink.white, weight: .semibold)
+        let subtitle = label("Use different edge and corner actions in different apps.", size: 11, color: Ink.muted)
+        let header = vertical([title, subtitle], spacing: 4)
+        add(header, to: content, constraints: [
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 35)
+        ])
+
+        let addCard = card()
+        let addTitle = label("Add app controls", size: 12, color: Ink.white, weight: .semibold)
+        let addNote = label("Choose an app from /Applications. New app controls copy the current settings.", size: 10, color: Ink.muted)
+        let copy = vertical([addTitle, addNote], spacing: 4)
+        let chooseButton = NSButton(title: "Choose app…", target: self, action: #selector(chooseAppProfile))
+        chooseButton.bezelStyle = .rounded
+        chooseButton.controlSize = .small
+        let addLine = horizontal([copy, spacer(), chooseButton], spacing: 16)
+        add(addLine, to: addCard, constraints: [
+            addLine.leadingAnchor.constraint(equalTo: addCard.leadingAnchor, constant: 15),
+            addLine.trailingAnchor.constraint(equalTo: addCard.trailingAnchor, constant: -15),
+            addLine.centerYAnchor.constraint(equalTo: addCard.centerYAnchor)
+        ])
+        let appSelector = makeAppSelectionCard()
+        add(appSelector, to: content, constraints: [
+            appSelector.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
+            appSelector.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
+            appSelector.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 16),
+            appSelector.heightAnchor.constraint(equalToConstant: 50)
+        ])
+
+        add(addCard, to: content, constraints: [
+            addCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
+            addCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
+            addCard.topAnchor.constraint(equalTo: appSelector.bottomAnchor, constant: 12),
+            addCard.heightAnchor.constraint(equalToConstant: 68)
+        ])
+
+        let listTitle = label("SAVED APP CONTROLS", size: 9, color: Ink.muted, weight: .semibold)
+        add(listTitle, to: content, constraints: [
+            listTitle.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 29),
+            listTitle.topAnchor.constraint(equalTo: addCard.bottomAnchor, constant: 16)
+        ])
+        profileList = vertical([], spacing: 8)
+        if appProfiles.isEmpty {
+            profileList?.addArrangedSubview(label("No app profiles yet.", size: 11, color: Ink.muted))
+        } else {
+            for profile in appProfiles.values.sorted(by: { $0.applicationName.localizedCaseInsensitiveCompare($1.applicationName) == .orderedAscending }) {
+                let row = card()
+                let name = label(profile.applicationName, size: 11, color: Ink.white, weight: .medium)
+                let identifier = label(profile.bundleIdentifier, size: 9, color: Ink.muted)
+                let details = vertical([name, identifier], spacing: 3)
+                let isActive = activeProfileBundleIdentifier == profile.bundleIdentifier
+                let activeLabel = label(isActive ? "EDITING NOW" : "AUTO-SWITCH", size: 8, color: Ink.blue, weight: .semibold)
+                activeLabel.toolTip = isActive ? "These app controls are loaded in EdgePilot." : "These controls load when this app becomes active."
+                let removeButton = NSButton(title: "Remove", target: self, action: #selector(removeAppProfile(_:)))
+                removeButton.identifier = NSUserInterfaceItemIdentifier(profile.bundleIdentifier)
+                removeButton.bezelStyle = .rounded
+                removeButton.controlSize = .small
+                let rowLine = horizontal([details, spacer(), activeLabel, removeButton], spacing: 12)
+                add(rowLine, to: row, constraints: [
+                    rowLine.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
+                    rowLine.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
+                    rowLine.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+                ])
+                row.heightAnchor.constraint(equalToConstant: 62).isActive = true
+                profileList?.addArrangedSubview(row)
+            }
+        }
+        add(profileList!, to: content, constraints: [
+            profileList!.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
+            profileList!.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
+            profileList!.topAnchor.constraint(equalTo: listTitle.bottomAnchor, constant: 11)
+        ])
+        let footer = label("App controls switch when their app becomes active. Edit them from Edges and Corners while EdgePilot is in front.", size: 9, color: Ink.muted)
+        footer.maximumNumberOfLines = 2
+        add(footer, to: content, constraints: [
+            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 29),
+            footer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -29),
+            footer.topAnchor.constraint(equalTo: profileList!.bottomAnchor, constant: 14)
+        ])
+    }
+
+    @objc private func chooseAppProfile() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsOtherFileTypes = false
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose App"
+        panel.message = "Choose an app from /Applications to create a profile."
+        guard panel.runModal() == .OK, let url = panel.url,
+              let bundle = Bundle(url: url),
+              let bundleIdentifier = bundle.bundleIdentifier else { return }
+
+        if let existing = appProfiles[bundleIdentifier] {
+            activeProfileBundleIdentifier = bundleIdentifier
+            assignments = Self.edgeActions(from: existing.edgeAssignments)
+            cornerAssignments = Self.cornerActions(from: existing.cornerAssignments)
+            sensitivity = existing.sensitivity
+            refreshForActiveProfile()
+            return
+        }
+
+        let applicationName = (bundle.infoDictionary?["CFBundleDisplayName"] as? String)
+            ?? (bundle.infoDictionary?["CFBundleName"] as? String)
+            ?? url.deletingPathExtension().lastPathComponent
+        appProfiles[bundleIdentifier] = AppProfile(
+            bundleIdentifier: bundleIdentifier,
+            applicationName: applicationName,
+            edgeAssignments: Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }),
+            cornerAssignments: Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
+            sensitivity: sensitivity
+        )
+        persistProfiles()
+        activeProfileBundleIdentifier = bundleIdentifier
+        showProfilesPage()
+        Log.lifecycle("Created app profile \(applicationName) (\(bundleIdentifier))")
+    }
+
+    @objc private func removeAppProfile(_ sender: NSButton) {
+        guard let bundleIdentifier = sender.identifier?.rawValue,
+              let removedProfile = appProfiles.removeValue(forKey: bundleIdentifier) else { return }
+        persistProfiles()
+        if activeProfileBundleIdentifier == bundleIdentifier {
+            activeProfileBundleIdentifier = nil
+            loadDefaultSettings()
+            refreshForActiveProfile()
+        } else {
+            showProfilesPage()
+        }
+        Log.lifecycle("Removed app profile \(removedProfile.applicationName) (\(bundleIdentifier))")
     }
 
     private func showSimplePage(_ page: String) {
@@ -1466,7 +1849,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             add(tile, to: content, constraints: [tile.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28), tile.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28), tile.topAnchor.constraint(equalTo: previous.bottomAnchor, constant: 15), tile.heightAnchor.constraint(equalToConstant: 58)])
             previous = tile
         }
-        let note = label(page == "Profiles" ? "Profile switching is still a visual prototype." : "Public macOS APIs expose pointer motion, not raw trackpad edge contacts.", size: 10, color: Ink.muted)
+        if page == "Gestures" {
+            let permissions = card()
+            let heading = label("Permissions", size: 10, color: Ink.muted, weight: .semibold)
+            add(heading, to: permissions, constraints: [
+                heading.leadingAnchor.constraint(equalTo: permissions.leadingAnchor, constant: 15),
+                heading.topAnchor.constraint(equalTo: permissions.topAnchor, constant: 11)
+            ])
+
+            let accessibilityTitle = label("Accessibility", size: 11, color: Ink.white, weight: .medium)
+            accessibilityStatus = label("", size: 9, color: Ink.muted)
+            let accessibilityCopy = vertical([accessibilityTitle, accessibilityStatus!], spacing: 3)
+            accessibilityButton = NSButton(title: "Open Settings", target: self, action: #selector(openAccessibilitySettings))
+            accessibilityButton.isBordered = false
+            accessibilityButton.font = .systemFont(ofSize: 10, weight: .semibold)
+            accessibilityButton.contentTintColor = Ink.blue
+            let accessibilityRow = horizontal([accessibilityCopy, spacer(), accessibilityButton], spacing: 12)
+            add(accessibilityRow, to: permissions, constraints: [
+                accessibilityRow.leadingAnchor.constraint(equalTo: permissions.leadingAnchor, constant: 15),
+                accessibilityRow.trailingAnchor.constraint(equalTo: permissions.trailingAnchor, constant: -15),
+                accessibilityRow.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+                accessibilityRow.heightAnchor.constraint(equalToConstant: 32)
+            ])
+
+            let inputTitle = label("Input Monitoring", size: 11, color: Ink.white, weight: .medium)
+            inputMonitoringStatus = label("", size: 9, color: Ink.muted)
+            let inputCopy = vertical([inputTitle, inputMonitoringStatus!], spacing: 3)
+            inputSettingsButton = NSButton(title: "Open Settings", target: self, action: #selector(openInputMonitoringSettings))
+            inputSettingsButton.isBordered = false
+            inputSettingsButton.font = .systemFont(ofSize: 10, weight: .semibold)
+            inputSettingsButton.contentTintColor = Ink.blue
+            let inputRow = horizontal([inputCopy, spacer(), inputSettingsButton], spacing: 12)
+            add(inputRow, to: permissions, constraints: [
+                inputRow.leadingAnchor.constraint(equalTo: permissions.leadingAnchor, constant: 15),
+                inputRow.trailingAnchor.constraint(equalTo: permissions.trailingAnchor, constant: -15),
+                inputRow.topAnchor.constraint(equalTo: accessibilityRow.bottomAnchor, constant: 3),
+                inputRow.heightAnchor.constraint(equalToConstant: 32)
+            ])
+            add(permissions, to: content, constraints: [
+                permissions.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
+                permissions.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
+                permissions.topAnchor.constraint(equalTo: previous.bottomAnchor, constant: 13),
+                permissions.heightAnchor.constraint(equalToConstant: 105)
+            ])
+            previous = permissions
+            updateInputStatus()
+        } else {
+            accessibilityStatus = nil
+            inputMonitoringStatus = nil
+        }
+        let note = label("Public macOS APIs expose pointer motion, not raw trackpad edge contacts.", size: 10, color: Ink.muted)
         note.maximumNumberOfLines = 2
         add(note, to: content, constraints: [note.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28), note.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28), note.topAnchor.constraint(equalTo: previous.bottomAnchor, constant: 15)])
     }
@@ -1477,6 +1909,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         actionPickers.removeAll()
         cornerIcons.removeAll()
         cornerPickers.removeAll()
+        profileList = nil
     }
 
     private func card() -> NSView {
