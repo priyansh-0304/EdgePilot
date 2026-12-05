@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Darwin
 import QuartzCore
+import ServiceManagement
 import UniformTypeIdentifiers
 
 private enum Ink {
@@ -69,6 +70,12 @@ private enum EdgeAction: String, CaseIterable {
 private enum CornerAction: String, CaseIterable {
     case showDesktop = "Show Desktop"
     case calculator = "Calculator"
+    case missionControl = "Mission Control"
+    case appExpose = "App Exposé"
+    case lockScreen = "Lock Screen"
+    case screenshot = "Screenshot"
+    case sleepDisplay = "Sleep display"
+    case micMute = "Mute microphone"
     case volume = "Volume"
     case playPause = "Play / pause"
     case off = "Off"
@@ -77,6 +84,12 @@ private enum CornerAction: String, CaseIterable {
         switch self {
         case .showDesktop: "desktopcomputer"
         case .calculator: "plus.forwardslash.minus"
+        case .missionControl: "rectangle.3.group"
+        case .appExpose: "rectangle.on.rectangle"
+        case .lockScreen: "lock.fill"
+        case .screenshot: "camera.viewfinder"
+        case .sleepDisplay: "moon.zzz.fill"
+        case .micMute: "mic.slash.fill"
         case .volume: "speaker.slash.fill"
         case .playPause: "playpause.fill"
         case .off: "minus"
@@ -552,6 +565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var accessibilityButton: NSButton!
     private var accessibilityStatus: NSTextField?
     private var inputMonitoringStatus: NSTextField?
+    private var launchAtLoginToggle: NSButton?
     private var currentBrightness = 0.5
     private var currentVolume = 0.5
     private var currentKeyboard = 0.5
@@ -607,7 +621,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgePilotCornerActions")
         currentBrightness = (UserDefaults.standard.object(forKey: "edgePilotBrightness") as? Double) ?? 0.5
-        currentVolume = (UserDefaults.standard.object(forKey: "edgePilotVolume") as? Double) ?? 0.5
+        // Volume has a public getter; brightness does not, so it keeps the last
+        // value this app wrote. Keyboard light reads its real level below.
+        currentVolume = SystemActions.currentVolume()
+            ?? (UserDefaults.standard.object(forKey: "edgePilotVolume") as? Double)
+            ?? 0.5
         keyboardBrightness.start()
         currentKeyboard = keyboardBrightness.level()
             ?? (UserDefaults.standard.object(forKey: "edgePilotKeyboard") as? Double)
@@ -680,6 +698,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         Log.lifecycle("Main window shown")
         Log.lifecycle("Media keys available: \(MediaActions.canPostKeys), cursor guard available: \(CursorGuard.available)")
+        if !UserDefaults.standard.bool(forKey: "edgePilotDidWelcome") {
+            UserDefaults.standard.set(true, forKey: "edgePilotDidWelcome")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self else { return }
+                let alert = NSAlert()
+                alert.messageText = "Welcome to EdgePilot"
+                alert.informativeText = """
+                Swipe along a trackpad edge to adjust what it controls. Double-tap a corner for a quick action.
+
+                Turn input on with \(self.hotkey.shortcut.display) in the sidebar. Grant Accessibility on the Gestures page for media keys and pointer freeze.
+                """
+                alert.addButton(withTitle: "Open Gestures")
+                alert.addButton(withTitle: "Start")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    self.openPage("Gestures")
+                }
+            }
+        }
         hotkey.onTrigger = { [weak self] in self?.toggleInput() }
         switch hotkey.start() {
         case .registered:
@@ -1145,6 +1181,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .calculator:
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calculator.app"))
             inputStatus.stringValue = "Calculator"
+        case .missionControl:
+            NSWorkspace.shared.openApplication(
+                at: URL(fileURLWithPath: "/System/Applications/Mission Control.app"),
+                configuration: NSWorkspace.OpenConfiguration())
+            inputStatus.stringValue = "Mission Control"
+        case .appExpose:
+            inputStatus.stringValue = postApplicationWindows() ? "App Exposé" : "Allow Accessibility for App Exposé"
+        case .lockScreen:
+            lockScreen()
+            inputStatus.stringValue = "Locked"
+        case .screenshot:
+            inputStatus.stringValue = takeScreenshot() ? "Screenshot saved" : "Could not take screenshot"
+        case .sleepDisplay:
+            sleepDisplay()
+            inputStatus.stringValue = "Display sleeping"
+        case .micMute:
+            if let muted = SystemActions.toggleInputMute() {
+                inputStatus.stringValue = muted ? "Microphone muted" : "Microphone on"
+            } else {
+                inputStatus.stringValue = "No microphone volume control"
+            }
         case .volume:
             toggleMute(position: volumeControlEdge)
         case .playPause:
@@ -1156,6 +1213,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case .off:
             break
+        }
+    }
+
+    /// Control-Down shows the front app's windows.
+    private func postApplicationWindows() -> Bool {
+        guard AXIsProcessTrusted(),
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: false) else { return false }
+        down.flags = .maskControl
+        up.flags = .maskControl
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        return true
+    }
+
+    private func lockScreen() {
+        typealias Lock = @convention(c) () -> Int32
+        if let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_NOW),
+           let symbol = dlsym(handle, "SACLockScreenImmediate") {
+            _ = unsafeBitCast(symbol, to: Lock.self)()
+            return
+        }
+        sleepDisplay()
+    }
+
+    private func takeScreenshot() -> Bool {
+        if AXIsProcessTrusted(),
+           let down = CGEvent(keyboardEventSource: nil, virtualKey: 20, keyDown: true),
+           let up = CGEvent(keyboardEventSource: nil, virtualKey: 20, keyDown: false) {
+            down.flags = [.maskCommand, .maskShift]
+            up.flags = [.maskCommand, .maskShift]
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+            return true
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        process.arguments = ["-x"]
+        do {
+            try process.run()
+            return true
+        } catch {
+            Log.failure("Screenshot failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func sleepDisplay() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        process.arguments = ["displaysleepnow"]
+        do {
+            try process.run()
+        } catch {
+            Log.failure("Sleep display failed: \(error.localizedDescription)")
         }
     }
 
@@ -1451,6 +1563,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MediaActions.requestAccess()
     }
 
+    @objc private func toggleLaunchAtLogin(_ sender: NSButton) {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+                sender.state = .off
+                Log.lifecycle("Launch at login disabled")
+            } else {
+                try service.register()
+                if service.status == .requiresApproval {
+                    sender.state = .off
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
+                    Log.lifecycle("Launch at login needs approval in System Settings")
+                } else {
+                    sender.state = .on
+                    Log.lifecycle("Launch at login enabled")
+                }
+            }
+        } catch {
+            sender.state = service.status == .enabled ? .on : .off
+            Log.failure("Launch at login change failed: \(error.localizedDescription)")
+        }
+    }
+
     @objc private func editShortcut() {
         shortcutRecorder.begin(attachedTo: window) { [weak self] shortcut in
             guard let self, let shortcut else { return }
@@ -1641,6 +1777,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func navigate(_ sender: NSButton) {
         guard let page = sender.identifier?.rawValue else { return }
+        openPage(page)
+    }
+
+    private func openPage(_ page: String) {
         selectedPage = page
         for (name, button) in navButtons {
             button.contentTintColor = name == page ? Ink.white : Ink.muted
@@ -1894,6 +2034,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ])
             previous = permissions
             updateInputStatus()
+
+            let general = card()
+            let generalHeading = label("General", size: 10, color: Ink.muted, weight: .semibold)
+            add(generalHeading, to: general, constraints: [
+                generalHeading.leadingAnchor.constraint(equalTo: general.leadingAnchor, constant: 15),
+                generalHeading.topAnchor.constraint(equalTo: general.topAnchor, constant: 11)
+            ])
+            let loginTitle = label("Launch at login", size: 11, color: Ink.white, weight: .medium)
+            let loginDetail = label("Start EdgePilot when you sign in", size: 9, color: Ink.muted)
+            let loginCopy = vertical([loginTitle, loginDetail], spacing: 3)
+            let loginToggle = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleLaunchAtLogin(_:)))
+            loginToggle.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            launchAtLoginToggle = loginToggle
+            let loginRow = horizontal([loginCopy, spacer(), loginToggle], spacing: 12)
+            add(loginRow, to: general, constraints: [
+                loginRow.leadingAnchor.constraint(equalTo: general.leadingAnchor, constant: 15),
+                loginRow.trailingAnchor.constraint(equalTo: general.trailingAnchor, constant: -15),
+                loginRow.topAnchor.constraint(equalTo: generalHeading.bottomAnchor, constant: 8),
+                loginRow.heightAnchor.constraint(equalToConstant: 32)
+            ])
+            add(general, to: content, constraints: [
+                general.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
+                general.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
+                general.topAnchor.constraint(equalTo: previous.bottomAnchor, constant: 13),
+                general.heightAnchor.constraint(equalToConstant: 82)
+            ])
+            previous = general
         } else {
             accessibilityStatus = nil
             inputMonitoringStatus = nil

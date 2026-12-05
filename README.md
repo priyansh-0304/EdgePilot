@@ -32,9 +32,10 @@ state. The shortcut is stored and survives restarts.
 
 Double-tap a trackpad corner to run a corner action. The four corners are
 separate from the edges: top left, top right, bottom left and bottom right.
-Assign Show Desktop, Calculator, Volume (mute), Play / pause or Off on the
-Corners page. Only a double-tap inside the outer corner region fires, so edge
-swipes keep working.
+Assign Show Desktop, Calculator, Mission Control, App Exposé, Lock Screen,
+Screenshot, Sleep display, Mute microphone, Volume (mute), Play / pause or Off
+on the Corners page. Only a double-tap inside the outer corner region fires, so
+edge swipes keep working.
 
 - Screen brightness, System volume and Keyboard light show a macOS-style HUD
   with the symbol, percentage and a meter. The meter follows the edge it came
@@ -63,6 +64,8 @@ swipes keep working.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Gestures page.
+- **Launch at login** is on the Gestures page under General. The first launch
+  shows a short welcome that points at the shortcut and the Accessibility step.
 - Preview gestures drives the selected edge with simulated deltas.
 - The boxed **Editing app** selector on Edges, Corners and Apps lets you choose
   Default or a saved app setup. Open **Apps** and choose an app from
@@ -90,5 +93,6 @@ releases. Keyboard light and media behaviour depends on the connected
 hardware and the frontmost app. Show Desktop asks the Dock to toggle desktop
 reveal, then falls back to the configured macOS Show Desktop shortcut when the
 private Dock command is unavailable.
-Startup uses the last values EdgePilot set, or 50% on first run; it does not
-read the live system level.
+Startup reads the live system volume and keyboard light level. Brightness has no
+safe public getter, so it starts from the last value EdgePilot set, or 50% on
+first run.

@@ -3,16 +3,51 @@ import CoreGraphics
 import Darwin
 
 enum SystemActions {
-    static func setVolume(_ value: Double) -> Bool {
-        var defaultAddress = AudioObjectPropertyAddress(
+    nonisolated(unsafe) private static var inputBeforeMute: Float = 0.5
+
+    /// The default output device, or nil when CoreAudio has none.
+    private static func defaultOutputDevice() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultOutputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
         var device = AudioDeviceID(0)
-        var deviceSize = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &defaultAddress, 0, nil,
-                                         &deviceSize, &device) == noErr, device != 0 else { return false }
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                         &size, &device) == noErr, device != 0 else { return nil }
+        return device
+    }
+
+    /// Reads the live output level so the meter matches the system at launch.
+    static func currentVolume() -> Double? {
+        guard let device = defaultOutputDevice() else { return nil }
+        func read(_ selector: AudioObjectPropertySelector,
+                  element: AudioObjectPropertyElement) -> Double? {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(device, &address) else { return nil }
+            var value: Float = 0
+            var size = UInt32(MemoryLayout<Float>.size)
+            guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+            return Double(value)
+        }
+        if let value = read(kAudioDevicePropertyVolumeScalar, element: kAudioObjectPropertyElementMain) {
+            return value
+        }
+        if let left = read(kAudioDevicePropertyVolumeScalar, element: 1),
+           let right = read(kAudioDevicePropertyVolumeScalar, element: 2) {
+            return (left + right) / 2
+        }
+        return read(kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                    element: kAudioObjectPropertyElementMain)
+    }
+
+    static func setVolume(_ value: Double) -> Bool {
+        guard let device = defaultOutputDevice() else { return false }
 
         var scalar = Float(min(1, max(0, value)))
 
@@ -48,6 +83,52 @@ enum SystemActions {
               virtualSettable.boolValue else { return false }
         return AudioObjectSetPropertyData(device, &virtualAddress, 0, nil,
                                           UInt32(MemoryLayout<Float>.size), &scalar) == noErr
+    }
+
+    /// Toggles the default input level. Returns the new muted state, or nil
+    /// when the input device has no scalar volume control.
+    static func toggleInputMute() -> Bool? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var device = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                         &size, &device) == noErr, device != 0 else { return nil }
+
+        func volume(element: AudioObjectPropertyElement) -> (value: Float, settable: Bool)? {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyVolumeScalar,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(device, &address) else { return nil }
+            var settable = DarwinBoolean(false)
+            guard AudioObjectIsPropertySettable(device, &address, &settable) == noErr else { return nil }
+            var value: Float = 0
+            var size = UInt32(MemoryLayout<Float>.size)
+            guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+            return (value, settable.boolValue)
+        }
+
+        let element = [kAudioObjectPropertyElementMain, 1, 2].first { volume(element: $0)?.settable == true }
+        guard let element, let current = volume(element: element)?.value else { return nil }
+
+        let muted = current > 0.001
+        let target: Float = muted ? 0 : (inputBeforeMute > 0.001 ? inputBeforeMute : 0.5)
+        if muted { inputBeforeMute = current }
+
+        var writeAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyVolumeScalar,
+            mScope: kAudioDevicePropertyScopeInput,
+            mElement: element
+        )
+        var value = target
+        guard AudioObjectSetPropertyData(device, &writeAddress, 0, nil,
+                                         UInt32(MemoryLayout<Float>.size), &value) == noErr else { return nil }
+        return muted
     }
 
     static func setScreenBrightness(_ value: Double) -> Bool {
