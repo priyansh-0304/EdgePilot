@@ -243,3 +243,11 @@ Skip now chooses a path by target:
 3. MediaRemote commands 4 and 5, then dead media keys.
 
 `mediaTarget` now returns the bundle identifier too. The AppleScript path was not exercised on hardware because it needs a human to approve the Automation dialog. The browser path was verified earlier. If macOS denies Automation, skip falls back to MediaRemote, which is a no-op on this OS.
+
+## 17. 2026-12-05 scripted media and menu bar item
+
+Play / pause now prefers AppleScript `playpause` for Music and Spotify, so it no longer guesses playback state for those players. Browsers and other apps still use MediaRemote pause/toggle. Scrub now sends an AppleScript position change to Music and Spotify and keeps arrow keys for browsers. The seek clamps at zero. Scripts share one serial background queue; a denied Automation prompt (-1743) turns scripting off for the process.
+
+Verified through `osascript` with the same script text: Spotify `playpause` paused then resumed, and a +15 position change moved 47.5 s to 63.5 s. Spotify accepts a position change while playing; while paused the write can be ignored. The app-level path was not exercised because the first run needs a human to approve the Automation dialog.
+
+There is now an `NSStatusItem` with the EdgePilot split-rectangle icon, filled while input is on. Its menu toggles input, shows the active app profile, reopens the window and quits. `applicationShouldTerminateAfterLastWindowClosed` returns false so closing the window leaves gestures and the menu item running. The icon was visible in a screenshot; menu clicks were not automated.

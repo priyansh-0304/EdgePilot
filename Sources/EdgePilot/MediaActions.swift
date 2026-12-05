@@ -30,8 +30,14 @@ enum MediaActions {
 
     @discardableResult
     static func scrub(forward: Bool) -> Bool {
-        if canPostKeys, let target = mediaTarget, target.browser {
-            return post(forward ? 124 : 123, to: target.pid)
+        if let target = mediaTarget {
+            if target.browser, canPostKeys {
+                return post(forward ? 124 : 123, to: target.pid)
+            }
+            if !target.browser, let player = scriptablePlayer(target.bundleID),
+               scriptScrub(player, forward: forward) {
+                return true
+            }
         }
         if sendRemote(forward ? forward15 : rewind15) { return true }
         if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND) { return true }
@@ -60,14 +66,21 @@ enum MediaActions {
 
     @discardableResult
     static func playPause() -> Bool {
+        // Scriptable players give a real toggle, so no guessed state.
+        if let target = mediaTarget {
+            if target.browser, sendRemote(togglePlayPause) {
+                Log.input("Play/pause via MediaRemote toggle (browser)")
+                return true
+            }
+            if !target.browser, let player = scriptablePlayer(target.bundleID),
+               scriptPlayPause(player) {
+                return true
+            }
+        }
         // Synthetic media keys are ignored on current macOS. The now-playing
         // state getter is gated too, so track the last command we sent.
         // Pause (1) works everywhere; play (0) is ignored by Spotify, but
         // toggle (2) starts playback there and in Music.
-        if let target = mediaTarget, target.browser, sendRemote(togglePlayPause) {
-            Log.input("Play/pause via MediaRemote toggle (browser)")
-            return true
-        }
         let command = assumedPlaying ? pauseCommand : togglePlayPause
         assumedPlaying.toggle()
         if sendRemote(command) {
@@ -113,11 +126,9 @@ enum MediaActions {
 
     /// Apple events can block on a first-use permission prompt, so scripts run
     /// off the main thread, one at a time.
-    private static func scriptSkip(_ app: String, forward: Bool) -> Bool {
+    private static func runScript(_ source: String, label: String) -> Bool {
         guard !automationDenied else { return false }
-        let command = forward ? "next track" : "previous track"
         automationQueue.async {
-            let source = "tell application \"\(app)\" to \(command)"
             guard let script = NSAppleScript(source: source) else { return }
             var error: NSDictionary?
             script.executeAndReturnError(&error)
@@ -125,15 +136,39 @@ enum MediaActions {
                 let code = error[NSAppleScript.errorNumber] as? Int ?? 0
                 if code == -1743 {
                     automationDenied = true
-                    Log.failure("Automation permission for \(app) was denied")
+                    Log.failure("Automation permission was denied")
                 } else {
-                    Log.failure("Skip script for \(app) failed with \(code)")
+                    Log.failure("\(label) failed with \(code)")
                 }
             } else {
-                Log.input("Skip via \(app) script")
+                Log.input(label)
             }
         }
         return true
+    }
+
+    private static func scriptSkip(_ app: String, forward: Bool) -> Bool {
+        let command = forward ? "next track" : "previous track"
+        return runScript("tell application \"\(app)\" to \(command)",
+                         label: "Skip via \(app) script")
+    }
+
+    private static func scriptScrub(_ app: String, forward: Bool) -> Bool {
+        // Clamp at zero: a negative position errors and the seek is lost.
+        let operation = forward ? "+" : "-"
+        let source = """
+        tell application "\(app)"
+            set newPosition to (player position) \(operation) 15
+            if newPosition < 0 then set newPosition to 0
+            set player position to newPosition
+        end tell
+        """
+        return runScript(source, label: "Scrub via \(app) script")
+    }
+
+    private static func scriptPlayPause(_ app: String) -> Bool {
+        runScript("tell application \"\(app)\" to playpause",
+                  label: "Play/pause via \(app) script")
     }
 
     /// NX key types are media-key identifiers, not virtual key codes. Posting

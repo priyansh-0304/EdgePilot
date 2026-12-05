@@ -539,6 +539,9 @@ private struct AppProfile: Codable {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
+    private var statusItem: NSStatusItem?
+    private var inputMenuItem: NSMenuItem?
+    private var profileMenuItem: NSMenuItem?
     private var selectedEdge: Edge = .right
     private var selectedPage = "Edges"
     private var assignments: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
@@ -728,10 +731,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Log.failure("Shortcut \(hotkey.shortcut.display) could not be registered")
         }
         updateInputStatus()
+        makeStatusItem()
+    }
+
+    /// Closing the window must not quit: gestures and the menu bar item keep
+    /// running in the background.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { window.makeKeyAndOrderFront(nil) }
+        return true
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         updateInputStatus()
+    }
+
+    private func makeStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = statusImage()
+        let menu = NSMenu()
+        let toggle = menu.addItem(withTitle: "Turn input on", action: #selector(toggleInputFromMenu), keyEquivalent: "")
+        toggle.target = self
+        inputMenuItem = toggle
+        let profile = menu.addItem(withTitle: "Profile: Default", action: nil, keyEquivalent: "")
+        profile.isEnabled = false
+        profileMenuItem = profile
+        menu.addItem(.separator())
+        let open = menu.addItem(withTitle: "Open EdgePilot", action: #selector(openMainWindow), keyEquivalent: "")
+        open.target = self
+        menu.addItem(.separator())
+        let quit = menu.addItem(withTitle: "Quit EdgePilot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+        item.menu = menu
+        statusItem = item
+        updateStatusItem()
+    }
+
+    private func updateStatusItem() {
+        statusItem?.button?.image = statusImage()
+        statusItem?.button?.toolTip = inputEnabled ? "EdgePilot: input on" : "EdgePilot: input off"
+        inputMenuItem?.title = inputEnabled ? "Turn input off" : "Turn input on"
+        let name = activeProfileBundleIdentifier
+            .flatMap { appProfiles[$0]?.applicationName } ?? "Default"
+        profileMenuItem?.title = "Profile: \(name)"
+    }
+
+    private func statusImage() -> NSImage? {
+        let name = inputEnabled ? "rectangle.split.2x2.fill" : "rectangle.split.2x2"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "EdgePilot")
+        image?.isTemplate = true
+        return image
+    }
+
+    @objc private func toggleInputFromMenu() {
+        toggleInput()
+    }
+
+    @objc private func openMainWindow() {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func buildWindow() {
@@ -1096,6 +1157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshForActiveProfile() {
+        updateStatusItem()
         switch selectedPage {
         case "Edges": showEdgesPage()
         case "Corners": showCornersPage()
@@ -1552,6 +1614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 statusBanner.show(on: true)
             }
         }
+        updateStatusItem()
     }
 
     @objc private func toggleTypingGuard(_ sender: NSButton) {
