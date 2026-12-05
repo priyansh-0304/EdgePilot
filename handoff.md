@@ -224,7 +224,7 @@ Brightness has no safe getter on this machine. Tested and rejected: `IODisplayGe
 
 The Gestures page has a General card with a launch-at-login checkbox backed by `SMAppService.mainApp`. Register and unregister were tested: status went from `enabled` (1) to `notRegistered` (0). If macOS returns `requiresApproval`, the app opens the Login Items pane and leaves the checkbox off. A disabled Background Task Management record remains after unregister, which is normal.
 
-The first launch shows a one-time welcome alert that names the current shortcut and points at Accessibility, with an **Open Gestures** button. It is guarded by the `edgePilotDidWelcome` default.
+The first launch previously showed a one-time welcome alert; it was removed on 2026-12-05 at the user's request. The `edgePilotDidWelcome` default is unused now.
 
 Corner actions now include Mission Control (`com.apple.exposelauncher`), App Exposé (Control-Down), Lock Screen (`SACLockScreenImmediate` from `login.framework`, falling back to display sleep), Screenshot (Command-Shift-3, falling back to `screencapture -x`), Sleep display (`pmset displaysleepnow`) and Mute microphone (CoreAudio input scalar toggle). Microphone mute was tested: toggled to muted, then restored. Mission Control, App Exposé, Lock Screen, Screenshot and Sleep display were not exercised on hardware in this session.
 

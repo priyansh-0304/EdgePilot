@@ -67,8 +67,7 @@ edge swipes keep working.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Gestures page.
-- **Launch at login** is on the Gestures page under General. The first launch
-  shows a short welcome that points at the shortcut and the Accessibility step.
+- **Launch at login** is on the Gestures page under General.
 - Preview gestures drives the selected edge with simulated deltas.
 - The boxed **Editing app** selector on Edges, Corners and Apps lets you choose
   Default or a saved app setup. Open **Apps** and choose an app from

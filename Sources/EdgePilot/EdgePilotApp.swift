@@ -701,24 +701,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         Log.lifecycle("Main window shown")
         Log.lifecycle("Media keys available: \(MediaActions.canPostKeys), cursor guard available: \(CursorGuard.available)")
-        if !UserDefaults.standard.bool(forKey: "edgePilotDidWelcome") {
-            UserDefaults.standard.set(true, forKey: "edgePilotDidWelcome")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                guard let self else { return }
-                let alert = NSAlert()
-                alert.messageText = "Welcome to EdgePilot"
-                alert.informativeText = """
-                Swipe along a trackpad edge to adjust what it controls. Double-tap a corner for a quick action.
-
-                Turn input on with \(self.hotkey.shortcut.display) in the sidebar. Grant Accessibility on the Gestures page for media keys and pointer freeze.
-                """
-                alert.addButton(withTitle: "Open Gestures")
-                alert.addButton(withTitle: "Start")
-                if alert.runModal() == .alertFirstButtonReturn {
-                    self.openPage("Gestures")
-                }
-            }
-        }
         hotkey.onTrigger = { [weak self] in self?.toggleInput() }
         switch hotkey.start() {
         case .registered:
