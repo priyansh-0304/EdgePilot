@@ -43,8 +43,7 @@ on the Corners page. Only a double-tap inside the outer corner region fires, so
 edge swipes keep working. Mission Control, App Exposé and Show Desktop ask the
 Dock directly; Screenshot posts the system screenshot shortcut, so it follows
 the settings in the macOS Screenshot app and may copy the image to the
-clipboard instead of saving a file. A top-right banner confirms actions that
-leave no visible result, such as a screenshot or a missing permission.
+clipboard instead of saving a file.
 
 - Screen brightness, System volume and Keyboard light show a macOS-style HUD
   with the symbol, percentage and a meter. The meter follows the edge it came

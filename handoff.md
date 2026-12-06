@@ -264,8 +264,7 @@ Screenshot and App Exposé failed for different reasons:
 Both now use the right path:
 
 - Mission Control (`com.apple.expose.awake`), App Exposé (`com.apple.expose.front.awake`) and Show Desktop (`com.apple.showdesktop.awake`) go through `CoreDockSendNotification` via a shared `DockCommand` helper. App Exposé keeps Control-Down as a fallback. Opening `Mission Control.app` directly is only the last resort, because macOS 27 kills that process when launched.
-- Screenshot posts Command-Shift-3 and reports "Screenshot copied" or "Screenshot saved" from the Screenshot setting. Without Accessibility it refuses and reports the missing permission instead of claiming success.
-- `StatusBanner.confirm` reports these results in the same top-right banner used for input on/off.
+- Screenshot posts Command-Shift-3 and reports "Screenshot copied" or "Screenshot saved" from the Screenshot setting. Without Accessibility it refuses and reports the missing permission instead of claiming success. No on-screen banner is shown: it was captured in the screenshot itself, so the result is only reported in the window's status line.
 
 Verified with screenshots taken 1.2-1.5 s after each command:
 
@@ -273,4 +272,4 @@ Verified with screenshots taken 1.2-1.5 s after each command:
 - `com.apple.expose.awake` opened Mission Control.
 - Posting Command-Shift-3 replaced the clipboard with a PNG (the machine's target is clipboard). EdgePilot logs `Accessibility true; Screen Recording false` at launch, so the shortcut path is available.
 
-Not verified: physical corner double-taps for these two actions, and the in-app appearance of the new confirmation banner (the banner itself was visually verified earlier for input on/off).
+Not verified: physical corner double-taps for these two actions. The screenshot confirmation banner was removed after the first build because it appeared inside the capture.

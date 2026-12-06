@@ -535,19 +535,6 @@ private final class StatusBanner {
     private static let height: CGFloat = 72
 
     func show(on: Bool) {
-        present(title: on ? "EdgePilot is on" : "EdgePilot is off",
-                detail: on ? "Trackpad gestures are active" : "Trackpad gestures are paused",
-                symbol: on ? "rectangle.split.2x2.fill" : "rectangle.split.2x2",
-                accent: on ? Ink.blue : nil)
-    }
-
-    /// Short confirmation for actions that otherwise leave no visible trace,
-    /// such as a screenshot copied to the clipboard.
-    func confirm(_ title: String, detail: String, symbol: String) {
-        present(title: title, detail: detail, symbol: symbol, accent: Ink.blue)
-    }
-
-    private func present(title: String, detail: String, symbol: String, accent: NSColor?) {
         buildIfNeeded()
         guard let panel, let textField, let detailField, let iconPlate, let iconView else { return }
 
@@ -555,13 +542,16 @@ private final class StatusBanner {
         let token = generation
         hideTask?.cancel()
         hideTask = nil
-        textField.stringValue = title
-        detailField.stringValue = detail
-        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        iconView.contentTintColor = accent ?? Ink.muted
-        iconPlate.layer?.backgroundColor = (accent?.withAlphaComponent(0.12) ?? Ink.raised).cgColor
-        iconPlate.layer?.borderColor = (accent?.withAlphaComponent(0.25) ?? Ink.strokeStrong).cgColor
-        rootView?.layer?.borderColor = (accent?.withAlphaComponent(0.23) ?? Ink.strokeStrong).cgColor
+        textField.stringValue = on ? "EdgePilot is on" : "EdgePilot is off"
+        detailField.stringValue = on ? "Trackpad gestures are active" : "Trackpad gestures are paused"
+        iconView.image = NSImage(
+            systemSymbolName: on ? "rectangle.split.2x2.fill" : "rectangle.split.2x2",
+            accessibilityDescription: on ? "Trackpad controls on" : "Trackpad controls off"
+        )
+        iconView.contentTintColor = on ? Ink.blue : Ink.muted
+        iconPlate.layer?.backgroundColor = (on ? Ink.blue.withAlphaComponent(0.12) : Ink.raised).cgColor
+        iconPlate.layer?.borderColor = (on ? Ink.blue.withAlphaComponent(0.25) : Ink.strokeStrong).cgColor
+        rootView?.layer?.borderColor = (on ? Ink.blue.withAlphaComponent(0.23) : Ink.strokeStrong).cgColor
         panel.alphaValue = 1
 
         var targetOrigin = panel.frame.origin
@@ -1576,15 +1566,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             lockScreen()
             inputStatus.stringValue = "Locked"
         case .screenshot:
-            if let result = takeScreenshot() {
-                inputStatus.stringValue = result.title
-                statusBanner.confirm(result.title, detail: result.detail, symbol: "camera.viewfinder")
-            } else {
-                inputStatus.stringValue = "Allow Accessibility for screenshots"
-                statusBanner.confirm("Screenshot unavailable",
-                                     detail: "Allow Accessibility in System Settings",
-                                     symbol: "camera.viewfinder")
-            }
+            inputStatus.stringValue = takeScreenshot() ?? "Allow Accessibility for screenshots"
         case .sleepDisplay:
             sleepDisplay()
             inputStatus.stringValue = "Display sleeping"
@@ -1637,7 +1619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// clipboard), display choice, and filename scheme. The capture tool
     /// silently writes nothing when the app lacks Screen Recording permission,
     /// so success is reported only when the shortcut can actually be posted.
-    private func takeScreenshot() -> (title: String, detail: String)? {
+    private func takeScreenshot() -> String? {
         guard AXIsProcessTrusted(),
               let down = CGEvent(keyboardEventSource: nil, virtualKey: 20, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: 20, keyDown: false) else {
@@ -1650,10 +1632,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         up.post(tap: .cghidEventTap)
         let target = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "target")
         Log.input("Screenshot shortcut posted, target \(target ?? "file")")
-        if target == "clipboard" {
-            return ("Screenshot copied", "The image is on the clipboard")
-        }
-        return ("Screenshot saved", "Saved to your screenshot location")
+        return target == "clipboard" ? "Screenshot copied" : "Screenshot saved"
     }
 
     private func sleepDisplay() {
