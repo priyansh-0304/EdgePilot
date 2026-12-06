@@ -273,3 +273,15 @@ Verified with screenshots taken 1.2-1.5 s after each command:
 - Posting Command-Shift-3 replaced the clipboard with a PNG (the machine's target is clipboard). EdgePilot logs `Accessibility true; Screen Recording false` at launch, so the shortcut path is available.
 
 Not verified: physical corner double-taps for these two actions. The screenshot confirmation banner was removed after the first build because it appeared inside the capture.
+
+## 19. 2026-12-06 theme system and combined Trackpad page
+
+The separate Edges and Corners pages are gone. A single Trackpad page now owns all eight targets: four edges and four corners. Each chip shows its current action and opens a transient `NSPopover` with the available actions and a checkmark on the current one, so the diagram is also the editor. Selecting a row writes the assignment immediately; the corner Volume action stores `Volume` for compatibility but reads **Mute / Unmute** everywhere.
+
+An Appearance card on Settings switches the palette. `AppTheme.current` stores `light` or `dark` in `edgePilotTheme`; the default is dark. Light keeps the original blue and white, dark uses green and lime (`#121916` background, `#192622` sidebar, `#1C2721` cards, `#9ACA83` accent, `#D8F86A` fill). Changing the theme sets `NSApp.appearance` and rebuilds the window asynchronously so every resolved `Ink` colour is regenerated.
+
+`NSSwitch` and `NSSegmentedControl` draw with the system accent, which left blue controls in the dark palette. They were replaced with `ThemedSwitch` and `ThemePicker`, both drawn from `Ink`; the switch-over state is `#2A3830`, the fill is the green accent, and the picker's selected half is the accent with `onFill` text. The sidebar tint, HUD, banner, cards, chips, sliders and status dot all read the active palette.
+
+Verified: both palettes render the Trackpad and Settings pages; the theme picker switches both ways and persists across launch; all eight chips open their popover; picking a row updates `edgeAssignments` / `edgePilotCornerActions`; the corner Volume list shows **Mute / Unmute** checked. Edge popovers attach beside their chip (left to the right, right to the left, top below, bottom above); corner lists stay inside the window. A theme change keeps the current window size instead of fitting to the page, and shorter windows scroll rather than resize.
+
+Not verified: physical edge swipes and corner double-taps after the redesign, cursor stillness during gestures, and the HUD/banner in both themes while input is running. These need hardware testing with input on.

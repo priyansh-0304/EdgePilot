@@ -21,15 +21,15 @@ Swipe along a physical trackpad edge to run the action assigned to it. Every
 edge is editable: Screen brightness, Keyboard light, System volume, Media
 scrub, Next / previous track, Play / pause or Off. Defaults are Left brightness,
 Top keyboard light, Right volume and Bottom media scrub. Change them on the
-Edges page; assignments apply immediately and survive restarts.
+Trackpad page; assignments apply immediately and survive restarts.
 
 Input starts off. Double-tap Command to toggle it by default, or click **Change
 shortcut** in the sidebar status card, or **Input shortcut** on the Settings
 page, to record a different key combination or modifier double-tap. Key
 combinations are registered exclusively, so macOS reports combinations already
 owned by another app or by a system shortcut; modifier double-taps cannot be
-conflict-checked. A white banner in the top-right corner confirms the new
-state. The shortcut is stored and survives restarts.
+conflict-checked. A banner in the top-right corner confirms the new state and
+follows the active theme. The shortcut is stored and survives restarts.
 
 A menu bar icon mirrors the input state. Its menu turns input on or off, shows
 the active app profile, reopens the window and quits. Closing the window keeps
@@ -38,12 +38,21 @@ EdgePilot and its gestures running.
 Double-tap a trackpad corner to run a corner action. The four corners are
 separate from the edges: top left, top right, bottom left and bottom right.
 Assign Show Desktop, Calculator, Mission Control, App Exposé, Lock Screen,
-Screenshot, Sleep display, Mute microphone, Volume (mute), Play / pause or Off
-on the Corners page. Only a double-tap inside the outer corner region fires, so
-edge swipes keep working. Mission Control, App Exposé and Show Desktop ask the
-Dock directly; Screenshot posts the system screenshot shortcut, so it follows
-the settings in the macOS Screenshot app and may copy the image to the
-clipboard instead of saving a file.
+Screenshot, Sleep display, Mute microphone, Mute / Unmute, Play / pause or Off
+directly from the Trackpad diagram. Only a double-tap inside the outer corner
+region fires, so edge swipes keep working. Mission Control, App Exposé and Show
+Desktop ask the Dock directly; Screenshot posts the system screenshot shortcut,
+so it follows the settings in the macOS Screenshot app and may copy the image to
+the clipboard instead of saving a file.
+
+The **Trackpad** page is a single centred diagram: each side and corner shows its
+current action in place. Click any chip to open a short action list and pick a
+new one; there is no separate editor panel. Double-tap Command to toggle input,
+or use the switches below the diagram for corner taps and the typing guard.
+
+**Appearance** on Settings switches between the two palettes: **Light** keeps
+the original blue and white, while **Dark** uses a green and lime palette. The
+window, sidebar, HUD and confirmation banner all follow the chosen theme.
 
 - Screen brightness, System volume and Keyboard light show a macOS-style HUD
   with the symbol, percentage and a meter. The meter follows the edge it came
@@ -71,12 +80,13 @@ clipboard instead of saving a file.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Settings page.
-- **Launch at login** is on the Settings page under General.
-- The boxed **Editing app** selector on Edges, Corners and Apps lets you choose
-  Default or a saved app setup. Open **Apps** and choose an app from
-  `/Applications` to create app-specific controls. New app controls copy the
-  current edge and corner actions and sensitivity, then activate when that app
-  comes to the front. Apps without a setup use the existing default settings.
+- **Launch at login** is on the Settings page under Startup and is off by
+  default; EdgePilot registers itself only when you turn it on.
+- The boxed **Editing app** selector at the top of the Trackpad page and on Apps
+  lets you choose Default or a saved app setup. Open **Apps** and choose an app
+  from `/Applications` to create app-specific controls. New app controls copy
+  the current edge and corner actions and sensitivity, then activate when that
+  app comes to the front. Apps without a setup use the existing default settings.
   Remove app controls from **Apps**.
 
 Raw contacts come from Apple's private `MultitouchSupport` framework. A
