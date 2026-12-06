@@ -14,6 +14,16 @@ struct Shortcut: Equatable {
     var kind: Kind
     var display: String
 
+    /// Plain-language form for labels: "double-tap ⌘" reads better than "⌘⌘".
+    var hint: String {
+        switch kind {
+        case .doubleModifier(let flag):
+            return "double-tap \(Self.symbol(for: flag))"
+        case .combo:
+            return "press \(display)"
+        }
+    }
+
     static let doubleCommand = Shortcut(kind: .doubleModifier(.command), display: "⌘⌘")
 
     private static let storageKey = "edgePilotShortcut"

@@ -1,13 +1,13 @@
 # EdgePilot handoff
 
-Inspected: 2026-12-01 04:38 Asia/Kolkata
+Inspected: 2026-12-06 17:30 Asia/Kolkata
 Repository: `/Users/Priyansh/Projects/EdgePilot`
-Branch: `main` at `18a2028` (`Fix play/pause double toggle and cursor drift`)
-The working tree contains uncommitted source and documentation changes. Preserve them; no changes were staged, committed, reset or stashed.
+Branch: `main` at `4c1bc46` (`Remove first-run welcome alert`)
+The working tree contains the uncommitted UI redesign and the screenshot/corner-action fixes. No changes were pushed.
 
 ## 1. Project overview and objectives
 
-EdgePilot is an independently built macOS app for trackpad edge gestures. A user assigns system or media actions to each edge, then swipes along an edge to adjust or trigger the action. It has a configuration window, optional pointer-edge fallback, global input toggle shortcut, on-screen status and level HUDs, configurable sensitivity, preview gestures, corner double-tap actions, and app-specific profiles that switch automatically with the frontmost app.
+EdgePilot is an independently built macOS app for trackpad edge gestures. A user assigns system or media actions to each edge, then swipes along an edge to adjust or trigger the action. It has a configuration window, optional pointer-edge fallback, global input toggle shortcut, on-screen status and level HUDs, configurable sensitivity, corner double-tap actions, and app-specific profiles that switch automatically with the frontmost app.
 
 The project has original code and visual assets. Keep it independent; do not copy Fader code or assets. The app uses private macOS frameworks for raw trackpad contacts, display brightness, keyboard backlight and MediaRemote. Those APIs may change between macOS releases.
 
@@ -21,7 +21,7 @@ The project has original code and visual assets. Keep it independent; do not cop
 - Foundation, CoreFoundation, Objective-C runtime and OSLog for persistence, framework adapters and diagnostics.
 - No third-party Swift packages, database, network service or test target are declared in `Package.swift`.
 - `EdgePilot.xcodeproj` is an alternate project. The documented build path uses Swift command-line tools, not Xcode.
-- `skills-lock.json` tracks external agent skill sources (Agent-Reach, Caveman and Karpathy skills); these are agent workflow assets, not app runtime dependencies.
+- `skills-lock.json` tracks external agent skill sources (Agent-Reach and Karpathy skills); these are agent workflow assets, not app runtime dependencies.
 
 ## 3. Architecture and important files
 
@@ -67,7 +67,7 @@ These are code inspection findings, not all runtime-verified features:
 - Corner double-taps can run Show Desktop, Calculator, Volume mute, Play/pause or Off. Assignments persist; labels use Top left/Top right/Bottom left/Bottom right. Show Desktop first calls the Dock's `CoreDockSendNotification` command through ApplicationServices; if unavailable, it falls back to the configured symbolic shortcut (hotkey ID 36) and only posts a keyboard event when Accessibility is trusted.
 - The Gestures page includes a Permissions card for Accessibility and Input Monitoring status and Settings links. Permission controls are intentionally not in the sidebar so users can find them when they want to manage or revoke access.
 - Typing guard checks `CGEventSource.secondsSinceLastEventType` and suppresses recent/typing-time contacts; the raw adapter also latches contacts present when typing begins as palms.
-- Gesture sensitivity persists. Preview generates simulated deltas.
+- Gesture sensitivity persists. The preview button was removed because its earlier implementation called real edge actions and could change system settings.
 - `MediaActions` targets a foreground or known player/browser, uses MediaRemote for scrub/skip, and posts browser arrows when Accessibility is available.
 - App singleton guard refuses a second copy and activates the existing process.
 - OSLog categories: lifecycle, input and actions. `AGENTS.md` gives the diagnostic command below.
@@ -193,10 +193,10 @@ security find-identity -v -p codesigning
 
 ## 12. Repository instructions and preservation notes
 
-- Read `AGENTS.md` before changing source. It requires following local Karpathy and Caveman guidance, using `bash Scripts/build-app.sh` for normal build/install, reading OSLog diagnostics with `/usr/bin/log`, keeping this handoff current, and not reintroducing the unsafe DisplayServices brightness getter.
-- Local guidance paths are `/Users/Priyansh/Downloads/agent_skills/karpathy-guidelines/SKILL.md` and `/Users/Priyansh/Downloads/agent_skills/caveman/SKILL.md`; both were present and readable during this inspection.
+- Read `AGENTS.md` before changing source. It requires following local Karpathy guidance, using `bash Scripts/build-app.sh` for normal build/install, reading OSLog diagnostics with `/usr/bin/log`, keeping this handoff current, and not reintroducing the unsafe DisplayServices brightness getter.
+- Local Karpathy guidance is at `/Users/Priyansh/Downloads/agent_skills/karpathy-guidelines/SKILL.md`.
 - `README.md` is the user guide and describes the app build, controls, and limits. `TODO.md` does not exist.
-- The current task changed `EdgePilotApp.swift`, `README.md` and `handoff.md`. Keep all previous uncommitted changes, including `CursorGuard.swift` and `MediaActions.swift`. Do not commit or push without a separate request.
+- The 2026-12-06 session changed `EdgePilotApp.swift`, `README.md` and `handoff.md` plus a small `HotkeyManager.swift` addition, and committed them locally. Do not push without a separate request. Earlier uncommitted changes to `CursorGuard.swift` and `MediaActions.swift` were already committed before this session.
 
 ## 13. 2026-12-05 media regression fix
 
@@ -251,3 +251,26 @@ Play / pause now prefers AppleScript `playpause` for Music and Spotify, so it no
 Verified through `osascript` with the same script text: Spotify `playpause` paused then resumed, and a +15 position change moved 47.5 s to 63.5 s. Spotify accepts a position change while playing; while paused the write can be ignored. The app-level path was not exercised because the first run needs a human to approve the Automation dialog.
 
 There is now an `NSStatusItem` with the EdgePilot split-rectangle icon, filled while input is on. Its menu toggles input, shows the active app profile, reopens the window and quits. `applicationShouldTerminateAfterLastWindowClosed` returns false so closing the window leaves gestures and the menu item running. The icon was visible in a screenshot; menu clicks were not automated.
+
+## 18. 2026-12-06 UI redesign and corner-action fixes
+
+The window was rebuilt as a dark-only AppKit surface: hairline cards, an `NSVisualEffectView` sidebar with a dark tint, SF system type with a 10 pt floor, one blue accent plus a darker blue fill for white-text controls, and trackpad maps with gradient surfaces. The sidebar is now Edges, Corners, Apps and Settings (the old Gestures page); Settings holds the shortcut recorder, permissions, typing guard, sensitivity and launch-at-login. A full App/Edit/View/Window/Help menu and a Settings item in the status menu were added. Placeholder or dead controls were wired up: corner-taps toggle, typing guard, launch-at-login, sensitivity, app-profile removal confirmation, and accessibility labels on custom controls.
+
+Screenshot and App Exposé failed for different reasons:
+
+- App Exposé posted Control-Down through `CGEvent`, which did not open App Exposé on macOS 27.2.1 even with Accessibility granted. Capturing the screen after the event showed the front app's windows still in place.
+- Screenshot posted Command-Shift-3 correctly, but this machine's `com.apple.screencapture` has `target = clipboard`, so no file appears and the old "Screenshot saved" label was wrong. Without Accessibility, the old fallback ran `screencapture` without waiting; an unauthorized capture exits 1 and writes no file, yet the app reported success.
+
+Both now use the right path:
+
+- Mission Control (`com.apple.expose.awake`), App Exposé (`com.apple.expose.front.awake`) and Show Desktop (`com.apple.showdesktop.awake`) go through `CoreDockSendNotification` via a shared `DockCommand` helper. App Exposé keeps Control-Down as a fallback. Opening `Mission Control.app` directly is only the last resort, because macOS 27 kills that process when launched.
+- Screenshot posts Command-Shift-3 and reports "Screenshot copied" or "Screenshot saved" from the Screenshot setting. Without Accessibility it refuses and reports the missing permission instead of claiming success.
+- `StatusBanner.confirm` reports these results in the same top-right banner used for input on/off.
+
+Verified with screenshots taken 1.2-1.5 s after each command:
+
+- `com.apple.expose.front.awake` exposed two TextEdit windows side by side.
+- `com.apple.expose.awake` opened Mission Control.
+- Posting Command-Shift-3 replaced the clipboard with a PNG (the machine's target is clipboard). EdgePilot logs `Accessibility true; Screen Recording false` at launch, so the shortcut path is available.
+
+Not verified: physical corner double-taps for these two actions, and the in-app appearance of the new confirmation banner (the banner itself was visually verified earlier for input on/off).

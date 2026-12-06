@@ -23,8 +23,9 @@ scrub, Next / previous track, Play / pause or Off. Defaults are Left brightness,
 Top keyboard light, Right volume and Bottom media scrub. Change them on the
 Edges page; assignments apply immediately and survive restarts.
 
-Input starts off. Double-tap Command to toggle it by default, or click **Shortcut** in the
-sidebar to record a different key combination or modifier double-tap. Key
+Input starts off. Double-tap Command to toggle it by default, or click **Change
+shortcut** in the sidebar status card, or **Input shortcut** on the Settings
+page, to record a different key combination or modifier double-tap. Key
 combinations are registered exclusively, so macOS reports combinations already
 owned by another app or by a system shortcut; modifier double-taps cannot be
 conflict-checked. A white banner in the top-right corner confirms the new
@@ -39,7 +40,11 @@ separate from the edges: top left, top right, bottom left and bottom right.
 Assign Show Desktop, Calculator, Mission Control, App Exposé, Lock Screen,
 Screenshot, Sleep display, Mute microphone, Volume (mute), Play / pause or Off
 on the Corners page. Only a double-tap inside the outer corner region fires, so
-edge swipes keep working.
+edge swipes keep working. Mission Control, App Exposé and Show Desktop ask the
+Dock directly; Screenshot posts the system screenshot shortcut, so it follows
+the settings in the macOS Screenshot app and may copy the image to the
+clipboard instead of saving a file. A top-right banner confirms actions that
+leave no visible result, such as a screenshot or a missing permission.
 
 - Screen brightness, System volume and Keyboard light show a macOS-style HUD
   with the symbol, percentage and a meter. The meter follows the edge it came
@@ -55,20 +60,19 @@ edge swipes keep working.
   pause/toggle elsewhere. macOS asks for Automation permission on first use, one
   prompt per player. MediaRemote and media keys are fallbacks; synthetic media
   keys are ignored by current macOS. Enable Accessibility from the Permissions
-  card on Gestures for the browser paths and for the pointer freeze during edge
+  card on Settings for the browser paths and for the pointer freeze during edge
   gestures, so the cursor stays still while adjusting a level. Relaunch after
   granting. The stable signing identity keeps this grant across builds; only the
   first grant is needed on a machine. `EDGEPILOT_SIGN_IDENTITY` can override the
   identity name.
 - Accessibility and Input Monitoring status and Settings links are on the
-  Gestures page under **Permissions**. Accessibility is used for media keys,
-  keyboard shortcuts and pointer control. Input Monitoring is only needed for
-  pointer-edge fallback.
+  Settings page under **Permissions**. Accessibility is used for media keys,
+  keyboard shortcuts, screenshots and pointer control. Input Monitoring is only
+  needed for pointer-edge fallback.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
-- Gesture sensitivity is adjustable on the Gestures page.
-- **Launch at login** is on the Gestures page under General.
-- Preview gestures drives the selected edge with simulated deltas.
+- Gesture sensitivity is adjustable on the Settings page.
+- **Launch at login** is on the Settings page under General.
 - The boxed **Editing app** selector on Edges, Corners and Apps lets you choose
   Default or a saved app setup. Open **Apps** and choose an app from
   `/Applications` to create app-specific controls. New app controls copy the
@@ -94,7 +98,8 @@ Private frameworks and fixed contact offsets may break on future macOS
 releases. Keyboard light and media behaviour depends on the connected
 hardware and the frontmost app. Show Desktop asks the Dock to toggle desktop
 reveal, then falls back to the configured macOS Show Desktop shortcut when the
-private Dock command is unavailable.
+private Dock command is unavailable. Screenshot needs Accessibility; without it
+EdgePilot reports the missing permission rather than saving an empty image.
 Startup reads the live system volume and keyboard light level. Brightness has no
 safe public getter, so it starts from the last value EdgePilot set, or 50% on
 first run.
