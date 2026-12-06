@@ -358,6 +358,7 @@ private enum EdgeAction: String, CaseIterable {
 private enum CornerAction: String, CaseIterable {
     case showDesktop = "Show Desktop"
     case calculator = "Calculator"
+    case application = "Open app"
     case missionControl = "Mission Control"
     case appExpose = "App Exposé"
     case lockScreen = "Lock Screen"
@@ -372,6 +373,7 @@ private enum CornerAction: String, CaseIterable {
         switch self {
         case .showDesktop: "desktopcomputer"
         case .calculator: "plus.forwardslash.minus"
+        case .application: "app"
         case .missionControl: "rectangle.3.group"
         case .appExpose: "rectangle.on.rectangle"
         case .lockScreen: "lock.fill"
@@ -400,7 +402,7 @@ private enum CornerAction: String, CaseIterable {
         case .micMute: "Mute\nmic"
         case .volume: "Mute /\nUnmute"
         case .playPause: "Play /\npause"
-        case .calculator, .off: title
+        case .calculator, .application, .off: title
         }
     }
 }
@@ -917,6 +919,8 @@ private struct AppProfile: Codable {
     var edgeAssignments: [String: String]
     var cornerAssignments: [String: String]
     var sensitivity: Double
+    /// Optional so profiles saved before custom corner apps still decode.
+    var cornerApplications: [String: String]? = nil
 }
 
 @MainActor
@@ -930,12 +934,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var cornerAssignments: [TrackpadCorner: CornerAction] = [
         .northWest: .showDesktop, .northEast: .calculator, .southWest: .volume, .southEast: .off
     ]
+    private var cornerApplications: [TrackpadCorner: String] = [:]
     private var edgeButtons: [Edge: NSButton] = [:]
     private var cornerButtons: [TrackpadCorner: NSButton] = [:]
+    private var cornerIcons: [TrackpadCorner: NSImageView] = [:]
+    private var cornerLabels: [TrackpadCorner: NSTextField] = [:]
     private var activePopover: NSPopover?
     private var activeChip: NSView?
     private var popoverEdge: Edge?
     private var popoverCorner: TrackpadCorner?
+    private var pendingApplicationCorner: TrackpadCorner?
     private var content: NSView!
     private var navButtons: [String: NSButton] = [:]
     private let pointerMonitor = PointerEdgeMonitor()
@@ -1003,8 +1011,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 }
             }
         }
+        cornerApplications = Self.cornerApplications(
+            from: UserDefaults.standard.dictionary(forKey: "edgePilotCornerApps") as? [String: String])
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgePilotCornerActions")
+        UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) }), forKey: "edgePilotCornerApps")
         currentBrightness = (UserDefaults.standard.object(forKey: "edgePilotBrightness") as? Double) ?? 0.5
         // Volume has a public getter; brightness does not, so it keeps the last
         // value this app wrote. Keyboard light reads its real level below.
@@ -1474,6 +1485,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         edgeButtons.removeAll()
         cornerButtons.removeAll()
+        cornerIcons.removeAll()
+        cornerLabels.removeAll()
 
         for edge in Edge.allCases {
             let button = mapChip()
@@ -1521,17 +1534,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.target = self
             button.action = #selector(editCorner(_:))
             button.identifier = NSUserInterfaceItemIdentifier(corner.rawValue)
-            button.imagePosition = .imageAbove
-            button.font = Ink.type(10, .medium)
-            button.alignment = .center
-            button.cell?.wraps = true
-            button.cell?.usesSingleLineMode = false
-            button.cell?.lineBreakMode = .byWordWrapping
+            button.title = ""
             cornerButtons[corner] = button
             add(button, to: surface, constraints: [
                 button.widthAnchor.constraint(equalToConstant: 92),
                 button.heightAnchor.constraint(equalToConstant: 66)
             ])
+
+            // A plain image-above-title button re-centres its whole cell per
+            // chip, so one- and two-line labels started at different heights.
+            // Fixed icon and label rows keep every corner on the same grid.
+            let icon = NSImageView()
+            icon.imageScaling = .scaleProportionallyDown
+            icon.contentTintColor = Ink.primary
+            cornerIcons[corner] = icon
+            add(icon, to: button, constraints: [
+                icon.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+                icon.topAnchor.constraint(equalTo: button.topAnchor, constant: 12),
+                icon.widthAnchor.constraint(equalToConstant: 16),
+                icon.heightAnchor.constraint(equalToConstant: 16)
+            ])
+
+            let title = NSTextField(labelWithString: "")
+            title.font = Ink.type(10, .medium)
+            title.textColor = Ink.primary
+            title.alignment = .center
+            title.maximumNumberOfLines = 2
+            title.lineBreakMode = .byWordWrapping
+            title.cell?.wraps = true
+            title.cell?.usesSingleLineMode = false
+            cornerLabels[corner] = title
+            add(title, to: button, constraints: [
+                title.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+                title.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 6),
+                title.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8),
+                title.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8)
+            ])
+
             switch corner {
             case .northWest:
                 NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 12), button.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12)])
@@ -1574,11 +1613,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         for (corner, button) in cornerButtons {
             let action = cornerAssignments[corner] ?? .off
-            button.image = NSImage(systemSymbolName: action.symbol, accessibilityDescription: action.title)?
-                .withSymbolConfiguration(config)
-            button.title = action.mapLabel
-            button.toolTip = "\(corner.rawValue) — \(action.title). Click to change."
-            button.setAccessibilityLabel("\(corner.rawValue), \(action.title)")
+            let appPath = cornerApplications[corner]
+            let appName = appPath.map { Self.applicationName(for: $0) }
+            let isApplication = action == .application && appName != nil
+            if isApplication, let appPath {
+                cornerIcons[corner]?.image = NSWorkspace.shared.icon(forFile: appPath)
+                cornerIcons[corner]?.contentTintColor = nil
+            } else {
+                cornerIcons[corner]?.image = NSImage(systemSymbolName: action.symbol,
+                                                     accessibilityDescription: action.title)?
+                    .withSymbolConfiguration(config)
+                cornerIcons[corner]?.contentTintColor = Ink.primary
+            }
+            cornerLabels[corner]?.stringValue = isApplication ? (appName ?? action.mapLabel) : action.mapLabel
+            let spoken = isApplication ? "Open \(appName ?? "app")" : action.title
+            button.toolTip = "\(corner.rawValue) — \(spoken). Click to change."
+            button.setAccessibilityLabel("\(corner.rawValue), \(spoken)")
         }
     }
 
@@ -1602,11 +1652,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popoverEdge = nil
         popoverCorner = corner
         let rows = CornerAction.allCases.enumerated().map { index, action in
-            popoverRow(symbol: action.symbol,
-                       title: action.title,
-                       selected: cornerAssignments[corner] == action,
-                       action: #selector(chooseCornerAction(_:)),
-                       tag: index)
+            let title: String
+            if action == .application, let path = cornerApplications[corner] {
+                title = "Open app · \(Self.applicationName(for: path))"
+            } else if action == .application {
+                title = "Open app…"
+            } else {
+                title = action.title
+            }
+            return popoverRow(symbol: action.symbol,
+                              title: title,
+                              selected: cornerAssignments[corner] == action,
+                              action: #selector(chooseCornerAction(_:)),
+                              tag: index)
         }
         presentPopover(rows: rows, anchor: sender, preferredEdge: preferredPopoverEdge(for: corner))
     }
@@ -1723,10 +1781,115 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func chooseCornerAction(_ sender: NSButton) {
         guard let corner = popoverCorner, CornerAction.allCases.indices.contains(sender.tag) else { return }
-        cornerAssignments[corner] = CornerAction.allCases[sender.tag]
+        let action = CornerAction.allCases[sender.tag]
+        // Choosing an app is a two-step action: pick "Open app", then pick the
+        // app from a menu. Keep the previous action when the menu is dismissed.
+        if action == .application {
+            showApplicationMenu(for: corner)
+            return
+        }
+        cornerAssignments[corner] = action
         persistCurrentSettings()
         refreshTrackpad()
         activePopover?.performClose(nil)
+    }
+
+    private func showApplicationMenu(for corner: TrackpadCorner) {
+        pendingApplicationCorner = corner
+        let selected = cornerApplications[corner].map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for app in installedApplications() {
+            let item = NSMenuItem(title: app.name,
+                                  action: #selector(chooseCornerApplication(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = app.url.path
+            item.image = NSWorkspace.shared.icon(forFile: app.url.path)
+            item.state = URL(fileURLWithPath: app.url.path).standardizedFileURL.path == selected ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let other = NSMenuItem(title: "Choose Other…",
+                               action: #selector(chooseCornerApplicationOther(_:)),
+                               keyEquivalent: "")
+        other.target = self
+        menu.addItem(other)
+
+        activePopover?.performClose(nil)
+        guard let anchor = cornerButtons[corner] else { return }
+        menu.popUp(positioning: nil,
+                   at: NSPoint(x: 8, y: anchor.bounds.height + 6),
+                   in: anchor)
+    }
+
+    @objc private func chooseCornerApplication(_ sender: NSMenuItem) {
+        guard let corner = pendingApplicationCorner,
+              let path = sender.representedObject as? String else { return }
+        pendingApplicationCorner = nil
+        assignApplication(path, to: corner)
+    }
+
+    @objc private func chooseCornerApplicationOther(_ sender: NSMenuItem) {
+        guard let corner = pendingApplicationCorner else { return }
+        pendingApplicationCorner = nil
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.allowsOtherFileTypes = false
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose App"
+        panel.message = "Choose the app this corner should open."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        assignApplication(url.path, to: corner)
+    }
+
+    private func assignApplication(_ path: String, to corner: TrackpadCorner) {
+        cornerApplications[corner] = path
+        cornerAssignments[corner] = .application
+        persistCurrentSettings()
+        refreshTrackpad()
+        Log.lifecycle("Corner \(corner.rawValue) opens \(path)")
+    }
+
+    /// Every top-level app bundle in the usual application folders, with
+    /// duplicate bundle identifiers collapsed so menus do not list two copies.
+    private func installedApplications() -> [(name: String, url: URL)] {
+        let folders = [
+            "/Applications",
+            "/Applications/Utilities",
+            "/System/Applications",
+            "/System/Applications/Utilities",
+            (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
+        ]
+        var seen = Set<String>()
+        var apps: [(name: String, url: URL)] = []
+        for folder in folders {
+            let directory = URL(fileURLWithPath: folder, isDirectory: true)
+            guard let contents = try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+            for url in contents where url.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
+                let bundleIdentifier = Bundle(url: url)?.bundleIdentifier
+                let key = bundleIdentifier ?? url.standardizedFileURL.path
+                guard seen.insert(key).inserted else { continue }
+                apps.append((Self.applicationName(for: url.path), url))
+            }
+        }
+        return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private static func applicationName(for path: String) -> String {
+        let url = URL(fileURLWithPath: path)
+        if let bundle = Bundle(url: url) {
+            return (bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String)
+                ?? (bundle.localizedInfoDictionary?["CFBundleName"] as? String)
+                ?? (bundle.infoDictionary?["CFBundleDisplayName"] as? String)
+                ?? (bundle.infoDictionary?["CFBundleName"] as? String)
+                ?? url.deletingPathExtension().lastPathComponent
+        }
+        return url.deletingPathExtension().lastPathComponent
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -1738,16 +1901,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func persistCurrentSettings() {
         let edgeValues = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) })
         let cornerValues = Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) })
+        let cornerAppValues = Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) })
         if let bundleIdentifier = activeProfileBundleIdentifier,
            var profile = appProfiles[bundleIdentifier] {
             profile.edgeAssignments = edgeValues
             profile.cornerAssignments = cornerValues
+            profile.cornerApplications = cornerAppValues
             profile.sensitivity = sensitivity
             appProfiles[bundleIdentifier] = profile
             persistProfiles()
         } else {
             UserDefaults.standard.set(edgeValues, forKey: "edgeAssignments")
             UserDefaults.standard.set(cornerValues, forKey: "edgePilotCornerActions")
+            UserDefaults.standard.set(cornerAppValues, forKey: "edgePilotCornerApps")
             UserDefaults.standard.set(sensitivity, forKey: "edgePilotSensitivity")
         }
     }
@@ -1780,6 +1946,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         cornerAssignments = corners
+        cornerApplications = Self.cornerApplications(
+            from: UserDefaults.standard.dictionary(forKey: "edgePilotCornerApps") as? [String: String])
         sensitivity = (UserDefaults.standard.object(forKey: "edgePilotSensitivity") as? Double) ?? 1.0
     }
 
@@ -1796,6 +1964,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let nextProfile {
             assignments = Self.edgeActions(from: nextProfile.edgeAssignments)
             cornerAssignments = Self.cornerActions(from: nextProfile.cornerAssignments)
+            cornerApplications = Self.cornerApplications(from: nextProfile.cornerApplications)
             sensitivity = nextProfile.sensitivity
             Log.lifecycle("Activated profile \(nextProfile.applicationName) (\(nextProfile.bundleIdentifier))")
         } else {
@@ -1902,6 +2071,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             activeProfileBundleIdentifier = identifier
             assignments = Self.edgeActions(from: profile.edgeAssignments)
             cornerAssignments = Self.cornerActions(from: profile.cornerAssignments)
+            cornerApplications = Self.cornerApplications(from: profile.cornerApplications)
             sensitivity = profile.sensitivity
             Log.lifecycle("Selected app controls for \(profile.applicationName) (\(identifier))")
         } else {
@@ -1932,6 +2102,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return result
     }
 
+    private static func cornerApplications(from values: [String: String]?) -> [TrackpadCorner: String] {
+        guard let values else { return [:] }
+        var result: [TrackpadCorner: String] = [:]
+        for corner in TrackpadCorner.allCases {
+            if let path = values[corner.rawValue] ?? values[corner.legacyName] {
+                result[corner] = path
+            }
+        }
+        return result
+    }
+
     private func runCornerAction(_ corner: TrackpadCorner) {
         guard let action = cornerAssignments[corner] else { return }
         switch action {
@@ -1940,6 +2121,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .calculator:
             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calculator.app"))
             inputStatus.stringValue = "Calculator"
+        case .application:
+            guard let path = cornerApplications[corner] else {
+                inputStatus.stringValue = "Choose an app for this corner"
+                return
+            }
+            let name = Self.applicationName(for: path)
+            if !FileManager.default.fileExists(atPath: path) {
+                inputStatus.stringValue = "\(name) could not be found"
+            } else if NSWorkspace.shared.open(URL(fileURLWithPath: path)) {
+                inputStatus.stringValue = "Opened \(name)"
+            } else {
+                inputStatus.stringValue = "Could not open \(name)"
+            }
         case .missionControl:
             if DockCommand.send("com.apple.expose.awake") {
                 inputStatus.stringValue = "Mission Control"
@@ -2347,9 +2541,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                               symbol: "sun.max.fill", position: edge)
             }
         case .keyboard:
-            // Top-edge swipes run opposite to the other edges so a rightward
-            // swipe raises the keyboard light.
-            let level = min(1, max(0, currentKeyboard + scaled))
+            // Top-edge swipes run opposite to the horizontal edges so a
+            // rightward swipe raises the keyboard light. Left and right edges
+            // are swiped vertically, so their direction is reversed to keep a
+            // downward swipe as "darker".
+            let direction = (edge == .left || edge == .right) ? -scaled : scaled
+            let level = min(1, max(0, currentKeyboard + direction))
             guard keyboardBrightness.set(level) else {
                 reportFailure("Keyboard light is unavailable",
                               symbol: "light.max", position: edge)
@@ -2636,6 +2833,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             activeProfileBundleIdentifier = bundleIdentifier
             assignments = Self.edgeActions(from: existing.edgeAssignments)
             cornerAssignments = Self.cornerActions(from: existing.cornerAssignments)
+            cornerApplications = Self.cornerApplications(from: existing.cornerApplications)
             sensitivity = existing.sensitivity
             refreshForActiveProfile()
             return
@@ -2649,7 +2847,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             applicationName: applicationName,
             edgeAssignments: Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }),
             cornerAssignments: Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
-            sensitivity: sensitivity
+            sensitivity: sensitivity,
+            cornerApplications: Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) })
         )
         persistProfiles()
         activeProfileBundleIdentifier = bundleIdentifier
@@ -2916,6 +3115,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         for view in content.subviews { view.removeFromSuperview() }
         edgeButtons.removeAll()
         cornerButtons.removeAll()
+        cornerIcons.removeAll()
+        cornerLabels.removeAll()
         profileList = nil
     }
 

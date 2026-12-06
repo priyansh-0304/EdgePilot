@@ -37,13 +37,15 @@ EdgePilot and its gestures running.
 
 Double-tap a trackpad corner to run a corner action. The four corners are
 separate from the edges: top left, top right, bottom left and bottom right.
-Assign Show Desktop, Calculator, Mission Control, App Exposé, Lock Screen,
-Screenshot, Sleep display, Mute microphone, Mute / Unmute, Play / pause or Off
-directly from the Trackpad diagram. Only a double-tap inside the outer corner
-region fires, so edge swipes keep working. Mission Control, App Exposé and Show
-Desktop ask the Dock directly; Screenshot posts the system screenshot shortcut,
-so it follows the settings in the macOS Screenshot app and may copy the image to
-the clipboard instead of saving a file.
+Assign Show Desktop, Calculator, Open app, Mission Control, App Exposé, Lock
+Screen, Screenshot, Sleep display, Mute microphone, Mute / Unmute, Play / pause
+or Off directly from the Trackpad diagram. Open app shows a menu of installed
+apps plus **Choose Other…**; the chosen app's name and icon replace the chip
+label. Only a double-tap inside the outer corner region fires, so edge swipes
+keep working. Mission Control, App Exposé and Show Desktop ask the Dock
+directly; Screenshot posts the system screenshot shortcut, so it follows the
+settings in the macOS Screenshot app and may copy the image to the clipboard
+instead of saving a file.
 
 The **Trackpad** page is a single centred diagram: each side and corner shows its
 current action in place. Click any chip to open a short action list and pick a
@@ -59,7 +61,9 @@ window, sidebar, HUD and confirmation banner all follow the chosen theme.
   from: left and right are vertical on their screen side, top and bottom are
   horizontal at the top and bottom centre.
 - Keyboard light uses a private CoreBrightness client. The real level is read
-  at launch, and changes are continuous like brightness and volume.
+  at launch, and changes are continuous like brightness and volume. On the top
+  and bottom edges, swiping right raises it; on the left and right edges,
+  swiping up raises it and swiping down lowers it.
 - Media controls pick a path by target. Scrub posts arrow keys to browsers and
   sends AppleScript position changes to Music and Spotify. Next / previous
   sends Shift+N / Shift+P to the active browser (YouTube uses these for the next
