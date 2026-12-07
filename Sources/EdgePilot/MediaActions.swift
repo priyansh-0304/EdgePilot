@@ -31,12 +31,17 @@ enum MediaActions {
     @discardableResult
     static func scrub(forward: Bool) -> Bool {
         if let target = mediaTarget {
-            if target.browser, canPostKeys {
-                return post(forward ? 124 : 123, to: target.pid)
+            if target.browser {
+                // Browsers only accept the arrow-key path. Without
+                // Accessibility, do not pretend a dead MediaRemote command
+                // worked.
+                return canPostKeys ? post(forward ? 124 : 123, to: target.pid) : false
             }
-            if !target.browser, let player = scriptablePlayer(target.bundleID),
-               scriptScrub(player, forward: forward) {
-                return true
+            if let player = scriptablePlayer(target.bundleID) {
+                if scriptScrub(player, forward: forward) { return true }
+                // Automation was denied; MediaRemote scrub is a no-op on this
+                // macOS, so surface the missing permission instead.
+                if automationDenied { return false }
             }
         }
         if sendRemote(forward ? forward15 : rewind15) { return true }

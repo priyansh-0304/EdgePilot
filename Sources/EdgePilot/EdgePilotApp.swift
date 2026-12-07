@@ -1039,6 +1039,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
+        // The window is reused when the user reopens the app from the Dock
+        // after closing it. Keep AppKit from releasing it on close.
+        window.isReleasedWhenClosed = false
         window.title = "EdgePilot"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -2400,6 +2403,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         MediaActions.requestAccess()
     }
 
+    @objc private func openAutomationSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+    }
+
     @objc private func toggleLaunchAtLogin(_ sender: ThemedSwitch) {
         let service = SMAppService.mainApp
         do {
@@ -2565,7 +2572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let steps = min(3, max(1, Int(abs(mediaAccumulator) / 0.05)))
             for _ in 0..<steps {
                 guard MediaActions.scrub(forward: forward) else {
-                    reportFailure("Allow Accessibility for media keys",
+                    reportFailure("Allow Accessibility for browser media or Automation for Music and Spotify",
                                   symbol: "waveform", position: edge)
                     return
                 }
@@ -2897,14 +2904,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         window.appearance = appearance
         levelHUD.applyTheme()
         Log.lifecycle("Theme changed to \(theme.rawValue)")
-        let contentSize = window.contentLayoutRect.size
+        // Use the full window frame, not contentLayoutRect: the latter excludes
+        // the titlebar, so restoring it shaved 28 pt off the bottom on every
+        // switch.
+        let frame = window.frame
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.buildWindow()
             self.openPage(self.selectedPage)
-            // Replacing the content view can fit the window to the current
-            // page; keep the size the person already chose.
-            self.window.setContentSize(contentSize)
+            self.window.setFrame(frame, display: true)
         }
     }
 
@@ -3037,6 +3045,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         inputSettingsButton.contentTintColor = Ink.accent
         permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: inputCopy,
                                             accessory: inputSettingsButton)
+
+        let automationTitle = label("Automation", size: 12, color: Ink.primary, weight: .medium)
+        let automationDetail = label("Music and Spotify media gestures", size: 11, color: Ink.muted)
+        let automationCopy = vertical([automationTitle, automationDetail], spacing: 2)
+        let automationButton = NSButton(title: "Open Settings", target: self, action: #selector(openAutomationSettings))
+        automationButton.isBordered = false
+        automationButton.font = Ink.type(11, .semibold)
+        automationButton.contentTintColor = Ink.accent
+        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: automationCopy,
+                                            accessory: automationButton)
         add(permissions, to: content, constraints: [
             permissions.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
             permissions.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),

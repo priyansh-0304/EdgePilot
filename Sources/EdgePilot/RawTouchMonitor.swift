@@ -61,6 +61,10 @@ final class RawTouchMonitor {
         let edge: String
         var lastAlong: Double
         var accepted: Bool
+        /// Distance travelled along the edge before the contact is treated as
+        /// a gesture. A resting finger or ordinary pointer drag must not
+        /// freeze the cursor just because it started near an edge.
+        var travel: Double
     }
 
     private struct CornerCandidate {
@@ -75,6 +79,9 @@ final class RawTouchMonitor {
     private static let edgeBand = 0.055
     private static let cornerCutoff = 0.14
     private static let cornerZone = 0.16
+    /// Movement along an edge before the contact counts as a swipe. Keeping
+    /// this small makes gestures feel immediate while ignoring resting fingers.
+    private static let activationTravel = 0.004
     private static let tapTravel = 0.03
     private static let tapDuration = 0.3
     private static let doubleTapWindow = 0.45
@@ -193,6 +200,7 @@ final class RawTouchMonitor {
             for identifier in contacts.keys {
                 guard var contact = contacts[identifier] else { continue }
                 contact.accepted = false
+                contact.travel = 0
                 contacts[identifier] = contact
             }
             palmContacts.formUnion(present)
@@ -248,17 +256,30 @@ final class RawTouchMonitor {
             if var active = contacts[identifier], active.edge == edge {
                 let delta = along - active.lastAlong
                 active.lastAlong = along
-                contacts[identifier] = active
                 if active.accepted {
+                    contacts[identifier] = active
                     acceptedContacts[identifier] = edge
                     if abs(delta) >= 0.002 { onDelta?(edge, delta) }
+                } else {
+                    // Wait for real movement along the edge before claiming the
+                    // contact. Pointer drags that merely start in the edge band
+                    // then move inward leave `along` almost unchanged.
+                    active.travel += abs(delta)
+                    if active.travel >= Self.activationTravel,
+                       !typing, !palmContacts.contains(identifier) {
+                        active.accepted = true
+                        contacts[identifier] = active
+                        acceptedContacts[identifier] = edge
+                        onDelta?(edge, delta)
+                    } else {
+                        contacts[identifier] = active
+                    }
                 }
             } else {
                 // A palm landing on the edge mid-sentence is not a swipe.
-                let accepted = !typing && !palmContacts.contains(identifier)
+                // Movement is required before the contact counts.
                 contacts[identifier] = ActiveContact(edge: edge, lastAlong: along,
-                                                     accepted: accepted)
-                if accepted { acceptedContacts[identifier] = edge }
+                                                     accepted: false, travel: 0)
             }
         }
 

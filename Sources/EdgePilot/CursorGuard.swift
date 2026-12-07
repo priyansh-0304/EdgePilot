@@ -50,7 +50,10 @@ final class CursorGuard: @unchecked Sendable {
         tap = newTap
         source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, newTap, 0)
         if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
-        CGEvent.tapEnable(tap: newTap, enable: true)
+        // Keep the tap disabled while idle. An always-on tap sits in every
+        // mouse-move event and adds latency to ordinary pointer movement; it is
+        // only needed while a gesture is actually freezing the cursor.
+        CGEvent.tapEnable(tap: newTap, enable: false)
         Self.active = self
         return true
     }
@@ -73,6 +76,7 @@ final class CursorGuard: @unchecked Sendable {
             point = location
             generation += 1
             CGAssociateMouseAndMouseCursorPosition(0)
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         }
         token = generation
         lock.unlock()
@@ -111,6 +115,7 @@ final class CursorGuard: @unchecked Sendable {
         if wasFrozen {
             CGAssociateMouseAndMouseCursorPosition(1)
             if let point { CGWarpMouseCursorPosition(point) }
+            if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         }
         lock.unlock()
         guard wasFrozen else { return }

@@ -39,7 +39,7 @@ echo "Built $app"
 # Install over the running copy, but never leave a stale process behind: an
 # app replaced while open keeps executing the old image, which previously made
 # fresh builds look broken.
-install_dir="$HOME/Applications"
+install_dir="/Applications"
 destination="$install_dir/EdgePilot.app"
 if pgrep -x EdgePilot >/dev/null 2>&1; then
     echo "Quitting running EdgePilot"
@@ -54,3 +54,8 @@ rm -rf "$destination"
 cp -R "$app" "$destination"
 codesign --verify --deep --strict "$destination"
 echo "Installed $destination"
+
+# Keep the assembled bundle temporary; otherwise Spotlight lists both this
+# build product and the installed app as separate EdgePilot applications.
+rm -rf "$app"
+echo "Removed temporary bundle $app"

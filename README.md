@@ -8,12 +8,13 @@ Requires macOS 13 or later and the Swift command line tools. Xcode is not needed
 
 ```sh
 bash Scripts/build-app.sh
-open ~/Applications/EdgePilot.app
+open /Applications/EdgePilot.app
 ```
 
-The script builds `build/EdgePilot.app`, signs it with the local
-`EdgePilot Local` identity, and installs it to
-`~/Applications/EdgePilot.app`. An Xcode project is also included.
+The script assembles a temporary `build/EdgePilot.app`, signs it with the local
+`EdgePilot Local` identity, and installs it to `/Applications/EdgePilot.app`.
+It removes the temporary bundle after a successful install to avoid duplicate
+app entries. An Xcode project is also included.
 
 ## Controls
 
@@ -21,7 +22,9 @@ Swipe along a physical trackpad edge to run the action assigned to it. Every
 edge is editable: Screen brightness, Keyboard light, System volume, Media
 scrub, Next / previous track, Play / pause or Off. Defaults are Left brightness,
 Top keyboard light, Right volume and Bottom media scrub. Change them on the
-Trackpad page; assignments apply immediately and survive restarts.
+Trackpad page; assignments apply immediately and survive restarts. A swipe
+starts only after a short movement along the edge, so resting a finger or
+starting a normal drag near an edge leaves the cursor free.
 
 Input starts off. Double-tap Command to toggle it by default, or click **Change
 shortcut** in the sidebar status card, or **Input shortcut** on the Settings
@@ -77,10 +80,12 @@ window, sidebar, HUD and confirmation banner all follow the chosen theme.
   granting. The stable signing identity keeps this grant across builds; only the
   first grant is needed on a machine. `EDGEPILOT_SIGN_IDENTITY` can override the
   identity name.
-- Accessibility and Input Monitoring status and Settings links are on the
-  Settings page under **Permissions**. Accessibility is used for media keys,
-  keyboard shortcuts, screenshots and pointer control. Input Monitoring is only
-  needed for pointer-edge fallback.
+- Accessibility, Input Monitoring and Automation status and Settings links are
+  on the Settings page under **Permissions**. Accessibility is used for media
+  keys, keyboard shortcuts, screenshots and pointer control. Input Monitoring is
+  only needed for pointer-edge fallback. Automation covers Music and Spotify
+  scripts; macOS records the grant per app, so re-check it after moving the app
+  or changing its signature.
 - Typing guard pauses gestures briefly after a keystroke. It uses a public
   API and needs no Input Monitoring permission.
 - Gesture sensitivity is adjustable on the Settings page.

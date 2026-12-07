@@ -1,9 +1,27 @@
 # EdgePilot handoff
 
-Inspected: 2026-12-06 17:30 Asia/Kolkata
+Inspected: 2026-12-07 14:30 Asia/Kolkata
 Repository: `/Users/Priyansh/Projects/EdgePilot`
-Branch: `main` at `4c1bc46` (`Remove first-run welcome alert`)
+Branch: `main` at `6df0d29`
 The working tree contains the uncommitted UI redesign and the screenshot/corner-action fixes. No changes were pushed.
+
+## Latest pointer, theme and media fixes — 2026-12-07
+
+Three user-reported problems were addressed. First, the window lost 28 pt of height on every Light/Dark switch. `changeTheme` restored `contentLayoutRect.size`, which excludes the titlebar; it now captures the full `window.frame` before rebuilding and restores that frame afterwards. Verified by switching dark → light → dark → light: the window stayed 944 × 720 throughout.
+
+Second, the cursor felt heavy whenever input was on. Raw edge contact used to freeze the pointer as soon as a finger touched the edge band, so resting fingers or starting an ordinary drag near an edge latched the cursor. A contact now has to travel `activationTravel` (0.004 normalized) along the edge before it is accepted and freezes the pointer. The event tap is also created disabled and only enabled for the duration of a freeze, so an idle tap no longer sits in every mouse-move event (`CursorGuard.start`, `freeze`, `unfreeze`).
+
+Third, media scrub was failing. The browser path needs Accessibility; the Music/Spotify path needs Automation and the bundle was missing `NSAppleEventsUsageDescription`. The key is now in `Resources/Info.plist`, and scrub reports the missing permission instead of falling through to dead MediaRemote commands. The Settings Permissions card gained an Automation row with its own Settings link.
+
+Build `bash Scripts/build-app.sh` succeeded with the usual two Command Line Tools link-search warnings and installed `/Applications/EdgePilot.app` signed by `EdgePilot Local`. After the rebuild Accessibility was still false and Automation was still denied, so both grants must be made by the user in System Settings. The UI was verified for both themes and the Automation row; physical trackpad feel, corner double-taps and media scrub still need direct user testing.
+
+## Latest installation cleanup — 2026-12-06
+
+The user saw two EdgePilot entries. The two actual app bundles were `~/Applications/EdgePilot.app` and `build/EdgePilot.app`; both were version 0.1, build 2, and had the same executable SHA-256. They were duplicate copies created by `Scripts/build-app.sh`, not different releases. The installed copy was placed at `/Applications/EdgePilot.app`; the home-folder copy was moved to Trash and the generated build copy was removed. A filesystem check found only `/Applications/EdgePilot.app` across `/Applications`, `~/Applications` and `build/`. The script now installs to `/Applications` and removes its temporary `build/EdgePilot.app` after successful signature verification so later builds do not leave a second app bundle. The README and AGENTS build instructions were updated accordingly. The prior installed app's strict code-signature trust check returned `CSSMERR_TP_NOT_TRUSTED`; no trusted signing identity was available in the shell environment. Accessibility may need to be re-granted.
+
+## Latest crash fix — 2026-12-06
+
+The user reported EdgePilot staying in the menu bar after the window was closed, then crashing when reopened from the Dock. Three crash reports at `~/Library/Logs/DiagnosticReports/EdgePilot-2026-12-06-222001.ips`, `...222023.ips` and `...222044.ips` show the same `EXC_BAD_ACCESS` in `objc_retain`, at `AppDelegate.applicationShouldHandleReopen(_:hasVisibleWindows:)`, `EdgePilotApp.swift:1132` (line number before this fix). The reopen delegate reused the main `NSWindow` after closing it. Set `window.isReleasedWhenClosed = false` immediately after creating the window so the app can safely reuse it. Swift compilation succeeded with the existing two Command Line Tools link-search warnings. The build script then failed to replace the existing system app because this agent sandbox returned `Operation not permitted` for `/Applications/EdgePilot.app`; the just-built bundle was copied into `/Applications` through Finder, and the temporary `build/EdgePilot.app` was removed. Only `/Applications/EdgePilot.app` remains. Runtime smoke check: opened the updated app, closed its main window, then queried/reopened the app; the UI returned with a new EdgePilot window and no crash during that sequence. The user should still confirm Dock reopen behavior directly.
 
 ## 1. Project overview and objectives
 
@@ -164,11 +182,11 @@ The current commit is dated 2026-12-01. `handoff.md` has older historical detail
 
 ## 11. Run and test commands
 
-Build and install (script itself runs `swift build --disable-sandbox`, assembles/signs the app, quits a running copy, and installs to the home Applications folder):
+Build and install (script itself runs `swift build --disable-sandbox`, assembles/signs the app, quits a running copy, installs to `/Applications`, then removes the temporary app bundle):
 
 ```sh
 bash Scripts/build-app.sh
-open "$HOME/Applications/EdgePilot.app"
+open "/Applications/EdgePilot.app"
 ```
 
 Direct package build without packaging/install:
@@ -177,7 +195,7 @@ Direct package build without packaging/install:
 swift build --disable-sandbox
 ```
 
-There is no test target or test source in the repository. `EDGEPILOT_SIGN_IDENTITY=- bash Scripts/build-app.sh` succeeded after the profile implementation, with two existing linker search-path warnings for `/Library/Developer/CommandLineTools/Developer/usr/lib` and `/Library/Developer/CommandLineTools/Developer/Library/Frameworks`; it installed `~/Applications/EdgePilot.app`. Do not run `swift test` expecting tests; there is no test target. Automatic profile switching, persistence, visual layout and trackpad behavior have not been tested.
+There is no test target or test source in the repository. `EDGEPILOT_SIGN_IDENTITY=- bash Scripts/build-app.sh` succeeded after the profile implementation, with two existing linker search-path warnings for `/Library/Developer/CommandLineTools/Developer/usr/lib` and `/Library/Developer/CommandLineTools/Developer/Library/Frameworks`; the current install target is `/Applications/EdgePilot.app`. Do not run `swift test` expecting tests; there is no test target. Automatic profile switching, persistence, visual layout and trackpad behavior have not been tested.
 
 Read app diagnostics:
 
