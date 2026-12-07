@@ -1,13 +1,19 @@
 # EdgePilot handoff
 
-Inspected: 2026-12-07 14:30 Asia/Kolkata
+Inspected: 2026-12-07 15:10 Asia/Kolkata
 Repository: `/Users/Priyansh/Projects/EdgePilot`
-Branch: `main` at `6df0d29`
-The working tree contains the uncommitted UI redesign and the screenshot/corner-action fixes. No changes were pushed.
+Branch: `main` at `c45c491`
+The working tree contains the theme, cursor and media fixes plus the follow-up layout fixes below. No changes were pushed.
+
+## Latest layout fixes — 2026-12-07
+
+Two page-layout regressions were fixed after the theme work. First, switching the palette returned the page to the top. `changeTheme` now captures the scroll clip view's origin before rebuilding and calls `restoreScroll` after restoring the frame. Verified with the Settings page scrolled to 0.2 of the scroll range: it stayed at 0.2007 after both dark → light and light → dark.
+
+Second, Trackpad left black bars on both sides in full screen. A `map.widthAnchor <= 640` constraint was required, and the map width was tied to the page width at priority 750. Any constraint above `NSLayoutPriorityWindowSizeStayPut` (500) can limit the window frame, so the pair capped the window at 944 pt (236 pt sidebar + 640 pt map + 68 pt margins). On a 1470 pt screen the fullscreen window stayed 944 pt wide and centred. The fill constraint now uses priority 499, below the window-stay-put threshold; the 640 pt cap stays required. Verified: the window now launches at 980 × 720, can be dragged to 1400 × 850 on Trackpad, and enters full screen at 1470 × 923 with the map centred and no black sides.
 
 ## Latest pointer, theme and media fixes — 2026-12-07
 
-Three user-reported problems were addressed. First, the window lost 28 pt of height on every Light/Dark switch. `changeTheme` restored `contentLayoutRect.size`, which excludes the titlebar; it now captures the full `window.frame` before rebuilding and restores that frame afterwards. Verified by switching dark → light → dark → light: the window stayed 944 × 720 throughout.
+Three user-reported problems were addressed. First, the window lost 28 pt of height on every Light/Dark switch. `changeTheme` restored `contentLayoutRect.size`, which excludes the titlebar; it now captures the full `window.frame` before rebuilding and restores that frame afterwards. Verified by switching dark → light → dark → light: the window height stayed fixed (framed at 980 × 720 after the layout fix above).
 
 Second, the cursor felt heavy whenever input was on. Raw edge contact used to freeze the pointer as soon as a finger touched the edge band, so resting fingers or starting an ordinary drag near an edge latched the cursor. A contact now has to travel `activationTravel` (0.004 normalized) along the edge before it is accepted and freezes the pointer. The event tap is also created disabled and only enabled for the duration of a freeze, so an idle tap no longer sits in every mouse-move event (`CursorGuard.start`, `freeze`, `unfreeze`).
 

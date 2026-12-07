@@ -1432,8 +1432,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // The diagram is the editor. It stays centred and caps its width so
         // the trackpad reads as one object rather than a stretched panel.
         let map = makeTrackpadMap()
+        // Fill the page when it is narrow, but stay at 640 pt on wide windows.
+        // The fill priority must sit below NSLayoutPriorityWindowSizeStayPut
+        // (500), otherwise the 640 pt cap below becomes a hard maximum window
+        // width of 944 pt and full screen shows black bars on both sides.
         let mapWidth = map.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -68)
-        mapWidth.priority = .defaultHigh
+        mapWidth.priority = NSLayoutConstraint.Priority(499)
         add(map, to: content, constraints: [
             map.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             map.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 34),
@@ -2908,12 +2912,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // the titlebar, so restoring it shaved 28 pt off the bottom on every
         // switch.
         let frame = window.frame
+        // Rebuilding the window replaces the page's scroll view, which would
+        // otherwise jump back to the top. Keep the reader where they were.
+        let scrollOrigin = content.enclosingScrollView?.contentView.bounds.origin ?? .zero
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.buildWindow()
-            self.openPage(self.selectedPage)
             self.window.setFrame(frame, display: true)
+            self.restoreScroll(scrollOrigin)
         }
+    }
+
+    private func restoreScroll(_ origin: NSPoint) {
+        guard let scroll = content.enclosingScrollView else { return }
+        window.layoutIfNeeded()
+        let viewport = scroll.contentView.bounds.height
+        let documentHeight = scroll.documentView?.frame.height ?? 0
+        let y = min(max(0, origin.y), max(0, documentHeight - viewport))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     private func showSettingsPage() {
