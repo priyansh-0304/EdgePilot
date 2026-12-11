@@ -56,9 +56,15 @@ final class KeyboardBrightness {
             autoDisabled = true
         }
         guard let imp = method(klass, "setBrightness:forKeyboard:") else { return false }
+        // The firmware shows its lowest LED step for any nonzero value, so
+        // a sub-1% level still looks lit next to a 0% HUD readout. Only an
+        // exact 0 is off; callers keep their own desired level to accumulate
+        // through this dead zone.
+        let clamped = min(1, max(0, value))
+        let hardwareValue = clamped < 0.01 ? 0 : clamped
         return unsafeBitCast(imp, to: SetLevel.self)(
             client, NSSelectorFromString("setBrightness:forKeyboard:"),
-            Float(min(1, max(0, value))), keyboardID)
+            Float(hardwareValue), keyboardID)
     }
 
     func stop() {

@@ -159,6 +159,7 @@ final class HotkeyManager: @unchecked Sendable {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     private var timer: Timer?
+    private var activity: NSObjectProtocol?
     private var previousFlags: NSEvent.ModifierFlags = []
     private var pressStart: TimeInterval = 0
     private var pressSinceKeyDown: Double = 0
@@ -239,6 +240,14 @@ final class HotkeyManager: @unchecked Sendable {
         previousFlags = []
         lastTapModifier = nil
         pendingDouble = false
+        // App Nap throttles main-run-loop timers while EdgePilot is in the
+        // background, so the first double-tap after an idle period can fall
+        // between polls. Keep the process awake for this work; idle system
+        // sleep is still allowed.
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep,
+            reason: "Polling for the double-tap input shortcut"
+        )
         let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
             self?.poll(modifier)
         }
@@ -292,6 +301,8 @@ final class HotkeyManager: @unchecked Sendable {
         eventHandler = nil
         timer?.invalidate()
         timer = nil
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
         previousFlags = []
         pressedReset()
     }
