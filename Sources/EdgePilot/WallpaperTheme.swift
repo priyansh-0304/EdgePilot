@@ -77,6 +77,24 @@ enum WallpaperTheme {
         return unsafeBitCast(symbol, to: (@convention(c) (UInt32) -> UInt64).self)
     }()
 
+    /// Space types: 0 is a normal desktop, 4 is a native full-screen app
+    /// (verified on this Mac), 2 is a system Space such as Mission Control.
+    nonisolated(unsafe) private static let spaceTypeFunction: (@convention(c) (UInt32, UInt64) -> Int32)? = {
+        guard let skyLightHandle, let symbol = dlsym(skyLightHandle, "CGSSpaceGetType") else { return nil }
+        return unsafeBitCast(symbol, to: (@convention(c) (UInt32, UInt64) -> Int32).self)
+    }()
+
+    /// True when the active Space is not a normal desktop. ScreenCaptureKit
+    /// cannot see the wallpaper window there and returns the app itself, so a
+    /// sample would repaint EdgePilot in the app's colours until the next
+    /// desktop sample.
+    @MainActor
+    static func activeSpaceIsNotDesktop() -> Bool {
+        guard let connection = mainConnectionID, let activeSpace = activeSpaceFunction,
+              let spaceType = spaceTypeFunction else { return false }
+        return spaceType(connection(), activeSpace(connection())) > 0
+    }
+
     /// Identity of the current desktop picture file (URL + modification
     /// time), for cheap change detection without sampling. The modification
     /// date may be nil inside another app's container; the URL alone still
@@ -194,14 +212,30 @@ enum WallpaperTheme {
         }
 
         let surfaceBin = strongestBin(weight)
-        // Favour saturated bins for the accent, so a large muted area does not
-        // hide the small vivid colour that gives the picture its character.
+        // Accent = the most saturated substantial bin, not the largest muted
+        // area: a small vivid colour (e.g. orange light trails covering a
+        // minority of the frame) gives the picture its character, while the
+        // larger pale area would otherwise win on weight alone. Bins need a
+        // minimum hit count so single-pixel noise cannot become the accent.
         var accentWeights = [Double](repeating: 0, count: binCount)
         for index in 0..<binCount where hits[index] > 0 {
             let mean = saturation[index] / hits[index]
             accentWeights[index] = weight[index] * mean
         }
-        let accentBin = strongestBin(accentWeights)
+        let totalHits = hits.reduce(0, +)
+        let minimumAccentHits = max(10.0, Double(totalHits) * 0.02)
+        var accentBin = surfaceBin
+        var bestAccentSaturation = -1.0
+        var bestAccentWeight = -1.0
+        for index in 0..<binCount where hits[index] >= minimumAccentHits {
+            let mean = saturation[index] / hits[index]
+            if mean > bestAccentSaturation + 0.02
+                || (abs(mean - bestAccentSaturation) <= 0.02 && weight[index] > bestAccentWeight) {
+                accentBin = index
+                bestAccentSaturation = mean
+                bestAccentWeight = weight[index]
+            }
+        }
         let surfaceHue = meanHue(weight, around: surfaceBin)
         var accentHue = meanHue(accentWeights, around: accentBin)
         let surfaceRaw = average(saturation, hits, around: surfaceBin)

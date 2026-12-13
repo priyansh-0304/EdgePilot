@@ -325,53 +325,175 @@ private func hotKeyCallback(_ call: EventHandlerCallRef?, _ event: EventRef?,
     return noErr
 }
 
-/// Small sheet that records a replacement shortcut. It accepts a modifier plus
-/// key, or a double-tap of a single modifier. Escape cancels.
+/// Rounded keycap row used by the shortcut sheet: one capsule per symbol, so
+/// the current and pending shortcuts read like the keyboard keys themselves.
+private final class KeycapRowView: NSStackView {
+    init() {
+        super.init(frame: .zero)
+        orientation = .horizontal
+        alignment = .centerY
+        spacing = 6
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func show(symbols: [String], placeholder: String? = nil) {
+        for view in arrangedSubviews {
+            removeArrangedSubview(view)
+            view.removeFromSuperview()
+        }
+        if symbols.isEmpty, let placeholder {
+            addArrangedSubview(Self.cap(placeholder, muted: true))
+        } else {
+            for symbol in symbols { addArrangedSubview(Self.cap(symbol, muted: false)) }
+        }
+    }
+
+    private static func cap(_ text: String, muted: Bool) -> NSView {
+        let label = NSTextField(labelWithString: text)
+        label.font = Ink.type(muted ? 11 : 13, .semibold)
+        label.textColor = muted ? Ink.faint : Ink.primary
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let box = NSView()
+        box.wantsLayer = true
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.layer?.backgroundColor = (muted ? NSColor.clear : Ink.raised).cgColor
+        box.layer?.cornerRadius = 6
+        box.layer?.cornerCurve = .continuous
+        box.layer?.borderWidth = 1
+        box.layer?.borderColor = (muted ? Ink.stroke : Ink.strokeStrong).cgColor
+        box.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        box.widthAnchor.constraint(greaterThanOrEqualToConstant: 28).isActive = true
+        box.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8)
+        ])
+        return box
+    }
+}
+
+/// Sheet that records a replacement shortcut. It accepts a modifier plus key,
+/// or a double-tap of a single modifier. The card uses the app palette, shows
+/// the current and pending shortcuts as keycaps, and keeps a conflict message
+/// inline so the sheet stays open for another try. Escape cancels.
 @MainActor
 final class ShortcutRecorder: NSObject {
     private var panel: NSWindow?
     private var monitor: Any?
     private var completion: ((Shortcut?) -> Void)?
+    private var validate: ((Shortcut) -> String?)?
     private var pressedModifier: NSEvent.ModifierFlags?
     private var pressStart: TimeInterval = 0
     private var lastTapModifier: NSEvent.ModifierFlags?
     private var lastTapEnd: TimeInterval = 0
+    private var newCaps: KeycapRowView?
+    private var errorLabel: NSTextField?
 
     private static let relevant: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+    private static let sheetWidth: CGFloat = 420
+    private static let inset: CGFloat = 24
 
-    func begin(attachedTo parent: NSWindow, completion: @escaping (Shortcut?) -> Void) {
+    func begin(attachedTo parent: NSWindow,
+               current: Shortcut,
+               validate: @escaping (Shortcut) -> String?,
+               completion: @escaping (Shortcut?) -> Void) {
         self.completion = completion
+        self.validate = validate
 
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 136),
-                            styleMask: [.titled], backing: .buffered, defer: false)
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.sheetWidth, height: 280),
+                            styleMask: [.titled, .fullSizeContentView],
+                            backing: .buffered, defer: false)
         panel.title = "Change shortcut"
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
         panel.isReleasedWhenClosed = false
+        panel.backgroundColor = Ink.panel
+        panel.appearance = NSAppearance(named: Ink.isDark ? .darkAqua : .aqua)
 
-        let title = NSTextField(labelWithString: "Press a new shortcut")
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        title.alignment = .center
-        let hint = NSTextField(labelWithString: "Use ⌘, ⌥ or ⌃ with a key, or double-tap a modifier. Esc cancels.")
-        hint.font = .systemFont(ofSize: 11)
-        hint.textColor = .secondaryLabelColor
-        hint.alignment = .center
-        hint.maximumNumberOfLines = 2
+        let root = NSView()
+        root.wantsLayer = true
+        root.layer?.backgroundColor = Ink.panel.cgColor
+        panel.contentView = root
+
+        let title = NSTextField(labelWithString: "Change shortcut")
+        title.font = Ink.type(17, .semibold)
+        title.textColor = Ink.primary
+        let hint = NSTextField(labelWithString: "Record the shortcut you want: hold the keys, or double-tap a modifier. Esc cancels.")
+        hint.font = Ink.type(11.5)
+        hint.textColor = Ink.muted
         hint.lineBreakMode = .byWordWrapping
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancel))
-        cancel.bezelStyle = .rounded
+        hint.maximumNumberOfLines = 2
+        hint.preferredMaxLayoutWidth = Self.sheetWidth - Self.inset * 2
 
-        let stack = NSStackView(views: [title, hint, cancel])
+        let currentCaps = KeycapRowView()
+        currentCaps.show(symbols: Self.keycaps(for: current.display))
+        let newCaps = KeycapRowView()
+        newCaps.show(symbols: [], placeholder: "Record shortcut")
+        self.newCaps = newCaps
+
+        let card = NSView()
+        card.wantsLayer = true
+        card.layer?.backgroundColor = Ink.inset.cgColor
+        card.layer?.cornerRadius = 10
+        card.layer?.cornerCurve = .continuous
+        card.layer?.borderWidth = 1
+        card.layer?.borderColor = Ink.stroke.cgColor
+        let currentRow = Self.keyRow(name: "Current", caps: currentCaps)
+        let newRow = Self.keyRow(name: "New", caps: newCaps)
+        let rows = NSStackView(views: [currentRow, newRow])
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.spacing = 10
+        rows.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(rows)
+        NSLayoutConstraint.activate([
+            rows.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            rows.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            rows.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
+            rows.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12)
+        ])
+
+        let error = NSTextField(labelWithString: "")
+        error.font = Ink.type(11)
+        error.textColor = .systemRed
+        error.lineBreakMode = .byWordWrapping
+        error.maximumNumberOfLines = 2
+        error.preferredMaxLayoutWidth = Self.sheetWidth - Self.inset * 2
+        self.errorLabel = error
+
+        let reset = themedButton(title: "Reset to double-tap ⌘",
+                                 action: #selector(resetShortcut))
+        let cancel = themedButton(title: "Cancel", action: #selector(cancel))
+        let buttons = NSStackView(views: [reset, NSView(), cancel])
+        buttons.orientation = .horizontal
+        buttons.alignment = .centerY
+        buttons.spacing = 8
+        // The spacer view absorbs the slack between Reset and Cancel.
+        buttons.arrangedSubviews[1].setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let stack = NSStackView(views: [title, hint, card, error, buttons])
         stack.orientation = .vertical
-        stack.alignment = .centerX
+        stack.alignment = .leading
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        content.addSubview(stack)
+        stack.setCustomSpacing(4, after: title)
+        stack.setCustomSpacing(14, after: hint)
+        stack.setCustomSpacing(14, after: card)
+        stack.setCustomSpacing(12, after: error)
+        root.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -32)
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Self.inset),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Self.inset),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 28),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -20),
+            card.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            error.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            buttons.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
-        panel.contentView = content
 
         self.panel = panel
         parent.beginSheet(panel)
@@ -385,12 +507,57 @@ final class ShortcutRecorder: NSObject {
         }
     }
 
+    private static func keyRow(name: String, caps: KeycapRowView) -> NSView {
+        let label = NSTextField(labelWithString: name)
+        label.font = Ink.type(11, .semibold)
+        label.textColor = Ink.muted
+        label.widthAnchor.constraint(equalToConstant: 56).isActive = true
+        let row = NSStackView(views: [label, caps])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 12
+        return row
+    }
+
+    private func themedButton(title: String, action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.isBordered = false
+        button.wantsLayer = true
+        button.font = Ink.type(11.5, .semibold)
+        button.contentTintColor = Ink.primary
+        button.layer?.backgroundColor = Ink.raised.cgColor
+        button.layer?.cornerRadius = 8
+        button.layer?.cornerCurve = .continuous
+        button.layer?.borderWidth = 1
+        button.layer?.borderColor = Ink.stroke.cgColor
+        button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        let width = ceil((title as NSString).size(withAttributes: [.font: button.font!]).width) + 24
+        button.widthAnchor.constraint(equalToConstant: width).isActive = true
+        return button
+    }
+
+    /// Split a display string into keycaps: leading modifier symbols become
+    /// their own caps ("⌘⌥K" → ⌘ ⌥ K), while a word like "Space" stays whole.
+    private static func keycaps(for display: String) -> [String] {
+        var caps: [String] = []
+        var rest = display
+        for symbol in ["⌃", "⌥", "⇧", "⌘"] {
+            while rest.hasPrefix(symbol) {
+                caps.append(symbol)
+                rest.removeFirst()
+            }
+        }
+        if !rest.isEmpty { caps.append(rest) }
+        return caps
+    }
+
     private func handle(_ event: NSEvent) {
         if event.type == .keyDown {
             if event.keyCode == 53 { finish(nil); return }
             let flags = event.modifierFlags.intersection(Self.relevant)
             guard flags.contains(.command) || flags.contains(.option) || flags.contains(.control) else {
                 pressedModifier = nil
+                showInline("Add ⌘, ⌥ or ⌃ to use this key.")
                 return
             }
             let shortcut = Shortcut(
@@ -398,12 +565,16 @@ final class ShortcutRecorder: NSObject {
                              modifiers: Shortcut.carbonModifiers(flags)),
                 display: Shortcut.comboDisplay(flags: flags,
                                                key: event.charactersIgnoringModifiers ?? ""))
-            finish(shortcut)
+            attempt(shortcut)
             return
         }
 
         let flags = event.modifierFlags.intersection(Self.relevant)
         let now = ProcessInfo.processInfo.systemUptime
+        if flags.rawValue.nonzeroBitCount > 0 {
+            // Live keycaps while the keys are down.
+            newCaps?.show(symbols: Self.symbols(for: flags))
+        }
         if flags.rawValue.nonzeroBitCount == 1 {
             pressedModifier = flags
             pressStart = now
@@ -411,16 +582,47 @@ final class ShortcutRecorder: NSObject {
             if let pressed = pressedModifier, now - pressStart < 0.45 {
                 if lastTapModifier == pressed, now - lastTapEnd <= 0.45 {
                     let symbol = Shortcut.symbol(for: pressed)
-                    finish(Shortcut(kind: .doubleModifier(pressed), display: symbol + symbol))
+                    attempt(Shortcut(kind: .doubleModifier(pressed), display: symbol + symbol))
                 } else {
                     lastTapModifier = pressed
                     lastTapEnd = now
                 }
             }
             pressedModifier = nil
+            // Only restore the prompt if the sheet is still open (a double-tap
+            // above may have applied and closed it).
+            if panel?.isVisible == true, errorLabel?.stringValue.isEmpty == true {
+                newCaps?.show(symbols: [], placeholder: "Record shortcut")
+            }
         } else {
             pressedModifier = nil
         }
+    }
+
+    private static func symbols(for flags: NSEvent.ModifierFlags) -> [String] {
+        var caps: [String] = []
+        if flags.contains(.control) { caps.append("⌃") }
+        if flags.contains(.option) { caps.append("⌥") }
+        if flags.contains(.shift) { caps.append("⇧") }
+        if flags.contains(.command) { caps.append("⌘") }
+        return caps
+    }
+
+    private func attempt(_ shortcut: Shortcut) {
+        newCaps?.show(symbols: Self.keycaps(for: shortcut.display))
+        if let message = validate?(shortcut) {
+            showInline(message)
+            return
+        }
+        finish(shortcut)
+    }
+
+    private func showInline(_ message: String) {
+        errorLabel?.stringValue = message
+    }
+
+    @objc private func resetShortcut() {
+        attempt(.doubleCommand)
     }
 
     private func finish(_ shortcut: Shortcut?) {

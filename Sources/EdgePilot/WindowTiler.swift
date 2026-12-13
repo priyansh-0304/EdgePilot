@@ -62,11 +62,22 @@ enum WindowTiler {
             : setPosition(destination.origin, on: window)
         guard firstOK || secondOK else { return false }
 
+        // A window can refuse the requested size (minimum width, aspect
+        // ratio). Right-half then leaves a wide window hanging off the right
+        // edge: read back what actually landed and pull it back on-screen.
+        let landedSize = size(of: window)
+        let landedOrigin = point(of: window)
+        let clampedOrigin = clampedOrigin(landedOrigin, size: landedSize)
+        if abs(clampedOrigin.x - landedOrigin.x) > 0.5
+            || abs(clampedOrigin.y - landedOrigin.y) > 0.5 {
+            _ = setPosition(clampedOrigin, on: window)
+        }
+
         if target == .restore {
             savedFrame = nil
             lastApplied = nil
         } else {
-            lastApplied = Frame(pid: pid, origin: destination.origin, size: destination.size)
+            lastApplied = Frame(pid: pid, origin: clampedOrigin, size: landedSize)
         }
         return true
     }
@@ -81,11 +92,7 @@ enum WindowTiler {
         guard let screen = screen(containing: currentOrigin, size: currentSize) else { return nil }
         // Accessibility coordinates are top-left origin on the primary
         // screen; AppKit visibleFrame is bottom-left. Convert.
-        let primaryHeight = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
-            ?? screen.frame.height
-        let visible = screen.visibleFrame
-        let axVisible = CGRect(x: visible.minX, y: primaryHeight - visible.maxY,
-                               width: visible.width, height: visible.height)
+        let axVisible = axVisibleFrame(for: screen)
         switch target {
         case .leftHalf:
             return (CGPoint(x: axVisible.minX, y: axVisible.minY),
@@ -107,6 +114,26 @@ enum WindowTiler {
                              y: primaryHeight - (origin.y + size.height / 2))
         return NSScreen.screens.first { $0.frame.contains(center) }
             ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    /// Pull a landed frame back inside the visible area of its screen. The
+    /// size is left alone: if the window is wider than the screen it sits at
+    /// the left edge instead of disappearing off the right.
+    private static func clampedOrigin(_ origin: CGPoint, size: CGSize) -> CGPoint {
+        guard let screen = screen(containing: origin, size: size) else { return origin }
+        let visible = axVisibleFrame(for: screen)
+        let maxX = max(visible.minX, visible.maxX - size.width)
+        let maxY = max(visible.minY, visible.maxY - size.height)
+        return CGPoint(x: min(max(origin.x, visible.minX), maxX),
+                       y: min(max(origin.y, visible.minY), maxY))
+    }
+
+    private static func axVisibleFrame(for screen: NSScreen) -> CGRect {
+        let primaryHeight = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? screen.frame.height
+        let visible = screen.visibleFrame
+        return CGRect(x: visible.minX, y: primaryHeight - visible.maxY,
+                      width: visible.width, height: visible.height)
     }
 
     private static func focusedWindow(of pid: pid_t) -> AXUIElement? {

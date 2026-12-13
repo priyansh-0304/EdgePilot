@@ -46,43 +46,221 @@ enum SystemActions {
                     element: kAudioObjectPropertyElementMain)
     }
 
+    /// Resolved write path for a device's output volume: master if it exists,
+    /// otherwise both channels, otherwise the virtual main property.
+    private struct VolumeControl {
+        var selector: AudioObjectPropertySelector
+        var elements: [AudioObjectPropertyElement]
+    }
+
+    private static let volumeLock = NSLock()
+    nonisolated(unsafe) private static var volumeControls: [AudioDeviceID: VolumeControl] = [:]
+    nonisolated(unsafe) private static var pendingVolume: (device: AudioDeviceID, value: Float)?
+    nonisolated(unsafe) private static var volumeDraining = false
+    private static let volumeQueue = DispatchQueue(label: "com.edgepilot.local.volume",
+                                                   qos: .userInitiated)
+
+    /// Applies the level on a background queue, keeping only the newest
+    /// target. A CoreAudio write costs ~5 ms (two channel elements), which on
+    /// the main thread made fast volume swipes skip values while the HUD and
+    /// haptics waited. Brightness never hit this because its panel write is a
+    /// single fast call.
     static func setVolume(_ value: Double) -> Bool {
-        guard let device = defaultOutputDevice() else { return false }
+        guard let device = defaultOutputDevice(),
+              volumeControl(for: device) != nil else { return false }
+        let scalar = Float(min(1, max(0, value)))
+        volumeLock.lock()
+        pendingVolume = (device, scalar)
+        let start = !volumeDraining
+        if start { volumeDraining = true }
+        volumeLock.unlock()
+        if start { volumeQueue.async { drainVolume() } }
+        return true
+    }
 
-        var scalar = Float(min(1, max(0, value)))
+    private static func volumeControl(for device: AudioDeviceID) -> VolumeControl? {
+        volumeLock.lock()
+        let cached = volumeControls[device]
+        volumeLock.unlock()
+        if let cached { return cached }
 
-        // Audio devices expose volume at different channel elements. Prefer the
-        // device's master control, then fall back to an output channel.
-        func setVolume(element: AudioObjectPropertyElement) -> Bool {
+        func settable(_ selector: AudioObjectPropertySelector,
+                      _ element: AudioObjectPropertyElement) -> Bool {
             var address = AudioObjectPropertyAddress(
-                mSelector: kAudioDevicePropertyVolumeScalar,
+                mSelector: selector,
                 mScope: kAudioDevicePropertyScopeOutput,
                 mElement: element
             )
             guard AudioObjectHasProperty(device, &address) else { return false }
-            var settable = DarwinBoolean(false)
-            guard AudioObjectIsPropertySettable(device, &address, &settable) == noErr,
-                  settable.boolValue else { return false }
-            return AudioObjectSetPropertyData(device, &address, 0, nil,
-                                              UInt32(MemoryLayout<Float>.size), &scalar) == noErr
+            var flag = DarwinBoolean(false)
+            guard AudioObjectIsPropertySettable(device, &address, &flag) == noErr else { return false }
+            return flag.boolValue
         }
-        if setVolume(element: kAudioObjectPropertyElementMain) { return true }
-        let leftSet = setVolume(element: 1)
-        let rightSet = setVolume(element: 2)
-        if leftSet || rightSet { return true }
 
-        // A few devices expose only the virtual master volume property.
-        var virtualAddress = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-            mScope: kAudioDevicePropertyScopeOutput,
+        let scalar = kAudioDevicePropertyVolumeScalar
+        let resolved: VolumeControl?
+        if settable(scalar, kAudioObjectPropertyElementMain) {
+            resolved = VolumeControl(selector: scalar,
+                                     elements: [kAudioObjectPropertyElementMain])
+        } else {
+            let channels = [AudioObjectPropertyElement(1), AudioObjectPropertyElement(2)]
+                .filter { settable(scalar, $0) }
+            if !channels.isEmpty {
+                resolved = VolumeControl(selector: scalar, elements: channels)
+            } else if settable(kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                               kAudioObjectPropertyElementMain) {
+                resolved = VolumeControl(
+                    selector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                    elements: [kAudioObjectPropertyElementMain])
+            } else {
+                resolved = nil
+            }
+        }
+        if let resolved {
+            volumeLock.lock()
+            volumeControls[device] = resolved
+            volumeLock.unlock()
+        }
+        return resolved
+    }
+
+    private static func drainVolume() {
+        while true {
+            volumeLock.lock()
+            guard let (device, value) = pendingVolume else {
+                volumeDraining = false
+                volumeLock.unlock()
+                return
+            }
+            pendingVolume = nil
+            volumeLock.unlock()
+            guard let control = volumeControl(for: device) else { continue }
+            applyVolume(value, to: device, control: control)
+        }
+    }
+
+    private static func applyVolume(_ value: Float, to device: AudioDeviceID,
+                                    control: VolumeControl) {
+        var scalar = value
+        var applied = false
+        for element in control.elements {
+            var address = AudioObjectPropertyAddress(
+                mSelector: control.selector,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            if AudioObjectSetPropertyData(device, &address, 0, nil,
+                                          UInt32(MemoryLayout<Float>.size), &scalar) == noErr {
+                applied = true
+            }
+        }
+        if !applied {
+            // The device layout changed under us; resolve it again next time.
+            volumeLock.lock()
+            volumeControls.removeValue(forKey: device)
+            volumeLock.unlock()
+        }
+    }
+
+    struct OutputDevice {
+        var id: AudioDeviceID
+        var name: String
+        var transportType: UInt32
+    }
+
+    /// Called off-main when the system default output device changes (device
+    /// plugged in, AirPods connected, user picked another in Settings).
+    nonisolated(unsafe) static var onDefaultOutputDeviceChanged: (() -> Void)?
+
+    nonisolated(unsafe) private static var defaultOutputListenerInstalled = false
+
+    static func installDefaultOutputListener() {
+        guard !defaultOutputListenerInstalled else { return }
+        defaultOutputListenerInstalled = true
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        guard AudioObjectHasProperty(device, &virtualAddress) else { return false }
-        var virtualSettable = DarwinBoolean(false)
-        guard AudioObjectIsPropertySettable(device, &virtualAddress, &virtualSettable) == noErr,
-              virtualSettable.boolValue else { return false }
-        return AudioObjectSetPropertyData(device, &virtualAddress, 0, nil,
-                                          UInt32(MemoryLayout<Float>.size), &scalar) == noErr
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { _, _ in
+            onDefaultOutputDeviceChanged?()
+        }
+    }
+
+    /// Every output-capable device, in CoreAudio order.
+    static func outputDevices() -> [OutputDevice] {
+        var devicesAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var devicesSize: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &devicesAddress, 0, nil, &devicesSize) == noErr,
+              devicesSize > 0 else { return [] }
+        var devices = [AudioDeviceID](repeating: 0, count: Int(devicesSize) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &devicesAddress, 0, nil, &devicesSize, &devices) == noErr else { return [] }
+        return devices.compactMap { id in
+            // Only devices with at least one output channel can be picked.
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyStreamConfiguration,
+                mScope: kAudioObjectPropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var size: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
+            var buffer = [UInt8](repeating: 0, count: Int(size))
+            guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &buffer) == noErr else { return nil }
+            let channels = buffer.withUnsafeBytes { bytes -> Int in
+                let list = bytes.baseAddress!.assumingMemoryBound(to: AudioBufferList.self).pointee
+                let buffersOffset = MemoryLayout<AudioBufferList>.offset(of: \.mBuffers)!
+                let buffers = UnsafeRawPointer(bytes.baseAddress!).advanced(by: buffersOffset)
+                    .assumingMemoryBound(to: AudioBuffer.self)
+                return (0..<Int(list.mNumberBuffers)).reduce(0) { $0 + Int(buffers.advanced(by: $1).pointee.mNumberChannels) }
+            }
+            guard channels > 0 else { return nil }
+
+            func string(_ selector: AudioObjectPropertySelector) -> String? {
+                var propAddress = AudioObjectPropertyAddress(
+                    mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                    mElement: kAudioObjectPropertyElementMain)
+                var value: CFString?
+                var dataSize = UInt32(MemoryLayout<CFString?>.size)
+                let status = withUnsafeMutablePointer(to: &value) { pointer in
+                    AudioObjectGetPropertyData(id, &propAddress, 0, nil, &dataSize, UnsafeMutableRawPointer(pointer))
+                }
+                guard status == noErr, let value else { return nil }
+                return value as String
+            }
+            let name = string(kAudioDevicePropertyDeviceNameCFString) ?? "Audio output"
+            let transport: UInt32 = {
+                var propAddress = AudioObjectPropertyAddress(
+                    mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal,
+                    mElement: kAudioObjectPropertyElementMain)
+                var value: UInt32 = 0
+                var dataSize = UInt32(MemoryLayout<UInt32>.size)
+                guard AudioObjectGetPropertyData(id, &propAddress, 0, nil, &dataSize, &value) == noErr else { return 0 }
+                return value
+            }()
+            return OutputDevice(id: id, name: name, transportType: transport)
+        }
+    }
+
+    static func currentOutputDevice() -> OutputDevice? {
+        guard let id = defaultOutputDevice() else { return nil }
+        return outputDevices().first(where: { $0.id == id })
+            ?? OutputDevice(id: id, name: "Audio output", transportType: 0)
+    }
+
+    @discardableResult
+    static func setDefaultOutputDevice(_ id: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var deviceID = id
+        return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                          UInt32(MemoryLayout<AudioDeviceID>.size), &deviceID) == noErr
     }
 
     /// Toggles the default input level. Returns the new muted state, or nil

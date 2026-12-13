@@ -67,6 +67,10 @@ final class RawTouchMonitor {
     /// velocity (fraction of trackpad per second) for momentum.
     var onEdgeLift: ((String, Double) -> Void)?
     var onCornerTap: ((TrackpadCorner) -> Void)?
+    /// Called from the contact thread when the activation key is released
+    /// while a gesture is in flight, so the app can release the cursor and
+    /// cancel anything the gesture started.
+    var onActivationGateClosed: (() -> Void)?
 
     /// One touching contact in normalized trackpad coordinates (x right,
     /// y up from the near edge), for the practice-mode visualizer.
@@ -82,6 +86,12 @@ final class RawTouchMonitor {
     private typealias UnregisterCallback = @convention(c) (Device, ContactCallback) -> Void
     private typealias DeviceControl = @convention(c) (Device, Int32) -> Int32
     private typealias ContactCallback = @convention(c) (Device?, UnsafeRawPointer?, Int32, Double, Int32) -> Int32
+    private typealias DeviceIDGetter = @convention(c) (Device, UnsafeMutablePointer<UInt64>) -> Int32
+    private typealias ActuatorCreate = @convention(c) (UInt64) -> CFTypeRef?
+    private typealias ActuatorOpen = @convention(c) (CFTypeRef) -> Int32
+    private typealias ActuatorClose = @convention(c) (CFTypeRef) -> Int32
+    private typealias ActuatorIsOpen = @convention(c) (CFTypeRef) -> Bool
+    private typealias ActuatorActuate = @convention(c) (CFTypeRef, Int32, UInt32, Float, Float) -> Int32
 
     private struct ActiveContact {
         let edge: String
@@ -93,6 +103,9 @@ final class RawTouchMonitor {
         var travel: Double
         var lastFrameAt: Double
         var lastMoveAt: Double
+        /// Along-edge movement not yet large enough to apply. Very slow
+        /// swipes add up here instead of being dropped frame by frame.
+        var pendingDelta: Double = 0
         /// Smoothed along-edge velocity (fraction/sec), signed.
         var velocity: Double = 0
         var holdFired = false
@@ -110,13 +123,13 @@ final class RawTouchMonitor {
     // Corner cutoff stays fixed: it separates edges from corners, while the
     // three values below are user-adjustable in Settings.
     private static let cornerCutoff = 0.14
-    private static let tapTravel = 0.03
-    private static let tapDuration = 0.3
+    private static let tapTravel = 0.06
+    private static let tapDuration = 0.45
     private static let doubleTapWindow = 0.45
     /// A contact that appears this soon after a keystroke is treated as a palm.
     private static let typingWindow = 1.0
     /// Accepted contact held still this long fires the hold callback once.
-    private static let holdDuration = 0.8
+    private static let holdDuration = 0.6
 
     /// Distance from a trackpad side that counts as its edge band.
     var edgeBand = 0.055
@@ -128,6 +141,20 @@ final class RawTouchMonitor {
     /// Taps required per corner (default double; a corner can be set to fire
     /// on a single tap from the corner popover).
     var cornerRequiredTaps: [TrackpadCorner: Int] = [:]
+    /// Synthetic Tab/Escape posts from the app switcher look exactly like
+    /// physical typing to `typingRecently()`. Without this, the first Tab
+    /// latches the swiping finger out as a palm a moment later — killing
+    /// further steps (including reversal) and clearing the accepted contact
+    /// before lift, so the switcher is never committed.
+    var suppressTypingUntil: Date = .distantPast
+    /// Activation gate, read on the contact thread. "always", "fn" or
+    /// "modifier"; the app keeps these in sync with the Settings choice.
+    /// With a gate set, contacts that arrive while the key is up are latched
+    /// as palms: no presence, no cursor freeze, no corners, no HUD.
+    var activationMode = "always"
+    var activationModifierFlags: UInt = 0
+    /// Practice previews are key-free, so the gate never applies there.
+    var practiceMode = false
 
     private var framework: UnsafeMutableRawPointer?
     private var devices: [Device] = []
@@ -136,6 +163,23 @@ final class RawTouchMonitor {
     private var unregister: UnregisterCallback?
     private var startDevice: DeviceControl?
     private var stopDevice: DeviceControl?
+    /// Direct actuator access. The public NSHapticFeedbackManager is documented
+    /// for the active app and produces nothing from a background accessory,
+    /// which is why ticks went missing while EdgePilot was not frontmost.
+    private let actuatorLock = NSLock()
+    /// One actuation costs ~3.6 ms, so it must never run on the main thread
+    /// during a swipe. A single-slot queue collapses bursts to the newest
+    /// pattern instead of replaying stale ticks late.
+    private let hapticQueue = DispatchQueue(label: "com.edgepilot.local.haptic",
+                                            qos: .userInteractive)
+    private var actuator: CFTypeRef?
+    private var actuatorOpen: ActuatorOpen?
+    private var actuatorClose: ActuatorClose?
+    private var actuatorIsOpen: ActuatorIsOpen?
+    private var actuatorActuate: ActuatorActuate?
+    private var pendingHaptic: Int32?
+    private var hapticScheduled = false
+    private var hapticStopping = false
     private var contactsByDevice: [UInt: [Int32: ActiveContact]] = [:]
     private var palmContactsByDevice: [UInt: Set<Int32>] = [:]
     private var activeEdgesByDevice: [UInt: Set<String>] = [:]
@@ -198,6 +242,7 @@ final class RawTouchMonitor {
             stop()
             throw StartError.noDevices
         }
+        startHaptics()
     }
 
     func stop() {
@@ -214,12 +259,111 @@ final class RawTouchMonitor {
         wasTyping = false
         retainedDeviceList = nil
         if Self.activeMonitor === self { Self.activeMonitor = nil }
+        stopHaptics()
         if let framework { dlclose(framework) }
         framework = nil
         register = nil
         unregister = nil
         startDevice = nil
         stopDevice = nil
+    }
+
+    /// Opens the trackpad's actuator once per monitoring session. Failure is
+    /// silent: callers fall back to the public AppKit feedback.
+    private func startHaptics() {
+        guard let create = symbol("MTActuatorCreateFromDeviceID", as: ActuatorCreate.self),
+              let open = symbol("MTActuatorOpen", as: ActuatorOpen.self),
+              let actuate = symbol("MTActuatorActuate", as: ActuatorActuate.self),
+              let getDeviceID = symbol("MTDeviceGetDeviceID", as: DeviceIDGetter.self) else { return }
+        let close = symbol("MTActuatorClose", as: ActuatorClose.self)
+        let isOpen = symbol("MTActuatorIsOpen", as: ActuatorIsOpen.self)
+        for device in devices {
+            var deviceID: UInt64 = 0
+            guard getDeviceID(device, &deviceID) == 0, deviceID != 0 else { continue }
+            guard let created = create(deviceID) else { continue }
+            guard open(created) == 0 else {
+                Unmanaged.passUnretained(created).release()
+                continue
+            }
+            actuatorLock.lock()
+            actuator = created
+            actuatorOpen = open
+            actuatorClose = close
+            actuatorIsOpen = isOpen
+            actuatorActuate = actuate
+            hapticStopping = false
+            actuatorLock.unlock()
+            // The dlsym'd create function follows the CF Create rule; Swift
+            // now owns the reference stored above, so drop the +1 it came with.
+            Unmanaged.passUnretained(created).release()
+            Log.input("Haptic actuator ready (device \(String(deviceID, radix: 16)))")
+            return
+        }
+        Log.input("Haptic actuator unavailable; using AppKit feedback")
+    }
+
+    private func stopHaptics() {
+        actuatorLock.lock()
+        hapticStopping = true
+        pendingHaptic = nil
+        actuatorLock.unlock()
+        // Wait for an in-flight actuation before closing: the framework call
+        // takes a few milliseconds and must not race the teardown.
+        hapticQueue.sync {}
+        actuatorLock.lock()
+        if let actuator {
+            _ = actuatorClose?(actuator)
+        }
+        actuator = nil
+        actuatorOpen = nil
+        actuatorClose = nil
+        actuatorIsOpen = nil
+        actuatorActuate = nil
+        hapticScheduled = false
+        hapticStopping = false
+        actuatorLock.unlock()
+    }
+
+    /// Requests one actuator pattern (1–6, 15, 16). Returns false when the
+    /// private actuator is unavailable so the caller can use AppKit instead.
+    /// The request itself is cheap; the actuation happens on a background
+    /// queue so a swipe never waits on the trackpad.
+    func actuateHaptic(_ pattern: Int32) -> Bool {
+        actuatorLock.lock()
+        guard actuator != nil, !hapticStopping else {
+            actuatorLock.unlock()
+            return false
+        }
+        pendingHaptic = pattern
+        let schedule = !hapticScheduled
+        hapticScheduled = true
+        actuatorLock.unlock()
+        if schedule {
+            hapticQueue.async { [weak self] in self?.drainHaptics() }
+        }
+        return true
+    }
+
+    private func drainHaptics() {
+        while true {
+            actuatorLock.lock()
+            guard !hapticStopping, let pattern = pendingHaptic else {
+                hapticScheduled = false
+                actuatorLock.unlock()
+                return
+            }
+            pendingHaptic = nil
+            let instance = actuator
+            let isOpen = actuatorIsOpen
+            let open = actuatorOpen
+            let actuate = actuatorActuate
+            actuatorLock.unlock()
+            guard let instance, let actuate else { continue }
+            if let isOpen, !isOpen(instance) {
+                guard let open, open(instance) == 0 else { continue }
+            }
+            _ = actuate(instance, pattern, 0, 0, 0)
+        }
     }
 
     private func symbol<T>(_ name: String, as type: T.Type) -> T? {
@@ -235,7 +379,7 @@ final class RawTouchMonitor {
 
     private func consume(device: Device, data: UnsafeRawPointer, count: Int) {
         let key = UInt(bitPattern: device)
-        let typing = Self.typingRecently()
+        let typing = Date() > suppressTypingUntil && Self.typingRecently()
         let now = ProcessInfo.processInfo.systemUptime
         var contacts = contactsByDevice[key, default: [:]]
         var present = Set<Int32>()
@@ -282,6 +426,24 @@ final class RawTouchMonitor {
             touchingIdentifiers.insert(identifier)
             touchingPoints.append(ContactPoint(x: min(1, max(0, rawX)), y: min(1, max(0, rawY))))
         }
+        // Gate before anything is claimed. With the activation key up this
+        // must read exactly like input off: the cursor stays free, corners
+        // stay silent, and no HUD or hold can start. Contacts are latched as
+        // palms so pressing the key mid-contact cannot claim an edge.
+        if !practiceMode, !activationKeyHeld() {
+            let hadGesture = !contacts.isEmpty || !acceptedContacts.isEmpty || !cornerCandidates.isEmpty
+            palmContacts.formUnion(touchingIdentifiers)
+            contactsByDevice[key] = [:]
+            palmContactsByDevice[key] = palmContacts.intersection(touchingIdentifiers)
+            acceptedContactsByDevice[key] = [:]
+            cornerCandidatesByDevice[key] = [:]
+            cornerTapTimesByDevice[key] = [:]
+            publishPresence(key: key, edges: [])
+            onContactFrame?(touchingPoints)
+            if hadGesture { onActivationGateClosed?() }
+            return
+        }
+
         if touchingCount > 1 {
             palmContacts.formUnion(touchingIdentifiers)
             contactsByDevice[key] = [:]
@@ -343,35 +505,67 @@ final class RawTouchMonitor {
                 let frameInterval = max(now - active.lastFrameAt, 0.001)
                 active.lastAlong = along
                 active.lastFrameAt = now
-                if abs(delta) >= 0.002 {
+                // Option is the secondary-action modifier. It may be pressed
+                // as the swipe starts, so read it per frame (cheap) instead of
+                // waiting for the first delta the app sees. Claiming the
+                // gesture sooner makes light Option touches register without
+                // lowering the threshold for ordinary swipes.
+                let optionHeld = CGEventSource.flagsState(.combinedSessionState)
+                    .contains(.maskAlternate)
+                let claimTravel = optionHeld ? 0.002 : activationTravel
+                let minimumStep = optionHeld ? 0.001 : 0.002
+                // Any real movement keeps the hold timer alive, however slow.
+                // Otherwise a creeping finger looks still and fires hold.
+                if delta != 0 {
                     active.velocity = active.velocity * 0.6 + (delta / frameInterval) * 0.4
                     active.lastMoveAt = now
                 }
+                active.pendingDelta += delta
                 if active.accepted {
-                    contacts[identifier] = active
-                    acceptedContacts[identifier] = edge
-                    if abs(delta) >= 0.002 { onDelta?(edge, delta) }
-                    // Held still after claiming the edge: fire hold once.
-                    if !active.holdFired, now - active.lastMoveAt >= Self.holdDuration {
-                        active.holdFired = true
+                    var applied = false
+                    if abs(active.pendingDelta) >= minimumStep {
+                        let step = active.pendingDelta
+                        active.pendingDelta = 0
                         contacts[identifier] = active
-                        onEdgeHold?(edge)
+                        acceptedContacts[identifier] = edge
+                        onDelta?(edge, step)
+                        applied = true
+                    }
+                    if !applied {
+                        contacts[identifier] = active
+                        acceptedContacts[identifier] = edge
                     }
                 } else {
                     // Wait for real movement along the edge before claiming the
                     // contact. Pointer drags that merely start in the edge band
                     // then move inward leave `along` almost unchanged.
                     active.travel += abs(delta)
-                    if active.travel >= activationTravel,
+                    if active.travel >= claimTravel,
                        !typing, !palmContacts.contains(identifier) {
                         active.accepted = true
                         active.lastMoveAt = now
-                        contacts[identifier] = active
-                        acceptedContacts[identifier] = edge
-                        onDelta?(edge, delta)
+                        if abs(active.pendingDelta) >= minimumStep {
+                            let step = active.pendingDelta
+                            active.pendingDelta = 0
+                            contacts[identifier] = active
+                            acceptedContacts[identifier] = edge
+                            onDelta?(edge, step)
+                        } else {
+                            contacts[identifier] = active
+                            acceptedContacts[identifier] = edge
+                        }
                     } else {
                         contacts[identifier] = active
                     }
+                }
+                // Hold works for a light, still finger too: the app only acts
+                // on it when Option (and any activation key) is down, so a
+                // resting finger without those stays silent.
+                if !active.holdFired, !typing, !palmContacts.contains(identifier),
+                   now - active.lastMoveAt >= Self.holdDuration {
+                    active.holdFired = true
+                    contacts[identifier] = active
+                    onEdgeHold?(edge)
                 }
             } else {
                 // A palm landing on the edge mid-sentence is not a swipe.
@@ -439,6 +633,20 @@ final class RawTouchMonitor {
     private static func typingRecently() -> Bool {
         let since = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         return since >= 0 && since < typingWindow
+    }
+
+    /// Read live on the contact thread so the decision is made before this
+    /// frame's contact can freeze the cursor. A blank modifier means no gate.
+    private func activationKeyHeld() -> Bool {
+        switch activationMode {
+        case "fn":
+            return CGEventSource.keyState(.combinedSessionState, key: 63)
+        case "modifier":
+            guard activationModifierFlags != 0 else { return true }
+            return UInt(CGEventSource.flagsState(.combinedSessionState).rawValue) & activationModifierFlags != 0
+        default:
+            return true
+        }
     }
 
     private func classify(x: Double, y: Double) -> (String, Double)? {
