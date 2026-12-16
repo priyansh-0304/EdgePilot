@@ -736,3 +736,7 @@ Built and installed; every chip still opens its anchored popover.
 User tested §51 (behavioral visited-Space-IDs detection) — multi-Space Mission Control thumbnail glitch not fixed — and asked to revert the previous step. §51 is fully reverted: visited-Space tracking, its occlusion/key call sites and log line removed; `WallpaperTheme.windowIsOnMultipleSpaces` (SkyLight `CGSGetWindowSpaces`, inert on this macOS) and the §49 AppDelegate wrapper/guards restored exactly. Behaviour is back to the §49/§50 state (the state in the current beta zip; the zip itself was not rebuilt).
 
 **Verified:** no behavioral-detection remnants in Sources (grep clean), build clean, relaunch clean with no exceptions in the log.
+
+## 53. 2026-12-17 checkpoint commit; multi-Space quirk documented
+
+At the user's request ("do whatever you can" after being told what would/wouldn't affect the app), committed all pending work as `212e2de` (11 files, including the new README-BETA.txt and Scripts/build-beta.sh) with no code changes — purely a git checkpoint on top of `a1320e6`. Also added one README-BETA quirk line: with the EdgePilot window assigned to multiple Desktops, its Mission Control thumbnail may jump during the first frames; single-Desktop assignment avoids it (accept-and-document per plan; no further fix attempted). No rebuild/install this round, so installed app and ~/Desktop/EdgePilot-beta.zip are unchanged (the zip now differs from the repo only by this README line).
