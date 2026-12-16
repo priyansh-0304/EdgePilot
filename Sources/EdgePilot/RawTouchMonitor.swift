@@ -475,9 +475,18 @@ final class RawTouchMonitor {
                 cornerCandidates.removeValue(forKey: identifier)
             }
 
+            // An already-claimed edge contact stays claimed until it
+            // lifts: keep tracking along its edge wherever the finger
+            // drifts (out of the band, into the corner square). The
+            // previous flow deleted delta tracking on drift and forced
+            // a re-claim on re-entry, so off-centre swipes — whose paths
+            // arc inward and pass near corners — often stalled out.
+            var classification: (String, Double)?
+            if let claimedEdge = acceptedContacts[identifier] {
+                classification = (claimedEdge, alongCoordinate(for: claimedEdge, x: x, y: y))
+            } else if let corner = classifyCorner(x: x, y: y) {
             // Corners are separate from edges: a contact in the outer corner
             // region only counts toward a double-tap, never toward a swipe.
-            if let corner = classifyCorner(x: x, y: y) {
                 contacts.removeValue(forKey: identifier)
                 if typing || palmContacts.contains(identifier) {
                     cornerCandidates.removeValue(forKey: identifier)
@@ -491,12 +500,31 @@ final class RawTouchMonitor {
                                                                    x: x, y: y)
                 }
                 continue
+            } else {
+                cornerCandidates.removeValue(forKey: identifier)
+                classification = classify(x: x, y: y)
             }
-            cornerCandidates.removeValue(forKey: identifier)
 
-            let classification = classify(x: x, y: y)
             guard let (edge, along) = classification else {
-                contacts.removeValue(forKey: identifier)
+                // Unclaimed contact that drifted out of the band: keep
+                // it (and its hold timer) while still near the edge,
+                // silently tracking the projected position so re-entry
+                // neither jumps nor resets travel. Deeper drift still
+                // drops it.
+                if var active = contacts[identifier],
+                   withinExpandedBand(edge: active.edge, x: x, y: y) {
+                    active.lastAlong = alongCoordinate(for: active.edge, x: x, y: y)
+                    if !active.holdFired, !typing, !palmContacts.contains(identifier),
+                       now - active.lastMoveAt >= Self.holdDuration {
+                        active.holdFired = true
+                        contacts[identifier] = active
+                        onEdgeHold?(active.edge)
+                    } else {
+                        contacts[identifier] = active
+                    }
+                } else {
+                    contacts.removeValue(forKey: identifier)
+                }
                 continue
             }
 
@@ -656,6 +684,28 @@ final class RawTouchMonitor {
         if y >= 1 - edgeBand, x > Self.cornerCutoff, x < 1 - Self.cornerCutoff { return ("Top edge", x) }
         if y <= edgeBand, x > Self.cornerCutoff, x < 1 - Self.cornerCutoff { return ("Bottom edge", x) }
         return nil
+    }
+
+    /// Position along an edge for a contact at (x, y), matching
+    /// `classify`'s along coordinate so claimed contacts can keep
+    /// tracking after drifting out of the band or into a corner.
+    private func alongCoordinate(for edge: String, x: Double, y: Double) -> Double {
+        switch edge {
+        case "Top edge", "Bottom edge": return x
+        default: return 1 - y
+        }
+    }
+
+    /// Slightly wider than the edge band: where an unclaimed contact
+    /// that drifted out of the band is kept alive instead of dropped.
+    private func withinExpandedBand(edge: String, x: Double, y: Double) -> Bool {
+        let band = edgeBand + 0.04
+        switch edge {
+        case "Left edge": return x <= band
+        case "Right edge": return x >= 1 - band
+        case "Top edge": return y >= 1 - band
+        default: return y <= band
+        }
     }
 
     private func classifyCorner(x: Double, y: Double) -> TrackpadCorner? {

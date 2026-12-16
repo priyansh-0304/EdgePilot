@@ -46,15 +46,47 @@ final class KeyboardBrightness {
             client, NSSelectorFromString("brightnessForKeyboard:"), keyboardID))
     }
 
+    /// The actual LED level, as opposed to `level()`'s setpoint: during a
+    /// fade the setpoint already reads the target while the backlight is
+    /// still ramping.
+    func backlightLevel() -> Double? {
+        guard let client, let keyboardID, let klass,
+              let imp = method(klass, "backlightLevelForKeyboard:") else { return nil }
+        return Double(unsafeBitCast(imp, to: GetLevel.self)(
+            client, NSSelectorFromString("backlightLevelForKeyboard:"), keyboardID))
+    }
+
+    private func disableAutoIfNeeded() {
+        guard !autoDisabled, let client, let keyboardID, let klass,
+              let autoImp = method(klass, "enableAutoBrightness:forKeyboard:") else { return }
+        _ = unsafeBitCast(autoImp, to: SetAuto.self)(
+            client, NSSelectorFromString("enableAutoBrightness:forKeyboard:"), false, keyboardID)
+        autoDisabled = true
+    }
+
+    /// Set with an explicit fade speed (0 = no fade). Used by the toggle so
+    /// the backlight steps instead of ramping; continuous swipes keep the
+    /// default fade via `set`.
+    @discardableResult
+    func setWithFade(_ value: Double, speed: Int32) -> Bool {
+        guard let client, let keyboardID, let klass else { return false }
+        disableAutoIfNeeded()
+        guard let imp = method(klass, "setBrightness:fadeSpeed:commit:forKeyboard:") else {
+            return set(value)
+        }
+        typealias SetFade = @convention(c) (AnyObject, Selector, Float, Int32, Bool, UInt64) -> Bool
+        let clamped = min(1, max(0, value))
+        let hardwareValue = clamped < 0.01 ? 0 : clamped
+        return unsafeBitCast(imp, to: SetFade.self)(
+            client, NSSelectorFromString("setBrightness:fadeSpeed:commit:forKeyboard:"),
+            Float(hardwareValue), speed, true, keyboardID)
+    }
+
     @discardableResult
     func set(_ value: Double) -> Bool {
         guard let client, let keyboardID, let klass else { return false }
         // Auto brightness overrides a manual value, so take control once.
-        if !autoDisabled, let autoImp = method(klass, "enableAutoBrightness:forKeyboard:") {
-            _ = unsafeBitCast(autoImp, to: SetAuto.self)(
-                client, NSSelectorFromString("enableAutoBrightness:forKeyboard:"), false, keyboardID)
-            autoDisabled = true
-        }
+        disableAutoIfNeeded()
         guard let imp = method(klass, "setBrightness:forKeyboard:") else { return false }
         // The firmware shows its lowest LED step for any nonzero value, so
         // a sub-1% level still looks lit next to a 0% HUD readout. Only an

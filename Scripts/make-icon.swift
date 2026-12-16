@@ -28,7 +28,7 @@ let background = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
 cg.saveGState()
 cg.addPath(tile)
 cg.clip()
-cg.drawLinearGradient(background, start: CGPoint(x: 140, y: 930), end: CGPoint(x: 880, y: 90), options: [])
+cg.drawLinearGradient(background, start: CGPoint(x: 140, y: 930), end: CGPoint(x: 880, y: 90), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
 cg.restoreGState()
 
 let pad = CGPath(roundedRect: CGRect(x: 166, y: 132, width: 692, height: 760), cornerWidth: 132, cornerHeight: 132, transform: nil)

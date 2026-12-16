@@ -39,7 +39,7 @@ enum AppIcon {
             gradient,
             start: CGPoint(x: 140 * scale, y: 930 * scale),
             end: CGPoint(x: 880 * scale, y: 90 * scale),
-            options: [])
+            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         context.restoreGState()
 
         let pad = rounded(rect(166, 132, 692, 760), 132)

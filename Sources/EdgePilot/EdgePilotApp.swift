@@ -60,6 +60,10 @@ enum Ink {
     static var strokeStrong: NSColor { wallpaper?.strokeStrong ?? color(0x46584C, light: 0xA9C2A9) }
     static var muted: NSColor { wallpaper?.muted ?? color(0xA5B1A8, light: 0x5C6E60) }
     static var faint: NSColor { wallpaper?.faint ?? color(0x7D8A80, light: 0x8A9A8C) }
+    /// Small secondary/tap text on chips: muted pulled halfway toward
+    /// primary, so it stays readable on bright wallpapers where muted
+    /// alone washes out (and gains the same contrast in dark mode).
+    static var secondaryText: NSColor { muted.blended(withFraction: 0.5, of: primary) ?? muted }
     /// Symbol and focus accent: green in both fixed palettes.
     static var accent: NSColor { wallpaper?.accent ?? color(0x9ACA83, light: 0x3F7A4E) }
     /// Filled controls. Lime in the dark palette, sage green in light.
@@ -451,12 +455,15 @@ private final class StatusMenuTitleView: NSView {
     init(width: CGFloat) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 58))
         titleField.font = .systemFont(ofSize: 15, weight: .semibold)
-        titleField.textColor = Ink.primary
+        // The dropdown is a system menu surface: its material can be light or
+        // dark independently of the wallpaper palette, so use dynamic system
+        // colours that follow the menu's actual appearance.
+        titleField.textColor = .labelColor
         titleField.frame = NSRect(x: 14, y: 9, width: width - 76, height: 19)
         addSubview(titleField)
 
         subtitleField.font = .systemFont(ofSize: 11)
-        subtitleField.textColor = Ink.muted
+        subtitleField.textColor = .secondaryLabelColor
         subtitleField.lineBreakMode = .byTruncatingTail
         subtitleField.frame = NSRect(x: 14, y: 29, width: width - 76, height: 15)
         addSubview(subtitleField)
@@ -475,7 +482,7 @@ private final class StatusMenuTitleView: NSView {
         toggle.state = active ? .on : .off
         let state = practice ? "Practice" : (active ? "Edges on" : "Edges off")
         subtitleField.stringValue = "\(state) · \(profile)"
-        subtitleField.textColor = practice ? Ink.accent : Ink.muted
+        subtitleField.textColor = practice ? .controlAccentColor : .secondaryLabelColor
     }
 
     @objc private func toggleChanged() {
@@ -491,7 +498,7 @@ private final class StatusMenuTile: NSView {
     private let page: String
     var onClick: (() -> Void)?
     var isOn = false { didSet { restyle() } }
-    private var hovered = false { didSet { needsDisplay = true } }
+    private var hovered = false { didSet { restyle() } }
     private var trackingArea: NSTrackingArea?
 
     override var isFlipped: Bool { true }
@@ -523,7 +530,7 @@ private final class StatusMenuTile: NSView {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
         let area = NSTrackingArea(rect: bounds,
-                                  options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                   owner: self)
         addTrackingArea(area)
         trackingArea = area
@@ -543,13 +550,18 @@ private final class StatusMenuTile: NSView {
         guard isOn || hovered else { return }
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
                                 xRadius: 7, yRadius: 7)
-        (isOn ? Ink.selected : Ink.hover).setFill()
+        // Themed highlight (palette accent), stronger for the current page.
+        Ink.accent.withAlphaComponent(isOn ? 0.28 : 0.18).setFill()
         path.fill()
     }
 
     private func restyle() {
-        iconView.contentTintColor = isOn ? Ink.accent : Ink.muted
-        nameField.textColor = isOn ? Ink.accent : Ink.primary
+        // Symbol and name share the accent tint when active or hovered;
+        // otherwise the semantic label colours keep them legible on either
+        // menu material.
+        let highlighted = isOn || hovered
+        iconView.contentTintColor = highlighted ? Ink.accent : .secondaryLabelColor
+        nameField.textColor = highlighted ? Ink.accent : .labelColor
         needsDisplay = true
     }
 }
@@ -592,6 +604,252 @@ private final class StatusMenuTilesView: NSView {
     }
 }
 
+/// One text command in the status dropdown. These used to be system menu
+/// items; the dropdown draws its own rows so the whole surface stays under
+/// EdgePilot's control.
+private final class StatusMenuRow: NSView {
+    private let titleField = NSTextField(labelWithString: "")
+    private let shortcutField = NSTextField(labelWithString: "")
+    private var hovered = false { didSet { needsDisplay = true } }
+    private var trackingArea: NSTrackingArea?
+    var onClick: (() -> Void)?
+
+    var title: String {
+        get { titleField.stringValue }
+        set {
+            titleField.stringValue = newValue
+            setAccessibilityLabel(newValue)
+        }
+    }
+
+    override var isFlipped: Bool { true }
+
+    init(title: String, shortcut: String) {
+        super.init(frame: NSRect(x: 0, y: 0, width: 288, height: 26))
+        titleField.stringValue = title
+        titleField.font = .systemFont(ofSize: 13)
+        titleField.textColor = .labelColor
+        titleField.frame = NSRect(x: 14, y: 5, width: 200, height: 16)
+        addSubview(titleField)
+
+        shortcutField.stringValue = shortcut
+        shortcutField.font = .systemFont(ofSize: 13)
+        shortcutField.textColor = .secondaryLabelColor
+        shortcutField.alignment = .right
+        shortcutField.frame = NSRect(x: 218, y: 5, width: 56, height: 16)
+        addSubview(shortcutField)
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return }
+        onClick?()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard hovered else { return }
+        Ink.accent.withAlphaComponent(0.18).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1),
+                     xRadius: 6, yRadius: 6).fill()
+    }
+}
+
+/// Contents of the status dropdown: the same header and page tiles the
+/// system menu used to host, plus text rows for the commands.
+private final class StatusDropdownView: NSView {
+    let titleView: StatusMenuTitleView
+    let tilesView: StatusMenuTilesView
+    let practiceRow: StatusMenuRow
+    var onTogglePractice: (() -> Void)?
+    var onOpen: (() -> Void)?
+    var onAbout: (() -> Void)?
+    var onQuit: (() -> Void)?
+
+    static let preferredWidth: CGFloat = 288
+
+    override var isFlipped: Bool { true }
+
+    init(titleView: StatusMenuTitleView, tilesView: StatusMenuTilesView) {
+        self.titleView = titleView
+        self.tilesView = tilesView
+        practiceRow = StatusMenuRow(title: "Practice mode", shortcut: "")
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.preferredWidth, height: 319))
+
+        let width = Self.preferredWidth
+        titleView.frame = NSRect(x: 0, y: 0, width: width, height: 58)
+        addSubview(titleView)
+        addSeparator(at: 58)
+
+        tilesView.frame = NSRect(x: 0, y: 67, width: width, height: 124)
+        addSubview(tilesView)
+        addSeparator(at: 191)
+
+        let open = StatusMenuRow(title: "Open EdgePilot", shortcut: "")
+        let about = StatusMenuRow(title: "About EdgePilot", shortcut: "")
+        let quit = StatusMenuRow(title: "Quit EdgePilot", shortcut: "⌘Q")
+        for (index, row) in [practiceRow, open, about].enumerated() {
+            row.frame = NSRect(x: 0, y: 200 + CGFloat(index) * 26,
+                               width: width, height: 26)
+            addSubview(row)
+        }
+        addSeparator(at: 278)
+        quit.frame = NSRect(x: 0, y: 287, width: width, height: 26)
+        addSubview(quit)
+
+        practiceRow.onClick = { [weak self] in self?.onTogglePractice?() }
+        open.onClick = { [weak self] in self?.onOpen?() }
+        about.onClick = { [weak self] in self?.onAbout?() }
+        quit.onClick = { [weak self] in self?.onQuit?() }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private func addSeparator(at y: CGFloat) {
+        let line = NSBox(frame: NSRect(x: 12, y: y, width: Self.preferredWidth - 24, height: 9))
+        line.boxType = .separator
+        addSubview(line)
+    }
+}
+
+/// Borderless dropdown that stands in for the status menu. macOS 26 builds a
+/// system menu's glass backdrop on the Space of the app's own window, so with
+/// EdgePilot's window on another Space — which is what a full-screen app
+/// means — the menu opened invisibly. A panel that joins all spaces, like the
+/// HUDs, always draws on the Space the user is looking at.
+private final class StatusDropdownPanel: NSPanel {
+    init(contentRect: NSRect) {
+        super.init(contentRect: contentRect,
+                   styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        // The dropdown draws its own shaped layer shadow (see the wrapper
+        // in `makeStatusDropdown`); the system window shadow clips at the
+        // frame edges within these margins and reads as a hard outline.
+        hasShadow = false
+        isMovable = false
+        isReleasedWhenClosed = false
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// The dropdown's material: the menu blur shaped as a rounded card with a
+/// small beak on its top edge, so it reads like the edge/corner popovers.
+private final class StatusDropdownMaterial: NSVisualEffectView {
+    static let beakHeight: CGFloat = 9
+    static let beakHalfWidth: CGFloat = 7
+    /// Transparent frame around the card, sized for the custom layer
+    /// shadow's blur (the system window shadow clipped at the frame edges
+    /// and read as square corners / a hard offset outline).
+    static let shadowMargin = NSEdgeInsets(top: 24, left: 36, bottom: 36, right: 36)
+    private let maskLayer = CAShapeLayer()
+
+    /// Horizontal centre of the beak, in this view's coordinates. The show
+    /// code sets it to the menu-bar icon so the beak points at the icon.
+    var beakCenterX: CGFloat = 144 { didSet { needsLayout = true } }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        maskLayer.fillColor = NSColor.black.cgColor
+        layer?.mask = maskLayer
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Point the beak is drawn at, used as the transform origin so the panel
+    /// grows out of the icon like an NSPopover.
+    var beakOrigin: CGPoint { CGPoint(x: beakCenterX, y: bounds.height) }
+
+    /// The card+beak shape in this view's coordinates. Used for the mask
+    /// and for the wrapper layer's shadow path.
+    func cardPath() -> CGPath {
+        let radius: CGFloat = 12
+        let bodyHeight = bounds.height - Self.beakHeight
+        let half = Self.beakHalfWidth
+        // Keep the beak clear of the rounded top corners.
+        let x = min(max(beakCenterX, radius + half), bounds.width - radius - half)
+        let path = CGMutablePath()
+        path.addRoundedRect(in: CGRect(x: 0, y: 0, width: bounds.width, height: bodyHeight),
+                            cornerWidth: radius, cornerHeight: radius)
+        // The system popover's beak is a narrow spike with concave sides that
+        // flow into the top edge and a rounded tip, not a plain triangle.
+        path.move(to: CGPoint(x: x - half, y: bodyHeight))
+        path.addCurve(to: CGPoint(x: x, y: bounds.height),
+                      control1: CGPoint(x: x - half * 0.55, y: bodyHeight + Self.beakHeight * 0.15),
+                      control2: CGPoint(x: x - half * 0.30, y: bounds.height))
+        path.addCurve(to: CGPoint(x: x + half, y: bodyHeight),
+                      control1: CGPoint(x: x + half * 0.30, y: bounds.height),
+                      control2: CGPoint(x: x + half * 0.55, y: bodyHeight + Self.beakHeight * 0.15))
+        path.closeSubpath()
+        return path
+    }
+
+    override func layout() {
+        super.layout()
+        maskLayer.frame = bounds
+        maskLayer.path = cardPath()
+    }
+}
+
+/// Centred welcome-replay box at the foot of How to Use: highlights with
+/// the palette accent on hover (tracking active in inactive apps too).
+private final class WelcomeBoxView: NSView {
+    var onClick: (() -> Void)?
+    private var trackingArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        layer?.backgroundColor = Ink.accent.withAlphaComponent(0.18).cgColor
+        layer?.borderColor = Ink.accent.cgColor
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        layer?.backgroundColor = Ink.inset.cgColor
+        layer?.borderColor = Ink.stroke.cgColor
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return }
+        onClick?()
+    }
+}
+
 private enum Edge: String, CaseIterable {
     case left = "Left edge", top = "Top edge", right = "Right edge", bottom = "Bottom edge"
     var symbol: String {
@@ -616,9 +874,36 @@ private enum EdgeAction: String, CaseIterable {
     case off = "Off"
 
     /// Some actions only make sense with a horizontal swipe; app switching
-    /// is offered on the top and bottom edges only.
+    /// is offered on the top and bottom edges only. The one-shot actions
+    /// below are secondary-only: with no continuous adjustment to slide,
+    /// they belong to Option/hold input, not the primary slot.
     func isAvailable(on edge: Edge) -> Bool {
-        self != .appSwitcher || edge == .top || edge == .bottom
+        guard !isSecondaryOnly else { return false }
+        return self != .appSwitcher || edge == .top || edge == .bottom
+    }
+
+    /// One-shot actions fired once per touch; offered only as secondary
+    /// (Option/hold) actions. Cases stay in the enum so saved presets and
+    /// assignments still decode; load-time migration moves them over.
+    var isSecondaryOnly: Bool {
+        switch self {
+        case .nextWindow, .previousWindow, .snippet, .emoji, .dictation:
+            true
+        default:
+            false
+        }
+    }
+
+    /// The secondary action this primary maps to during load migration.
+    var secondaryEquivalent: SecondaryEdgeAction? {
+        switch self {
+        case .nextWindow: .nextWindow
+        case .previousWindow: .previousWindow
+        case .snippet: .pasteSnippet
+        case .emoji: .emojiPicker
+        case .dictation: .dictation
+        default: nil
+        }
     }
 
     /// One-shot actions fire once when the swipe claims the edge, then stay
@@ -648,21 +933,9 @@ private enum EdgeAction: String, CaseIterable {
         case .off: "minus"
         }
     }
-    var shortLabel: String {
-        switch self {
-        case .brightness: "Brightness"
-        case .keyboard: "Keyboard"
-        case .volume: "Volume"
-        case .media: "Media"
-        case .nextWindow: "Next Win"
-        case .previousWindow: "Prev Win"
-        case .snippet: "Snippet"
-        case .emoji: "Emoji"
-        case .dictation: "Dictation"
-        case .appSwitcher: "App Switch"
-        case .off: "Off"
-        }
-    }
+    /// Chips show the full action name — abbreviations like "Next Win"
+    /// read as unclear; the label truncates itself if the chip is narrow.
+    var shortLabel: String { rawValue }
 }
 
 /// What Option-held (or held-still) edge input does instead of the primary
@@ -678,6 +951,11 @@ private enum SecondaryEdgeAction: String, CaseIterable {
     case openApp = "Open App"
     case snapLeft = "Snap Window Left"
     case snapRight = "Snap Window Right"
+    case nextWindow = "Next Window"
+    case previousWindow = "Previous Window"
+    case pasteSnippet = "Paste Snippet"
+    case emojiPicker = "Emoji Picker"
+    case dictation = "Dictation"
 
     var symbol: String {
         switch self {
@@ -690,6 +968,11 @@ private enum SecondaryEdgeAction: String, CaseIterable {
         case .openApp: "app"
         case .snapLeft: "rectangle.lefthalf.inset.filled"
         case .snapRight: "rectangle.righthalf.inset.filled"
+        case .nextWindow: "arrow.right.square.fill"
+        case .previousWindow: "arrow.left.square.fill"
+        case .pasteSnippet: "doc.on.clipboard.fill"
+        case .emojiPicker: "face.smiling.fill"
+        case .dictation: "mic.fill"
         }
     }
 
@@ -705,6 +988,12 @@ private enum SecondaryEdgeAction: String, CaseIterable {
         case .openApp: "Open App"
         case .snapLeft: "Snap Left"
         case .snapRight: "Snap Right"
+        // Full names on the chip's hold row, matching the primary labels.
+        case .nextWindow: "Next Window"
+        case .previousWindow: "Previous Window"
+        case .pasteSnippet: "Paste Snippet"
+        case .emojiPicker: "Emoji Picker"
+        case .dictation: "Dictation"
         }
     }
 }
@@ -871,48 +1160,31 @@ private final class PointerEdgeMonitor {
 
 /// Practice-mode contact dots over the trackpad diagram. Points are
 /// normalized trackpad coordinates (0 at left/bottom, 1 at right/top),
-/// matching NSView's bottom-up drawing directly.
+/// matching NSView's bottom-up drawing directly. The system pointer is
+/// deliberately left visible: it is the screen cursor, the dots are the
+/// pad, and hiding it over the diagram made its position unknowable.
 private final class ContactOverlayView: NSView {
     var points: [CGPoint] = []
-    private var cursorHiddenByUs = false
+    /// Set by the app delegate to echo the surface that enabled practice;
+    /// the Esc hint appears only in a Practice mode session.
+    var captionText = "Practice mode · live touch · Esc to exit" {
+        didSet { needsDisplay = true }
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: bounds,
-                                       options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                       owner: self, userInfo: nil))
-    }
-
-    // In practice mode the finger dots are the cursor; hide the system
-    // pointer while it rests over the diagram so the two don't compete.
-    override func mouseEntered(with event: NSEvent) {
-        guard !isHidden, !cursorHiddenByUs else { return }
-        cursorHiddenByUs = true
-        NSCursor.hide()
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        restoreCursor()
-    }
-
-    func restoreCursor() {
-        guard cursorHiddenByUs else { return }
-        cursorHiddenByUs = false
-        NSCursor.unhide()
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         if isHidden == false {
-            let caption = "Practice mode · live touch"
+            let caption = captionText
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
                 .foregroundColor: Ink.muted
             ]
             let size = caption.size(withAttributes: attrs)
-            caption.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: bounds.height - 82),
+            // Just below the centred "Edges adjust · corners act" stack, so
+            // the caption shares its centre line instead of colliding with
+            // the top edge chip.
+            caption.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: bounds.height / 2 - 40),
                          withAttributes: attrs)
         }
         for point in points {
@@ -1051,6 +1323,47 @@ private final class HoverButton: NSButton {
     // buttons even with the tracking-area order fixed, so the bubble is
     // drawn manually: one panel for every chip and pill, shown after a
     // short hover delay and hidden on exit or click.
+    //
+    // The system tooltip is suppressed outright: with a real mouse it
+    // timed in alongside the manual bubble, and over the bottom chips
+    // both one-line descriptions landed in the same band under the
+    // trackpad and overlapped. The manual panel is now the only tooltip.
+    //
+    // Suppressing via the setter alone was not enough (still overlapped):
+    // AppKit installs its tooltip tracking area by reading the `toolTip`
+    // getter, so returning the bubble text there re-enabled the system
+    // tooltip. The getter now returns nil; assignments are stored in
+    // `bubbleText`, which `scheduleTip` reads directly.
+    private var bubbleText: String?
+
+    override var toolTip: String? {
+        get { nil }
+        set {
+            bubbleText = newValue
+            super.toolTip = nil
+        }
+    }
+
+    /// Diagram chips set this: a click while EdgePilot is inactive only
+    /// brings the window forward — it must not open the action popover
+    /// (the next click, with the window already front, works normally).
+    var firstClickActivatesOnly = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        firstClickActivatesOnly ? false : super.acceptsFirstMouse(for: event)
+    }
+
+    // Activation-landing suppression: when the window becomes key with
+    // the cursor already over a chip, AppKit synthesizes mouseEntered
+    // for that chip. That landing must not raise the description pill
+    // either — only the first entered after activation is suppressed;
+    // leaving and re-entering (or entering later) behaves normally.
+    private static var landingSuppressionArmed = false
+    private var enteredDuringLanding = false
+
+    static func beginLandingSuppression() { landingSuppressionArmed = true }
+    static func endLandingSuppression() { landingSuppressionArmed = false }
+
     private static var tipPanel: NSPanel?
     private static var tipLabel: NSTextField?
     private static var tipGeneration = 0
@@ -1061,13 +1374,13 @@ private final class HoverButton: NSButton {
     }
 
     private func scheduleTip() {
-        guard let text = toolTip, !text.isEmpty, window != nil else { return }
+        guard let text = bubbleText, !text.isEmpty, window != nil else { return }
         Self.tipGeneration += 1
         let token = Self.tipGeneration
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
             guard !Task.isCancelled, let self, Self.tipGeneration == token,
-                  self.window != nil, self.toolTip == text else { return }
+                  self.window != nil, self.bubbleText == text else { return }
             Self.showTipPanel(text, for: self)
         }
     }
@@ -1088,7 +1401,8 @@ private final class HoverButton: NSButton {
             root.autoresizingMask = [.width, .height]
             panel.contentView = root
             let label = NSTextField(labelWithString: "")
-            label.font = Ink.type(11, .medium)
+            label.font = Ink.type(15, .semibold)
+            label.alignment = .center
             label.lineBreakMode = .byWordWrapping
             label.cell?.wraps = true
             label.translatesAutoresizingMaskIntoConstraints = false
@@ -1103,26 +1417,68 @@ private final class HoverButton: NSButton {
         }
         guard let tipPanel, let tipLabel else { return }
         tipLabel.stringValue = text
+        tipLabel.font = Ink.type(15, .semibold)
         tipLabel.textColor = Ink.hudText
         tipPanel.contentView?.needsDisplay = true
-        let attributes: [NSAttributedString.Key: Any] = [.font: Ink.type(11, .medium)]
-        let maxTextWidth: CGFloat = 280
+        let attributes: [NSAttributedString.Key: Any] = [.font: Ink.type(15, .semibold)]
         let singleLine = (text as NSString).size(withAttributes: attributes)
-        let wrapped = (text as NSString).boundingRect(
-            with: NSSize(width: maxTextWidth, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin])
-        let size = NSSize(width: ceil(min(singleLine.width, maxTextWidth)) + 24,
-                          height: ceil(wrapped.height) + 16)
+        // Uniform minimum width: an edge whose secondary is Off has the
+        // shortest bubble text (no hold clause), and its pill must not
+        // come out narrower than the corner/edge bubbles around it. The
+        // height stays single-line, so every bubble keeps the same
+        // height and fits inside the bottom band.
+        let size = NSSize(width: max(430, ceil(singleLine.width) + 24),
+                          height: ceil(singleLine.height) + 16)
         // convert(to: nil) yields window coordinates, not screen ones;
         // convertToScreen puts the bubble directly under the chip instead
         // of offset by the window's origin.
         let buttonRect = window.convertToScreen(button.convert(button.bounds, to: nil))
+        // Diagram chips bubble just under the inner surface, centred in
+        // the band between the surface's bottom border and the outer
+        // panel border. Other buttons (the pills below the panel) keep
+        // the bubble under themselves.
+        var surfaceRect: NSRect?
+        var panelRect: NSRect?
+        var ancestor: NSView? = button
+        while let view = ancestor {
+            if surfaceRect == nil, view is GradientSurface {
+                surfaceRect = window.convertToScreen(view.convert(view.bounds, to: nil))
+            }
+            if view.identifier?.rawValue == "trackpadMapPanel" {
+                panelRect = window.convertToScreen(view.convert(view.bounds, to: nil))
+                break
+            }
+            ancestor = view.superview
+        }
+        let anchorRect = surfaceRect ?? panelRect ?? buttonRect
         let visible = screen.visibleFrame
-        let x = min(max(buttonRect.midX - size.width / 2, visible.minX + 6),
-                    max(visible.minX + 6, visible.maxX - size.width - 6))
-        var y = buttonRect.minY - size.height - 6
-        if y < visible.minY + 6 { y = buttonRect.maxY + 6 }
-        tipPanel.setFrame(NSRect(origin: NSPoint(x: x, y: y), size: size), display: true)
+        // Centre on the anchor using the panel's actual frame: AppKit can
+        // grow/shrink it past the requested size (content minimums), which
+        // shifts the bubble off-centre if the origin is computed from a
+        // stale height. Freeze the size and recentre until the frame is
+        // stable, so the final origin is computed from the final height.
+        tipPanel.contentMinSize = size
+        tipPanel.contentMaxSize = size
+        tipPanel.setFrame(NSRect(origin: .zero, size: size), display: true)
+        for _ in 0..<6 {
+            var frame = tipPanel.frame
+            frame.origin.x = min(max(anchorRect.midX - frame.width / 2, visible.minX + 6),
+                                 max(visible.minX + 6, visible.maxX - frame.width - 6))
+            // Diagram bubbles sit centred in the band between the inner
+            // surface border and the outer panel border, equidistant from
+            // both. The +0.5 centres between the drawn border lines (each
+            // inset 0.5 pt inside its bounds), not the bounds edges.
+            // Other buttons keep the bubble just under themselves.
+            if let surfaceRect, let panelRect {
+                frame.origin.y = (surfaceRect.minY + panelRect.minY) / 2 + 0.5 - frame.height / 2
+            } else {
+                var y = anchorRect.minY - frame.height - 7
+                if y < visible.minY + 6 { y = anchorRect.maxY + 8 }
+                frame.origin.y = y
+            }
+            tipPanel.setFrame(frame, display: true)
+            if tipPanel.frame.size == frame.size, tipPanel.frame.origin == frame.origin { break }
+        }
         tipPanel.orderFrontRegardless()
     }
 
@@ -1155,10 +1511,16 @@ private final class HoverButton: NSButton {
             layer.shadowRadius = 10
             layer.shadowOffset = .zero
         }
+        if Self.landingSuppressionArmed {
+            Self.landingSuppressionArmed = false
+            enteredDuringLanding = true
+            return
+        }
         scheduleTip()
     }
 
     override func mouseExited(with event: NSEvent) {
+        enteredDuringLanding = false
         Self.hideTipPanel()
         guard let layer else { return }
         layer.shadowOpacity = 0
@@ -1213,6 +1575,7 @@ private final class LevelHUD {
             panel.hidesOnDeactivate = false
             let root = HUDCardView(frame: NSRect(origin: .zero, size: NSSize(width: 56, height: 56)))
             root.autoresizingMask = [.width, .height]
+            root.wantsLayer = true
             panel.contentView = root
             let icon = NSImageView()
             icon.imageScaling = .scaleProportionallyDown
@@ -1232,12 +1595,49 @@ private final class LevelHUD {
         let token = badgeGeneration
         badgeIconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         badgeIconView.contentTintColor = Ink.accent
+        let wasVisible = badgePanel.isVisible
         if let screen = Self.screenForCursor() {
             badgePanel.setFrameOrigin(Self.edgeOrigin(for: badgePanel.frame.size,
                                                      position: position, on: screen))
         }
         badgePanel.alphaValue = 1
         badgePanel.orderFrontRegardless()
+        // Slide in from the edge with a soft spring + fade on fresh shows.
+        // A repeat while the badge is still up (rapid re-toggles, e.g.
+        // Dark Mode every half second) only swaps the icon in place:
+        // restarting the spring re-offsets the badge every time, so the
+        // second reaction visibly jumps out of its space.
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+           let layer = badgePanel.contentView?.layer {
+            layer.removeAnimation(forKey: "hudInTransform")
+            layer.removeAnimation(forKey: "hudInOpacity")
+            if wasVisible {
+                // Repeat while visible: animations removed above, none
+                // re-added — the badge stays exactly where it is.
+            } else {
+            let offsetX: CGFloat
+            let offsetY: CGFloat
+            switch position {
+            case .left: offsetX = -8; offsetY = 0
+            case .right: offsetX = 8; offsetY = 0
+            case .top: offsetX = 0; offsetY = 8
+            case .bottom: offsetX = 0; offsetY = -8
+            }
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.fromValue = CATransform3DMakeTranslation(offsetX, offsetY, 0)
+            spring.toValue = CATransform3DIdentity
+            spring.damping = 28 // ≈0.8 damping ratio at stiffness 300, mass 1
+            spring.stiffness = 300
+            spring.mass = 1
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.18
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(spring, forKey: "hudInTransform")
+            layer.add(fade, forKey: "hudInOpacity")
+            }
+        }
         badgeHideTask?.cancel()
         badgeHideTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
@@ -1342,6 +1742,7 @@ private final class LevelHUD {
         let maximumWidth: CGFloat = wantsHorizontal ? 150 : 56
         valueWidthConstraint?.constant = min(maximumWidth, max(minimumWidth, longestLine + 6))
 
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         fillConstraint?.isActive = false
         let constraint: NSLayoutConstraint
         if wantsHorizontal {
@@ -1362,8 +1763,32 @@ private final class LevelHUD {
                                                  position: position, on: screen))
         }
         panel.contentView?.needsDisplay = true
-        panel.displayIfNeeded()
+        // Fresh show: grow/fade in from 0.96. Repeat shows: the fill tweens
+        // from its current presentation value (animator layout), so rapid
+        // further swipes retarget smoothly instead of snapping.
+        let wasVisible = panel.isVisible
         panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = reduceMotion ? 0 : 0.14
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.contentView?.animator().layoutSubtreeIfNeeded()
+        })
+        if !wasVisible, !reduceMotion, let layer = panel.contentView?.layer {
+            layer.removeAnimation(forKey: "hudIn")
+            layer.removeAnimation(forKey: "hudInScale")
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.12
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            let scale = CABasicAnimation(keyPath: "transform")
+            scale.fromValue = CATransform3DMakeScale(0.96, 0.96, 1)
+            scale.toValue = CATransform3DIdentity
+            scale.duration = 0.12
+            scale.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(fade, forKey: "hudIn")
+            layer.add(scale, forKey: "hudInScale")
+        }
 
         if heldEdges.isEmpty {
             scheduleHide()
@@ -1450,6 +1875,7 @@ private final class LevelHUD {
 
         let root = HUDCardView(frame: NSRect(origin: .zero, size: size))
         root.autoresizingMask = [.width, .height]
+        root.wantsLayer = true
         panel.contentView = root
 
         let icon = NSImageView()
@@ -1662,16 +2088,49 @@ private final class InputHUD {
         applyTheme()
 
         let cursorScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+        var origin: NSPoint?
         if let screen = cursorScreen ?? NSScreen.main ?? NSScreen.screens.first {
             let visible = screen.visibleFrame
             let margin: CGFloat = 16
-            panel.setFrameOrigin(NSPoint(
+            origin = NSPoint(
                 x: visible.maxX - panel.frame.width - margin,
                 y: visible.maxY - panel.frame.height - 60
-            ))
+            )
         }
-        panel.alphaValue = 1
+        let wasVisible = panel.isVisible
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if let origin {
+            if reduceMotion {
+                panel.setFrameOrigin(origin)
+                panel.alphaValue = 1
+            } else if wasVisible {
+                // Re-show mid-entrance (e.g. toggling input back off
+                // within the 220 ms slide-in): retarget from the current
+                // presentation position instead of snapping to the
+                // resting origin, which read as a sudden downward jump.
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.15
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    panel.animator().alphaValue = 1
+                    panel.animator().setFrameOrigin(origin)
+                })
+            } else {
+                // Slide down 8 pt from above the top edge while fading in.
+                panel.setFrameOrigin(NSPoint(x: origin.x, y: origin.y + 8))
+                panel.alphaValue = 0
+            }
+        } else {
+            panel.alphaValue = 1
+        }
         panel.orderFrontRegardless()
+        if !wasVisible, !reduceMotion, let origin {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+                panel.animator().setFrameOrigin(origin)
+            })
+        }
 
         hideTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.3))
@@ -1837,11 +2296,21 @@ private final class ThemedDialogPanel: NSPanel {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate, NSTextFieldDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate, NSTextFieldDelegate {
     private var window: NSWindow!
     private var statusItem: NSStatusItem?
     private var statusMenuTitleView: StatusMenuTitleView?
     private var statusMenuTilesView: StatusMenuTilesView?
+    private var statusDropdown: StatusDropdownPanel?
+    private var statusDropdownMaterial: StatusDropdownMaterial?
+    /// Wrapper layer carrying the dropdown's shaped shadow.
+    private var statusDropdownShadowLayer: CALayer?
+    /// Accent tint overlay between the menu glass and its content.
+    private var statusDropdownTintView: NSView?
+    private var statusDropdownOpen = false
+    private var practiceRow: StatusMenuRow?
+    private var dropdownGlobalMonitor: Any?
+    private var dropdownLocalMonitor: Any?
     private var selectedPage = "Trackpad"
     /// Whether the Settings Appearance card is showing the Screen Recording
     /// warning for an unreadable wallpaper; used to refresh the row when the
@@ -1883,7 +2352,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var accessibilityStatus: NSTextField?
     private var inputMonitoringStatus: NSTextField?
     private var launchAtLoginToggle: NSControl?
-    private var practiceMenuItem: NSMenuItem?
     private var currentBrightness = 0.5
     private var currentVolume = 0.5
     private var currentKeyboard = 0.5
@@ -1921,6 +2389,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var autoOffButtons: [NSButton] = []
     private var zoneReadouts: [Int: NSTextField] = [:]
     private var contactOverlay: ContactOverlayView?
+    /// True while the real pointer is parked for a practice gesture.
+    private var practiceCursorFrozen = false
+    /// Name of the surface that last toggled practice ("Practice mode" on
+    /// Trackpad/menu, "Gesture preview" on the Gestures page), so feedback
+    /// echoes the control that was used. The state itself is one flag.
+    private var practiceSourceName = "Practice mode"
+    private var practiceEscapeMonitor: Any?
+    /// True only in a Practice mode session (Trackpad pill / menu bar):
+    /// the whole-session parking and Esc exit belong to that surface.
+    /// Gesture preview (Gestures-page switch) freezes per action only.
+    private var practiceSessionActive: Bool {
+        practiceModeEnabled && practiceSourceName == "Practice mode"
+    }
+
+    /// Gesture preview rehearsing with real input off: per-action freeze
+    /// only (edge presence / corner zone), never session parking.
+    private var gesturePreviewOnlyActive: Bool {
+        practiceModeEnabled && practiceSourceName == "Gesture preview"
+            && !inputEnabled && !usingPointerFallback
+    }
+
+    private var practiceCaptionText: String {
+        practiceSessionActive
+            ? "Practice mode · live touch · Esc to exit"
+            : "\(practiceSourceName) · live touch"
+    }
+
     private var trackpadPresetsButton: NSButton?
     private var cornerTapSingleButton: NSButton?
     private var cornerTapDoubleButton: NSButton?
@@ -2003,9 +2498,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// identity). The file URL alone is Space-invariant, so keying by Space
     /// is what keeps the palette matched to the picture actually showing.
     private var lastSampleFileBySpace: [UInt64: String] = [:]
+    /// Palette seed last sampled for each Space. Returning to a Space whose
+    /// picture is unchanged reapplies this instead of capturing again, so
+    /// back-and-forth switches settle instantly. Memory only: a relaunch
+    /// samples afresh.
+    private var wallpaperSeedBySpace: [UInt64: WallpaperPaletteSeed] = [:]
+    /// Space seen by the last identity-watcher tick. A Space switch shows a
+    /// static picture, so it can skip the crossfade settle wait that an
+    /// in-place picture edit needs.
+    private var lastWallpaperIdentitySpace: UInt64?
     /// The seed behind `Ink.wallpaper`, kept so a repeated sample does not
     /// rebuild the window for an invisible jitter.
     private var lastWallpaperSeed: WallpaperPaletteSeed?
+    /// Palette changed while EdgePilot was not the active app (or its window
+    /// was on another Space). Rebuilding then made the window jump forward
+    /// during a Space swipe, so the rebuild waits for activation.
+    private var windowPaletteStale = false
+    /// Coalesces rapid palette rebuilds; only the latest may cross-dissolve.
+    private var paletteGeneration = 0
+    private var paletteSnapshotView: NSImageView?
+    /// When the current Space was entered. A palette applied just after a
+    /// switch is snapped in rather than faded: the window has only just
+    /// appeared, so a fade reads as the window vanishing for half a second.
+    private var lastSpaceChange = Date.distantPast
     /// Picture identity behind the stored palette, so a launch with an
     /// unchanged wallpaper can reuse it without capturing the screen (the
     /// capture is what shows the purple Screen Recording dot at startup).
@@ -2023,7 +2538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     /// Whether the desktop picture differs per Space. Only then does Auto
-    /// need its 20 s sampling timer (macOS posts no per-Space wallpaper
+    /// need its 10 s sampling timer (macOS posts no per-Space wallpaper
     /// notification here); with one picture everywhere, sampling on launch,
     /// activation, wake, and wallpaper change is enough and the periodic
     /// screenshots stop. Unset defaults to true (previous behaviour).
@@ -2108,6 +2623,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 }
             }
         }
+        // One-shot actions (Next/Previous Window, Snippet, Emoji, Dictation)
+        // are secondary-only now: an edge still carrying one as primary
+        // moves it to Secondary (unless the edge already has an explicit
+        // secondary) and falls back to the edge's default primary.
+        let defaultPrimary: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
+        for edge in Edge.allCases {
+            guard let primary = assignments[edge], primary.isSecondaryOnly else { continue }
+            if secondaryAssignments[edge] == nil, let secondary = primary.secondaryEquivalent {
+                secondaryAssignments[edge] = secondary
+            }
+            assignments[edge] = defaultPrimary[edge] ?? .off
+            Log.lifecycle("Edge \(edge.rawValue): \(primary.rawValue) moved to Secondary (one-shot actions are secondary-only)")
+        }
+        persistSecondaryAssignments()
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgePilotCornerActions")
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) }), forKey: "edgePilotCornerApps")
@@ -2182,7 +2711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         Log.lifecycle("Launched \(version) from \(Bundle.main.bundlePath); brightness \(currentBrightness), volume \(currentVolume)")
         Log.lifecycle("Accessibility \(AXIsProcessTrusted()); Screen Recording \(CGPreflightScreenCaptureAccess())")
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 748),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         // The window is reused when the user reopens the app from the Dock
@@ -2194,7 +2723,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = true
         // Like System Settings, the green button is a vertical zoom, not a
-        // full-screen button. Wide full screen left the 640 pt trackpad map
+        // full-screen button. Wide full screen left the 700 pt trackpad map
         // stranded in empty space, so the window stays at the user's width.
         window.collectionBehavior.insert(.fullScreenNone)
         window.delegate = self
@@ -2202,13 +2731,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // the same choice through Ink.
         window.appearance = NSAppearance(named: AppTheme.current.appearance)
         window.backgroundColor = Ink.background
-        window.minSize = NSSize(width: 980, height: 640)
+        window.minSize = NSSize(width: 1100, height: 640)
         // Width is locked at the default: no horizontal resizing at all
         // (min == max), so neither dragging nor opening a page (whose
         // fitting width once stretched the window) can widen the app.
         // Vertical resizing stays free.
-        window.maxSize = NSSize(width: 980, height: 10000)
+        window.maxSize = NSSize(width: 1100, height: 10000)
         buildWindow()
+        lastSettledWindowSize = currentCGWindowSize() ?? window.frame.size
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(activeApplicationChanged(_:)),
@@ -2238,6 +2768,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             name: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil
         )
+        // Occlusion-visible fires at transition start, well before the
+        // Space notification, so the demote poll can start there.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowOcclusionChanged(_:)),
+            name: NSWindow.didChangeOcclusionStateNotification,
+            object: window
+        )
         rawTouchMonitor.onDelta = { [weak self] edgeName, delta in
             DispatchQueue.main.async {
                 guard let self, let edge = Edge(rawValue: edgeName) else { return }
@@ -2256,6 +2794,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 self.cursorGuard.suppressing = active && !self.usingPointerFallback
                 if active && !self.usingPointerFallback {
                     self.cursorGuard.freeze()
+                } else if self.practiceSessionActive && !self.inputEnabled && !self.usingPointerFallback {
+                    // Whole-session Practice parking owns the freeze; the
+                    // edge-lift release would hand the pointer back mid-session.
+                    // (Gesture preview releases here: per-action freeze only.)
                 } else {
                     self.cursorGuard.release()
                 }
@@ -2328,12 +2870,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 // The hero shows only its demo dot; practice dots appear
                 // only on the Trackpad page, and only for a single finger —
                 // gestures are single-finger, so multi-touch shows nothing.
-                guard self.practiceModeEnabled, !self.showingWelcome,
-                      let overlay = self.contactOverlay else { return }
-                overlay.points = points.count == 1
-                    ? points.map { CGPoint(x: $0.x, y: $0.y) }
-                    : []
-                overlay.needsDisplay = true
+                let practiceVisible = self.practiceModeEnabled && !self.showingWelcome
+                    && self.window.isKeyWindow
+                if self.practiceModeEnabled, !self.showingWelcome,
+                   let overlay = self.contactOverlay {
+                    overlay.points = points.count == 1
+                        ? points.map { CGPoint(x: $0.x, y: $0.y) }
+                        : []
+                    overlay.needsDisplay = true
+                }
+                self.updatePracticeCursor(points: points, active: practiceVisible)
             }
         }
         window.center()
@@ -2375,7 +2921,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 let storedIdentity = UserDefaults.standard.string(
                     forKey: Self.wallpaperSampleIdentityKey)
                 if !wallpapersPerSpace, let identity,
-                   WallpaperPaletteSeed.load() != nil, identity == storedIdentity {
+                   WallpaperPaletteSeed.load() != nil,
+                   WallpaperTheme.identityMatches(identity, storedIdentity) {
                     lastSampleFileBySpace[WallpaperTheme.activeSpaceID()] = identity
                     lastWallpaperSamplePermission = CGPreflightScreenCaptureAccess()
                     Log.lifecycle("Wallpaper theme: launch sample skipped (picture unchanged)")
@@ -2391,6 +2938,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             // restore its monitor even when input starts off.
             startPracticeMonitoring()
         }
+        // Practice restored from defaults never went through a toggle, so
+        // arm its Escape exit here.
+        setPracticeEscapeMonitorEnabled(practiceSessionActive)
     }
 
     /// Turns input off after the configured idle interval. Any applied
@@ -2414,24 +2964,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        restoreTransitionWindow()
         refreshAppearanceNow()
+        // The cursor may already sit over a chip: that synthesized entry
+        // must not raise its description pill (see HoverButton).
+        if (notification.object as? NSWindow) === window {
+            HoverButton.beginLandingSuppression()
+        }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        // Losing the key window (another app, dialog, popover) hands the
+        // pointer back; the next practice touch parks it again.
+        setPracticeCursorFrozen(false)
+        if (notification.object as? NSWindow) === window {
+            HoverButton.endLandingSuppression()
+        }
     }
 
     /// Applies the current palette to every long-lived surface. Cheap enough
     /// to call on focus changes; it does not rebuild the window.
     private func refreshAppearanceNow() {
         let appearance = NSAppearance(named: AppTheme.current.appearance)
-        NSApp.appearance = appearance
-        window?.appearance = appearance
+        // Assigning an equal appearance still invalidates every window, and
+        // this runs on every Space change; only write when it differs.
+        if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
+        if window?.appearance?.name != appearance?.name { window?.appearance = appearance }
         levelHUD.applyTheme()
         inputHUD.applyTheme()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        restoreTransitionWindow()
         // Leaving a full-screen app (or waking) can make AppKit re-read the
         // system appearance before the wallpaper sample resolves. Re-pin the
         // palette first, so the window and HUD never flash black/white.
         refreshAppearanceNow()
+        // A palette change that arrived while another app was frontmost was
+        // held back to avoid a window flash; apply it now that we're active.
+        if windowPaletteStale {
+            rebuildWindowForPalette(note: "Wallpaper palette applied on activation")
+        }
         updateInputStatus()
         // Returning from the Screen Recording prompt (or from changing the
         // wallpaper in System Settings) is the usual moment Auto can resolve.
@@ -2453,57 +3026,281 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        setPracticeCursorFrozen(false)
+    }
+
     private func makeStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = statusImage()
-        let menu = NSMenu()
-        menu.delegate = self
+        // The status item opens our own dropdown panel instead of a system
+        // menu; see StatusDropdownPanel for why.
+        item.button?.target = self
+        item.button?.action = #selector(statusItemClicked)
+        statusItem = item
 
         // Title + switch, then the page tiles. Both are custom views so the
         // dropdown reads as EdgePilot's own surface rather than a bare list.
-        let titleItem = NSMenuItem()
-        let titleView = StatusMenuTitleView(width: 288)
+        let titleView = StatusMenuTitleView(width: StatusDropdownView.preferredWidth)
         titleView.onToggle = { [weak self] on in self?.setInputFromMenu(on) }
-        titleItem.view = titleView
-        menu.addItem(titleItem)
         statusMenuTitleView = titleView
 
-        let tilesItem = NSMenuItem()
-        let tilesView = StatusMenuTilesView(width: 288)
-        tilesView.onSelect = { [weak self] page in self?.showPageFromMenu(page) }
-        tilesItem.view = tilesView
-        menu.addItem(tilesItem)
+        let tilesView = StatusMenuTilesView(width: StatusDropdownView.preferredWidth)
+        tilesView.onSelect = { [weak self] page in
+            self?.hideStatusDropdown()
+            self?.showPageFromMenu(page)
+        }
         statusMenuTilesView = tilesView
 
-        menu.addItem(.separator())
-        let practice = menu.addItem(withTitle: "Practice mode",
-                                    action: #selector(togglePracticeFromMenu),
-                                    keyEquivalent: "")
-        practice.target = self
-        practice.image = NSImage(systemSymbolName: "hand.tap", accessibilityDescription: nil)
-        practiceMenuItem = practice
-        let open = menu.addItem(withTitle: "Open EdgePilot",
-                                action: #selector(openMainWindow),
-                                keyEquivalent: "o")
-        open.target = self
-        let about = menu.addItem(withTitle: "About EdgePilot",
-                                 action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
-                                 keyEquivalent: "")
-        about.target = NSApp
-        menu.addItem(.separator())
-        let quit = menu.addItem(withTitle: "Quit EdgePilot",
-                                action: #selector(NSApplication.terminate(_:)),
-                                keyEquivalent: "q")
-        quit.target = NSApp
-        item.menu = menu
-        statusItem = item
+        let dropdown = StatusDropdownView(titleView: titleView, tilesView: tilesView)
+        dropdown.onTogglePractice = { [weak self] in
+            self?.hideStatusDropdown()
+            self?.togglePracticeFromMenu()
+        }
+        dropdown.onOpen = { [weak self] in
+            self?.hideStatusDropdown()
+            self?.openMainWindow()
+        }
+        dropdown.onAbout = { [weak self] in
+            self?.hideStatusDropdown()
+            NSApp.orderFrontStandardAboutPanel(nil)
+        }
+        dropdown.onQuit = { [weak self] in
+            self?.hideStatusDropdown()
+            NSApp.terminate(nil)
+        }
+        practiceRow = dropdown.practiceRow
+
+        let cardSize = NSSize(width: dropdown.bounds.width,
+                              height: dropdown.bounds.height + StatusDropdownMaterial.beakHeight)
+        let margins = StatusDropdownMaterial.shadowMargin
+        let panelSize = NSSize(width: cardSize.width + margins.left + margins.right,
+                               height: cardSize.height + margins.top + margins.bottom)
+        let panel = StatusDropdownPanel(contentRect: NSRect(origin: .zero, size: panelSize))
+        let material = StatusDropdownMaterial(frame: NSRect(
+            x: margins.left, y: margins.bottom, width: cardSize.width, height: cardSize.height))
+        material.material = .menu
+        // Sample the material's own appearance rather than the backdrop:
+        // behindWindow glass turns dark when a dark app is behind the panel,
+        // while the palette-pinned labels stay dark, so the dropdown became
+        // unreadable over a full-screen video. withinWindow keeps the glass
+        // consistent with the appearance the text resolves against.
+        material.blendingMode = .withinWindow
+        material.state = .active
+        dropdown.frame = NSRect(x: margins.left, y: margins.bottom,
+                                width: cardSize.width,
+                                height: dropdown.bounds.height)
+        // Palette tint between glass and content. It lives in the wrapper
+        // (above the material, below the dropdown) with its own card mask:
+        // inside the material hierarchy the tint rides the vibrancy
+        // emphasis and visibly strengthens only when the app activates
+        // (e.g. after clicking a row), which read as "tint appears late".
+        let tintView = NSView(frame: NSRect(x: margins.left, y: margins.bottom,
+                                            width: cardSize.width, height: cardSize.height))
+        tintView.wantsLayer = true
+        let tintMask = CAShapeLayer()
+        tintMask.fillColor = NSColor.black.cgColor
+        tintMask.frame = tintView.bounds
+        tintView.layer?.mask = tintMask
+        statusDropdownTintView = tintView
+        // The shadow lives on a plain wrapper's layer (path = card+beak):
+        // the material's own layer is masked, and a mask would clip the
+        // shadow with it. The wrapper also avoids the contentView frame
+        // reset entirely — it fills the panel, the material stays inset.
+        let wrapper = NSView(frame: NSRect(origin: .zero, size: panelSize))
+        wrapper.wantsLayer = true
+        wrapper.layer?.shadowColor = NSColor.black.cgColor
+        wrapper.layer?.shadowOpacity = 0.32
+        wrapper.layer?.shadowRadius = 14
+        wrapper.layer?.shadowOffset = CGSize(width: 0, height: -3)
+        wrapper.addSubview(material)
+        wrapper.addSubview(tintView)
+        wrapper.addSubview(dropdown)
+        panel.contentView = wrapper
+        statusDropdown = panel
+        statusDropdownMaterial = material
+        statusDropdownShadowLayer = wrapper.layer
+        updateDropdownTint()
+
         updateStatusItem()
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
-        guard menu === statusItem?.menu else { return }
-        statusMenuTilesView?.setSelectedPage("")
+    @objc private func statusItemClicked() {
+        if statusDropdownOpen {
+            hideStatusDropdown()
+        } else {
+            showStatusDropdown()
+        }
+    }
+
+    private func showStatusDropdown() {
+        guard let panel = statusDropdown,
+              let material = statusDropdownMaterial,
+              let button = statusItem?.button,
+              let buttonWindow = button.window else { return }
+        // Refresh first so the practice row and the switch match live state.
         updateStatusItem()
+        statusMenuTilesView?.setSelectedPage("")
+        let onScreen = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let margins = StatusDropdownMaterial.shadowMargin
+        var frame = panel.frame
+        // Centred on the icon, like the edge/corner popovers. The left and
+        // right margins are equal, so centring the panel centres the card;
+        // vertically the card's top (beak tip) sits 6 pt below the icon.
+        frame.origin = NSPoint(x: onScreen.midX - frame.width / 2,
+                               y: onScreen.minY - 6 - frame.height + margins.top)
+        if let visible = (buttonWindow.screen ?? NSScreen.main)?.visibleFrame {
+            let margin: CGFloat = 6
+            frame.origin.x = min(max(frame.origin.x, visible.minX + margin),
+                                 visible.maxX - frame.width - margin)
+            frame.origin.y = max(frame.origin.y, visible.minY + margin)
+        }
+        // The beak points at the icon even after the panel is nudged inward
+        // to stay on screen; the material keeps it clear of the corners.
+        material.beakCenterX = onScreen.midX - frame.origin.x - margins.left
+        material.layoutSubtreeIfNeeded()
+        // Point the shaped shadow and tint mask at the card's current
+        // beak position.
+        if let shadowLayer = statusDropdownShadowLayer {
+            var offset = CGAffineTransform(translationX: margins.left, y: margins.bottom)
+            shadowLayer.shadowPath = material.cardPath().copy(using: &offset)
+        }
+        if let tintMask = statusDropdownTintView?.layer?.mask as? CAShapeLayer {
+            tintMask.path = material.cardPath()
+        }
+        // Re-apply the tint on every open so it always reflects the current
+        // palette (creation/first-open can precede the first palette sample).
+        updateDropdownTint()
+        panel.setFrame(frame, display: true)
+        // A close may still be fading out; put it back to full opacity
+        // immediately rather than letting the old fade win.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            panel.animator().alphaValue = 1
+        }
+        panel.orderFrontRegardless()
+        statusDropdownOpen = true
+        animateStatusDropdownIn()
+        beginDropdownMonitors()
+    }
+
+    private func hideStatusDropdown() {
+        endDropdownMonitors()
+        guard let panel = statusDropdown, panel.isVisible else { return }
+        statusDropdownOpen = false
+        statusDropdownMaterial?.layer?.removeAnimation(forKey: "dropIn")
+        statusDropdownShadowLayer?.removeAnimation(forKey: "dropIn")
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+            return
+        }
+        // Fade the window, not just its content layer. The layer fade left the
+        // window shadow at full strength and then cut it off at `orderOut`,
+        // which is the pop at the end of the close; window alpha takes the
+        // shadow with it.
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.13
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            guard let self, !self.statusDropdownOpen else { return }
+            self.statusDropdown?.orderOut(nil)
+            self.statusDropdown?.alphaValue = 1
+        })
+    }
+
+    /// Grows out of the beak and fades in, the same motion an NSPopover uses
+    /// for the edge/corner popovers.
+    private func animateStatusDropdownIn() {
+        guard let material = statusDropdownMaterial,
+              let layer = material.layer else { return }
+        layer.removeAnimation(forKey: "dropOut")
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let beak = material.beakOrigin
+        // CALayer applies `transform` around the anchor point, so express the
+        // beak in that space before composing translate/scale/translate.
+        let anchor = CGPoint(x: material.bounds.width * layer.anchorPoint.x,
+                             y: material.bounds.height * layer.anchorPoint.y)
+        let offset = CGPoint(x: beak.x - anchor.x, y: beak.y - anchor.y)
+        var transform = CATransform3DMakeTranslation(offset.x, offset.y, 0)
+        transform = CATransform3DScale(transform, 0.96, 0.96, 1)
+        transform = CATransform3DTranslate(transform, -offset.x, -offset.y, 0)
+        let scale = CABasicAnimation(keyPath: "transform")
+        scale.fromValue = NSValue(caTransform3D: transform)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        let group = CAAnimationGroup()
+        group.animations = [scale, fade]
+        group.duration = 0.16
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(group, forKey: "dropIn")
+        // The shaped shadow lives on the wrapper layer; fade it in sync so
+        // it never appears ahead of the card.
+        if let shadowLayer = statusDropdownShadowLayer {
+            let shadowFade = CABasicAnimation(keyPath: "opacity")
+            shadowFade.fromValue = 0
+            shadowFade.duration = 0.16
+            shadowFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            shadowLayer.add(shadowFade, forKey: "dropIn")
+        }
+    }
+
+    private func beginDropdownMonitors() {
+        endDropdownMonitors()
+        // A click in any other app dismisses, like a real menu — except on
+        // the status icon itself, which toggles in `statusItemClicked`.
+        // The global monitor runs before the item's action, so hiding there
+        // would flip the open flag and turn a close-click into a re-open.
+        dropdownGlobalMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self else { return }
+                if let button = self.statusItem?.button, let buttonWindow = button.window {
+                    let frame = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+                    let location = NSEvent.mouseLocation
+                    if frame.contains(location) { return }
+                    // With the menu bar auto-hidden (full screen), the
+                    // button's window slides off-screen and its converted
+                    // frame no longer covers the click. Menu-bar clicks
+                    // are always in the top strip of that screen, so widen
+                    // the exemption to the strip at the button's x-range.
+                    if let screen = buttonWindow.screen ?? NSScreen.main,
+                       location.x >= frame.minX - 4, location.x <= frame.maxX + 4,
+                       location.y >= screen.frame.maxY - 44 { return }
+                }
+                DispatchQueue.main.async { self.hideStatusDropdown() }
+            }
+        dropdownLocalMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+                guard let self, let panel = self.statusDropdown, panel.isVisible else {
+                    return event
+                }
+                if event.type == .keyDown {
+                    if event.keyCode == 53 { self.hideStatusDropdown(); return nil }
+                    return event
+                }
+                if event.window === panel { return event }
+                // The icon toggles the dropdown itself in `statusItemClicked`.
+                if event.window === self.statusItem?.button?.window { return event }
+                self.hideStatusDropdown()
+                return event
+            }
+    }
+
+    private func endDropdownMonitors() {
+        if let dropdownGlobalMonitor { NSEvent.removeMonitor(dropdownGlobalMonitor) }
+        dropdownGlobalMonitor = nil
+        if let dropdownLocalMonitor { NSEvent.removeMonitor(dropdownLocalMonitor) }
+        dropdownLocalMonitor = nil
+    }
+
+    /// Tints the dropdown glass with the current palette accent. The tint
+    /// sits under the content, so text contrast is unchanged; alpha is a
+    /// touch stronger in dark mode. (The menu-bar icon itself is untinted.)
+    private func updateDropdownTint() {
+        let alpha: CGFloat = AppTheme.current.isDark ? 0.12 : 0.10
+        statusDropdownTintView?.layer?.backgroundColor =
+            Ink.accent.withAlphaComponent(alpha).cgColor
     }
 
     private func updateStatusItem() {
@@ -2514,8 +3311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             }
             return practiceModeEnabled ? "EdgePilot: input off (practice)" : "EdgePilot: input off"
         }()
-        practiceMenuItem?.title = practiceModeEnabled ? "Exit practice mode" : "Practice mode"
-        practiceMenuItem?.state = practiceModeEnabled ? .on : .off
+        practiceRow?.title = practiceModeEnabled ? "Exit practice mode" : "Practice mode"
         let name = activeProfileBundleIdentifier
             .flatMap { appProfiles[$0]?.applicationName } ?? "Default"
         statusMenuTitleView?.update(active: inputEnabled,
@@ -2578,7 +3374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// window programmatically; clamp every resize to the same width.
     /// Height stays free-form.
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-        NSSize(width: 980, height: frameSize.height)
+        NSSize(width: 1100, height: frameSize.height)
     }
 
     /// Zoom keeps the window's width and grows it to the screen's full visible
@@ -2586,16 +3382,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// used by System Settings now that full screen is disabled.
     /// A page whose fitting width overshoots can still grow the window
     /// programmatically, bypassing both min/max and the resize delegate.
-    /// Pull the width back to the locked 980 while keeping the left edge
+    /// Pull the width back to the locked 1100 while keeping the left edge
     /// fixed, so the window never jumps to the right.
     private func normalizeWindowWidth() {
         guard window != nil else { return }
         let frame = window.frame
-        guard abs(frame.width - 980) > 0.5 else { return }
+        guard abs(frame.width - 1100) > 0.5 else { return }
         var normalized = frame
-        normalized.size.width = 980
+        normalized.size.width = 1100
         window.setFrame(normalized, display: true)
-        Log.lifecycle("Normalised window width \(Int(frame.width)) → 980")
+        Log.lifecycle("Normalised window width \(Int(frame.width)) → 1100")
     }
 
     func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
@@ -2665,7 +3461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         document.translatesAutoresizingMaskIntoConstraints = false
         scroll.documentView = document
         content = document
-        // Cap the page column at 980 pt and centre it, so very wide (or
+        // Cap the page column at 1100 pt and centre it, so very wide (or
         // full-screen) windows don't stretch cards edge-to-edge; the
         // near-required width match yields to the cap when the viewport
         // is wider than it.
@@ -2675,7 +3471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             document.centerXAnchor.constraint(equalTo: scroll.contentView.centerXAnchor),
             document.leadingAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.leadingAnchor),
             document.trailingAnchor.constraint(lessThanOrEqualTo: scroll.contentView.trailingAnchor),
-            document.widthAnchor.constraint(lessThanOrEqualToConstant: 980),
+            document.widthAnchor.constraint(lessThanOrEqualToConstant: 1100),
             widthMatch,
             document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
             document.heightAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.heightAnchor)
@@ -2872,8 +3668,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             diagram.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 34),
             diagram.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -34),
             diagram.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 26),
-            diagram.heightAnchor.constraint(equalToConstant: 380),
-            diagram.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
+            diagram.heightAnchor.constraint(equalToConstant: 458),
+            diagram.widthAnchor.constraint(lessThanOrEqualToConstant: 700),
             diagramWidth
         ])
 
@@ -2951,7 +3747,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         add(headerText, to: content, constraints: [
             headerText.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
             headerText.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            headerText.topAnchor.constraint(equalTo: content.topAnchor, constant: 40)
+            headerText.topAnchor.constraint(equalTo: content.topAnchor, constant: 32)
         ])
         // A Save/Cancel session needs to say what it is writing to before the
         // person changes anything. The badge mirrors the bar under the
@@ -2968,9 +3764,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // The diagram is the editor. It stays centred and caps its width so
         // the trackpad reads as one object rather than a stretched panel.
         let map = makeTrackpadMap()
-        // Fill the page when it is narrow, but stay at 640 pt on wide windows.
+        // Fill the page when it is narrow, but stay at 700 pt on wide windows.
         // The fill priority must sit below NSLayoutPriorityWindowSizeStayPut
-        // (500), otherwise the 640 pt cap below becomes a hard maximum window
+        // (500), otherwise the 700 pt cap below becomes a hard maximum window
         // width of 944 pt and full screen shows black bars on both sides.
         let mapWidth = map.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -68)
         mapWidth.priority = NSLayoutConstraint.Priority(499)
@@ -2978,9 +3774,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             map.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             map.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 34),
             map.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -34),
-            map.topAnchor.constraint(equalTo: headerText.bottomAnchor, constant: 16),
-            map.heightAnchor.constraint(equalToConstant: 380),
-            map.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
+            map.topAnchor.constraint(equalTo: headerText.bottomAnchor, constant: 12),
+            map.heightAnchor.constraint(equalToConstant: 458),
+            map.widthAnchor.constraint(lessThanOrEqualToConstant: 700),
             mapWidth
         ])
 
@@ -3032,7 +3828,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
         add(practiceRow, to: content, constraints: [
             practiceRow.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            practiceRow.topAnchor.constraint(equalTo: mapFooter.bottomAnchor, constant: 12)
+            practiceRow.topAnchor.constraint(equalTo: mapFooter.bottomAnchor, constant: 10)
         ])
         let belowMap: NSView
         if let edit = currentEditBar() {
@@ -3052,7 +3848,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         } else {
             belowMap = practiceRow
         }
-        let belowMapSpacing: CGFloat = 14
+        let belowMapSpacing: CGFloat = 10
 
         let toggles = makeToggleRow()
         add(toggles, to: content, constraints: [
@@ -3061,13 +3857,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             toggles.topAnchor.constraint(equalTo: belowMap.bottomAnchor, constant: belowMapSpacing),
             toggles.heightAnchor.constraint(equalToConstant: 70)
         ])
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: toggles.bottomAnchor, constant: 28).isActive = true
+        content.bottomAnchor.constraint(greaterThanOrEqualTo: toggles.bottomAnchor, constant: 20).isActive = true
     }
 
     /// One pad with all eight targets. Clicking a target opens its action list
     /// right at that spot, so the diagram is also the editor.
     private func makeTrackpadMap() -> NSView {
         let panel = card(radius: 16)
+        // Hover bubbles for diagram chips anchor to the surface inside
+        // this panel and appear centred in the band under it, between
+        // the surface border and this panel's bottom border.
+        panel.identifier = NSUserInterfaceItemIdentifier("trackpadMapPanel")
         let cap = eyebrow("TRACKPAD")
         add(cap, to: panel, constraints: [
             cap.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 18),
@@ -3080,10 +3880,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         surface.layer?.borderWidth = 1
         surface.layer?.borderColor = Ink.strokeStrong.cgColor
         add(surface, to: panel, constraints: [
-            surface.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 40),
-            surface.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -40),
+            surface.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 28),
+            surface.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -28),
             surface.topAnchor.constraint(equalTo: panel.topAnchor, constant: 46),
-            surface.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -22)
+            // Bottom band inside the outer border, between the surface and
+            // the panel edge: tall enough for a hover bubble to sit in.
+            surface.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -58)
         ])
 
         // Live finger dots in practice mode; below the chips added next.
@@ -3190,7 +3992,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
             let secondaryIcon = NSImageView()
             secondaryIcon.imageScaling = .scaleProportionallyDown
-            secondaryIcon.contentTintColor = Ink.faint
+            secondaryIcon.contentTintColor = Ink.secondaryText
             secondaryIcon.translatesAutoresizingMaskIntoConstraints = false
             let secondaryWidth = secondaryIcon.widthAnchor.constraint(equalToConstant: 11)
             let secondaryHeight = secondaryIcon.heightAnchor.constraint(equalToConstant: 11)
@@ -3201,7 +4003,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
             let secondaryLabel = NSTextField(labelWithString: "")
             secondaryLabel.font = Ink.type(10, .medium)
-            secondaryLabel.textColor = Ink.faint
+            secondaryLabel.textColor = Ink.secondaryText
             secondaryLabel.lineBreakMode = .byTruncatingTail
             edgeSecondaryLabels[edge] = secondaryLabel
 
@@ -3248,16 +4050,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                     button.widthAnchor.constraint(equalToConstant: 210)
                 ])
             case .left:
+                // 168 pt (not 150) so full primary names like
+                // "Screen brightness" fit instead of truncating.
                 NSLayoutConstraint.activate([
                     button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 12),
                     button.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
-                    button.widthAnchor.constraint(equalToConstant: 150)
+                    button.widthAnchor.constraint(equalToConstant: 168)
                 ])
             case .right:
                 NSLayoutConstraint.activate([
                     button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -12),
                     button.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
-                    button.widthAnchor.constraint(equalToConstant: 150)
+                    button.widthAnchor.constraint(equalToConstant: 168)
                 ])
             }
         }
@@ -3323,7 +4127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
             let taps = NSTextField(labelWithString: "")
             taps.font = Ink.type(10, .medium)
-            taps.textColor = Ink.faint
+            taps.textColor = Ink.secondaryText
             taps.alignment = .center
             taps.maximumNumberOfLines = 1
             cornerTapLabels[corner] = taps
@@ -3359,6 +4163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Live finger dots in practice mode, on top of the chips so edge
         // and corner positions stay visible where the chips sit.
         let overlay = ContactOverlayView()
+        overlay.captionText = practiceCaptionText
         overlay.isHidden = !practiceModeEnabled || showingWelcome
         contactOverlay = overlay
         add(overlay, to: surface, constraints: [
@@ -3374,6 +4179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     private func mapChip() -> NSButton {
         let button = HoverButton(title: "", target: nil, action: nil)
+        button.firstClickActivatesOnly = true
         button.isBordered = false
         button.wantsLayer = true
         button.layer?.backgroundColor = Ink.chip.cgColor
@@ -3420,7 +4226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 edgeSecondaryIcons[edge]?.image = NSImage(systemSymbolName: secondary.symbol,
                                                          accessibilityDescription: secondary.rawValue)?
                     .withSymbolConfiguration(smallConfig)
-                edgeSecondaryIcons[edge]?.contentTintColor = Ink.faint
+                edgeSecondaryIcons[edge]?.contentTintColor = Ink.secondaryText
                 if let sizes = edgeSecondaryIconSizes[edge] {
                     sizes.0.constant = 11
                     sizes.1.constant = 11
@@ -3433,9 +4239,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
             // The bubble spells the gesture out in full, symbol included,
             // so the secondary action is unambiguous without the diagram's
-            // keycap row in view.
+            // keycap row in view. An Off secondary has no hold action to
+            // spell out, so the clause is dropped entirely.
             let holdSpoken = opensApp ? "Open \(appName ?? "app")" : secondary.rawValue
-            button.toolTip = "\(edge.rawValue) — \(action.rawValue). Hold ⌥ for \(holdSpoken). Click to change."
+            button.toolTip = secondary == .off
+                ? "\(edge.rawValue) — \(action.rawValue). Click to change."
+                : "\(edge.rawValue) — \(action.rawValue). Hold ⌥ for \(holdSpoken). Click to change."
             button.setAccessibilityLabel("\(edge.rawValue), \(action.rawValue), hold for \(holdName)")
         }
         for (corner, button) in cornerButtons {
@@ -3472,12 +4281,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             cornerTapLabels[corner]?.stringValue = "(×\(required))"
             let spoken = isApplication ? "Open \(appName ?? "app")" : action.title
             let tapText = required == 1 ? "Single tap" : "Double tap"
-            // App corners use the same full-detail bubble text as every
-            // other chip; the long app name is spelled out in full there
-            // even when the chip label truncates it.
-            button.toolTip = isApplication
-                ? "\(appName ?? "App") — \(corner.rawValue) corner, \(tapText.lowercased()). Click to change."
-                : "\(corner.rawValue) — \(spoken) (\(tapText)). Click to change."
+            // Every corner uses this one format; for an app corner the
+            // subject is the app's full name, spelled out even when the
+            // chip label truncates it.
+            let subject = isApplication ? (appName ?? "App") : action.title
+            button.toolTip = "\(subject) — \(corner.rawValue) corner, \(tapText.lowercased()). Click to change."
             button.setAccessibilityLabel("\(corner.rawValue), \(spoken)")
         }
         refreshChipMeters()
@@ -3715,7 +4523,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.appearance = NSAppearance(named: AppTheme.current.appearance)
         popover.delegate = self
-        popover.contentSize = NSSize(width: 246, height: CGFloat(rows.count) * 34 + 16)
+        // 30 pt rows: at 34 the 9-row edge list anchored below the top
+        // chip spilled past the panel's bottom border over the
+        // activation-key note underneath.
+        popover.contentSize = NSSize(width: 246, height: CGFloat(rows.count) * 30 + 16)
 
         let container = NSView(frame: NSRect(origin: .zero, size: popover.contentSize))
         let stack = NSStackView(views: rows)
@@ -3860,6 +4671,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 icon = NSWorkspace.shared.icon(forFile: path)
             } else if action == .openApp {
                 title = "Open App…"
+            } else if action == .pasteSnippet, let text = edgeSnippets[edge], !text.isEmpty {
+                let preview = String(text.prefix(18))
+                title = "Snippet · \(preview)\(text.count > 18 ? "…" : "")"
+            } else if action == .pasteSnippet {
+                title = "Paste Snippet…"
             } else {
                 title = action.rawValue
             }
@@ -3887,6 +4703,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // is dismissed avoids a half-configured edge.
         if action == .openApp {
             showEdgeApplicationMenu(for: edge)
+            return
+        }
+        // Paste Snippet is two-step like Open App: prompt for the text,
+        // then store it as this edge's secondary.
+        if action == .pasteSnippet {
+            guard let typed = promptThemedText(title: "Snippet for \(edge.rawValue)",
+                                               message: "Text this edge pastes when Option is held during the swipe, or while held still on the edge.",
+                                               placeholder: "Text to paste"),
+                  !typed.isEmpty else { return }
+            edgeSnippets[edge] = typed
+            secondaryAssignments[edge] = .pasteSnippet
+            persistEdgeExtras()
+            persistSecondaryAssignments()
+            refreshTrackpad()
+            activePopover?.performClose(nil)
             return
         }
         secondaryAssignments[edge] = action
@@ -4942,6 +5773,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Starts whichever monitor is available. Shared by the input toggle
     /// and by blacklist resume, so both paths behave identically.
     private func startInputMonitoring() {
+        // Real-input mode manages the freeze per gesture; drop any
+        // whole-session practice parking first.
+        setPracticeCursorFrozen(false)
         do {
             try rawTouchMonitor.start()
             inputEnabled = true
@@ -4979,6 +5813,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             practiceMonitoring = true
             usingPointerFallback = false
             Log.input("Practice monitoring started with input off")
+            Log.input(cursorGuard.start() ? "Cursor guard started" : "Cursor guard unavailable (Accessibility required)")
             configureAuxiliaryMonitor()
         } catch {
             Log.input("Practice monitoring unavailable (\(error)); trying pointer fallback")
@@ -5004,9 +5839,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         practiceMonitoring = false
         usingPointerFallback = false
         requiresInputMonitoring = false
+        setPracticeCursorFrozen(false)
+        cursorGuard.stop()
         Log.input("Practice monitoring stopped")
         updateInputStatus()
         updateStatusItem()
+    }
+
+    /// Practice draws the finger on the pad while the same finger drives
+    /// the screen pointer, and the pointer stays visible throughout so it
+    /// is never an unknown cursor. Practice mode parks it for the whole
+    /// session (Esc exits to hand it back). Gesture preview freezes it
+    /// only while an action is engaged: edges freeze via edge presence
+    /// (the same path as real gestures), corners freeze here while the
+    /// single touch sits in a corner zone, since corners have no presence
+    /// signal. Everywhere else the pointer is free. With real input on,
+    /// the gesture path already freezes per swipe, so this stays away.
+    private func updatePracticeCursor(points: [RawTouchMonitor.ContactPoint], active: Bool) {
+        guard active, !inputEnabled, !usingPointerFallback else {
+            setPracticeCursorFrozen(false)
+            return
+        }
+        if practiceSessionActive {
+            setPracticeCursorFrozen(true)
+            return
+        }
+        if gesturePreviewOnlyActive {
+            let corner = rawTouchMonitor.cornerZone
+            let inCorner = points.count == 1 && points.contains { point in
+                (point.x <= corner || point.x >= 1 - corner)
+                    && (point.y <= corner || point.y >= 1 - corner)
+            }
+            setPracticeCursorFrozen(inCorner)
+            return
+        }
+        setPracticeCursorFrozen(false)
+    }
+
+    private func setPracticeCursorFrozen(_ frozen: Bool) {
+        guard practiceCursorFrozen != frozen else { return }
+        practiceCursorFrozen = frozen
+        if frozen {
+            cursorGuard.freeze()
+        } else {
+            cursorGuard.release()
+        }
+    }
+
+    /// Escape is the way out while the pointer is parked for a whole
+    /// Practice session: the Exit button is unreachable by mouse, so the
+    /// keyboard has to release it. Installed only in a Practice mode
+    /// session (Gesture preview never freezes, so it needs no exit),
+    /// and never steals Escape from dialogs, popovers or the dropdown,
+    /// which have their own Escape handling (the key-window guard also
+    /// excludes sheets/panels, where the main window is not key).
+    private func setPracticeEscapeMonitorEnabled(_ enabled: Bool) {
+        if enabled {
+            guard practiceEscapeMonitor == nil else { return }
+            practiceEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.keyCode == 53, self.practiceModeEnabled,
+                      self.window.isKeyWindow, !self.statusDropdownOpen,
+                      self.activePopover == nil, self.themedDialogPanel == nil,
+                      self.editSession == nil else { return event }
+                self.setPracticeMode(false, name: self.practiceSourceName)
+                return nil
+            }
+        } else if let monitor = practiceEscapeMonitor {
+            NSEvent.removeMonitor(monitor)
+            practiceEscapeMonitor = nil
+        }
     }
 
     /// Blacklisted apps suspend monitoring entirely (no actions, no cursor
@@ -5026,6 +5927,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 rawTouchMonitor.stop()
                 pointerMonitor.stop()
                 practiceMonitoring = false
+                practiceCursorFrozen = false
+                cursorGuard.stop()
             }
             Log.lifecycle("Gestures suspended in \(bundleIdentifier ?? "app") (blocked app)")
         } else {
@@ -5423,11 +6326,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     @objc private func togglePracticeMode(_ sender: ThemedSwitch) {
-        setPracticeMode(sender.state == .on)
+        setPracticeMode(sender.state == .on, name: "Gesture preview")
     }
 
-    private func setPracticeMode(_ enabled: Bool) {
+    private func setPracticeMode(_ enabled: Bool, name: String = "Practice mode") {
         practiceModeEnabled = enabled
+        practiceSourceName = name
+        // Only a Practice mode session parks the pointer, so only it
+        // needs (and gets) the Esc exit. Gesture preview never freezes.
+        setPracticeEscapeMonitorEnabled(enabled && name == "Practice mode")
         // Practice previews are key-free; tell the contact-thread gate.
         syncActivationGate()
         // Reseed preview levels from the real ones next time practice runs.
@@ -5438,21 +6345,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         previewMediaAccumulator = 0
         refreshChipMeters()
         UserDefaults.standard.set(practiceModeEnabled, forKey: "edgePilotPracticeMode")
-        Log.lifecycle("Practice mode \(practiceModeEnabled ? "enabled" : "disabled")")
+        Log.lifecycle("\(name) \(enabled ? "enabled" : "disabled")")
         if practiceModeEnabled {
             // Rehearsal gets its own monitor so the input switch can stay off.
             if !inputEnabled { startPracticeMonitoring() }
         } else {
             stopPracticeMonitoring()
         }
+        contactOverlay?.captionText = practiceCaptionText
         contactOverlay?.isHidden = !practiceModeEnabled || showingWelcome
         if !practiceModeEnabled {
             contactOverlay?.points = []
             contactOverlay?.needsDisplay = true
-            contactOverlay?.restoreCursor()
+            setPracticeCursorFrozen(false)
         }
         updateStatusItem()
-        inputHUD.showMessage(practiceModeEnabled ? "Practice mode on" : "Practice mode off",
+        inputHUD.showMessage(enabled ? "\(name) on" : "\(name) off",
                              symbolName: "hand.tap.fill")
         // Keep the visible page in sync (exit button on Trackpad, switch
         // state on Settings) whichever way practice was toggled.
@@ -5508,7 +6416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 stopWallpaperCaptureTimer()
             }
         }
-        Log.lifecycle("Per-Space wallpapers \(wallpapersPerSpace ? "enabled (20 s sampling)" : "disabled (event-only sampling)")")
+        Log.lifecycle("Per-Space wallpapers \(wallpapersPerSpace ? "enabled (10 s sampling)" : "disabled (event-only sampling)")")
     }
 
     private func refreshMultipleSpacesButtons() {
@@ -5858,7 +6766,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         field.drawsBackground = false
         field.placeholderAttributedString = NSAttributedString(
             string: placeholder,
-            attributes: [.font: Ink.type(12.5), .foregroundColor: Ink.faint])
+            attributes: [.font: Ink.type(13), .foregroundColor: Ink.faint])
         // Return inside the field submits via the field's own action; the
         // modal monitor covers Esc and buttons elsewhere.
         field.delegate = self
@@ -5870,8 +6778,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             card.heightAnchor.constraint(equalToConstant: 44),
             field.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             field.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
-            field.centerYAnchor.constraint(equalTo: card.centerYAnchor, constant: 1),
-            field.heightAnchor.constraint(equalToConstant: 20)
+            field.centerYAnchor.constraint(equalTo: card.centerYAnchor)
         ])
 
         let cancel = pillButton(title: "Cancel", action: #selector(themedDialogButton(_:)))
@@ -6167,9 +7074,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             try encoder.encode(currentArchive()).write(to: url)
             Log.lifecycle("Settings exported to \(url.lastPathComponent)")
             inputStatus.stringValue = "Settings exported"
+            showThemedMessage(title: "Settings exported",
+                              message: "Saved to \(url.lastPathComponent). It contains your edge/corner assignments, presets, app profiles and preferences.")
         } catch {
             Log.failure("Settings export failed: \(error.localizedDescription)")
             inputStatus.stringValue = "Export failed"
+            showThemedMessage(title: "Export failed",
+                              message: "The settings file could not be written. \(error.localizedDescription)")
         }
     }
 
@@ -6182,6 +7093,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
               let archive = try? JSONDecoder().decode(SettingsArchive.self, from: data) else {
             Log.failure("Settings import failed: unreadable file")
             inputStatus.stringValue = "Import failed"
+            showThemedMessage(title: "Import failed",
+                              message: "That file isn't a readable EdgePilot settings file, so nothing was changed.")
             return
         }
         let defaults = UserDefaults.standard
@@ -6224,6 +7137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         typingGuardEnabled = archive.typingGuard
         startInputOn = archive.startInputOn
         practiceModeEnabled = archive.practiceMode
+        setPracticeEscapeMonitorEnabled(practiceSessionActive)
         syncActivationGate()
         autoOffMinutes = archive.autoOffMinutes
         rawTouchMonitor.edgeBand = archive.edgeBand
@@ -6304,6 +7218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         restoreScroll(scrollOrigin)
         Log.lifecycle("Settings imported from \(url.lastPathComponent)")
         if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
+        showThemedMessage(title: "Settings imported",
+                          message: "Loaded \(url.lastPathComponent). Edge/corner assignments, presets, app profiles and preferences now match the file.")
     }
 
     @objc private func editShortcut() {
@@ -6630,13 +7546,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             // was already in, which read as "takes a few tries".
             let actual = keyboardBrightness.level() ?? currentKeyboard
             let target: Double = actual > 0.05 ? 0 : 1
-            var applied = keyboardBrightness.set(target)
+            // Step the backlight instead of fading it (fadeSpeed 0), and
+            // confirm immediately: HUD + haptic go out right after the
+            // first set, so the toggle feels instant even while the
+            // hardware catches up. The readback/retry below only guards
+            // against a refused set.
+            var applied = keyboardBrightness.setWithFade(target, speed: 0)
+            if !applied { applied = keyboardBrightness.set(target) }
+            currentKeyboard = target
+            UserDefaults.standard.set(target, forKey: "edgePilotKeyboard")
+            levelHUD.show(symbol: "light.max", value: target, position: edge)
+            hapticGeneric()
+            // confirmed from these logs.
             var readback = keyboardBrightness.level() ?? target
             // CoreBrightness can refuse a set that races the previous fade.
             // Verify and retry once before reporting a failure.
             if !applied || (target == 1 ? readback < 0.05 : readback > 0.05) {
                 Thread.sleep(forTimeInterval: 0.02)
-                applied = keyboardBrightness.set(target)
+                applied = keyboardBrightness.setWithFade(target, speed: 0) || keyboardBrightness.set(target)
                 readback = keyboardBrightness.level() ?? target
             }
             let reached = target == 1 ? readback > 0.05 : readback <= 0.05
@@ -6644,9 +7571,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 reportFailure("Keyboard light is unavailable", symbol: "light.max", position: edge)
                 return
             }
-            currentKeyboard = target
-            UserDefaults.standard.set(target, forKey: "edgePilotKeyboard")
-            levelHUD.show(symbol: "light.max", value: target, position: edge)
             inputStatus.stringValue = target > 0 ? "Keyboard light on" : "Keyboard light off"
             refreshChipMeters()
             Log.input("Keyboard light \(target > 0 ? "on" : "off") from \(String(format: "%.2f", actual)), readback \(String(format: "%.2f", readback))")
@@ -6664,6 +7588,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             runTiling(.leftHalf, success: "Window snapped left", symbol: secondary.symbol)
         case .snapRight:
             runTiling(.rightHalf, success: "Window snapped right", symbol: secondary.symbol)
+        case .nextWindow:
+            inputStatus.stringValue = postKeyCombo(keyCode: 50, flags: .maskCommand)
+                ? "Next window" : "Allow Accessibility for window shortcuts"
+        case .previousWindow:
+            inputStatus.stringValue = postKeyCombo(keyCode: 50, flags: [.maskCommand, .maskShift])
+                ? "Previous window" : "Allow Accessibility for window shortcuts"
+        case .pasteSnippet:
+            pasteEdgeSnippet(edge)
+        case .emojiPicker:
+            inputStatus.stringValue = postKeyCombo(keyCode: 49, flags: [.maskCommand, .maskControl])
+                ? "Emoji picker" : "Allow Accessibility for the Emoji picker"
+        case .dictation:
+            toggleDictation()
         }
     }
 
@@ -6674,7 +7611,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// its chosen palette either way, because its appearance is forced.
     /// Falls back to the defaults write if the script fails (e.g.
     /// Automation consent denied).
+    ///
+    /// Toggles are serialized: two processes launched ~0.5 s apart can
+    /// both read "not dark" and both set dark, losing one toggle (and
+    /// showing the wrong badge twice). One in flight at a time; a
+    /// request during flight queues as a single pending toggle.
+    private var darkModeToggleInFlight = false
+    private var pendingDarkModeToggle: Edge?
+
+    private func finishDarkModeToggle() {
+        darkModeToggleInFlight = false
+        if let pending = pendingDarkModeToggle {
+            pendingDarkModeToggle = nil
+            toggleDarkMode(edge: pending)
+        }
+    }
+
     private func toggleDarkMode(edge: Edge) {
+        if darkModeToggleInFlight {
+            pendingDarkModeToggle = edge
+            return
+        }
+        darkModeToggleInFlight = true
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = [
@@ -6696,6 +7654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                     self.inputStatus.stringValue = dark ? "Dark Mode" : "Light Mode"
                     self.levelHUD.showSymbol(dark ? "moon.fill" : "sun.max.fill", position: edge)
                     self.hapticGeneric()
+                    self.finishDarkModeToggle()
                 } else {
                     Log.failure("Dark Mode script failed (status \(running.terminationStatus)); falling back to defaults")
                     self.toggleDarkModeFallback(edge: edge)
@@ -6728,12 +7687,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 self.inputStatus.stringValue = dark ? "Dark Mode" : "Light Mode"
                 self.levelHUD.showSymbol(dark ? "moon.fill" : "sun.max.fill", position: edge)
                 self.hapticGeneric()
+                self.finishDarkModeToggle()
             }
         }
         do {
             try process.run()
         } catch {
             reportFailure("Could not toggle Dark Mode", symbol: "moon.fill", position: edge)
+            finishDarkModeToggle()
         }
     }
 
@@ -7600,7 +8561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     /// Generates and applies the full palette from the sampled wallpaper.
     private func applyWallpaperPalette(_ seed: WallpaperPaletteSeed, reason: String) {
-        if inkWallpaperMatches(seed) { return }
+        if inkWallpaperMatches(seed) && !windowPaletteStale { return }
         lastWallpaperSeed = seed
         Ink.wallpaper = seed.palette
         // Remember the seed so the first frame after a relaunch is already
@@ -7624,13 +8585,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // applicationDidFinishLaunching has built the window; the launch
         // path applies the palette again once the window exists.
         guard window != nil, content != nil else { return }
+        // While Mission Control is presenting, rebuilding replaces the
+        // content view and WindowServer snaps the fresh surface straight
+        // to its final thumbnail slot instead of interpolating like every
+        // other window. Defer via the stale flag (applied on activation).
+        if missionControlPresenting() {
+            windowPaletteStale = true
+            return
+        }
         let appearance = NSAppearance(named: AppTheme.current.appearance)
-        NSApp.appearance = appearance
-        window.appearance = appearance
+        if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
+        if window.appearance?.name != appearance?.name { window.appearance = appearance }
         levelHUD.applyTheme()
         inputHUD.applyTheme()
         AppIcon.apply()
+        updateDropdownTint()
         Log.lifecycle(note)
+        // A window on another Space is not on screen; defer until its Space
+        // is active again. A window on the active Space keeps tracking the
+        // wallpaper even when another app is frontmost, so the theme is
+        // already right when the user looks at it.
+        guard window.isOnActiveSpace else {
+            windowPaletteStale = true
+            return
+        }
+        windowPaletteStale = false
         // Use the full window frame, not contentLayoutRect: the latter excludes
         // the titlebar, so restoring it shaved 28 pt off the bottom on every
         // switch.
@@ -7638,27 +8617,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Rebuilding the window replaces the page's scroll view, which would
         // otherwise jump back to the top. Keep the reader where they were.
         let scrollOrigin = content.enclosingScrollView?.contentView.bounds.origin ?? .zero
-        // Fade through the rebuild instead of snapping palettes.
+        // Snapshot cross-dissolve instead of fading through blank: capture
+        // the old content, rebuild underneath it, fade the snapshot out.
+        // Right after a Space switch the window has only just appeared, so
+        // cross-fading there looks like the window disappearing; snap in
+        // that case instead (and always under Reduce Motion).
+        let justSwitchedSpace = Date().timeIntervalSince(lastSpaceChange) < 0.8
+        let wasKey = window.isKeyWindow
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        content.wantsLayer = true
-        if !reduceMotion {
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.12
-                self.content.layer?.opacity = 0
-            })
+            || justSwitchedSpace
+        paletteGeneration += 1
+        let generation = paletteGeneration
+        paletteSnapshotView?.removeFromSuperview()
+        paletteSnapshotView = nil
+        var snapshotImage: NSImage?
+        if !reduceMotion,
+           let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+            content.cacheDisplay(in: content.bounds, to: rep)
+            let image = NSImage(size: rep.size)
+            image.addRepresentation(rep)
+            snapshotImage = image
         }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.buildWindow()
-            self.window.setFrame(frame, display: true)
+            // Replacing the content view can drop key status, which on an
+            // active app hands the front slot to another window. The window
+            // was frontmost before the rebuild; keep it there.
+            if wasKey, NSApp.isActive, !self.window.isKeyWindow {
+                self.window.makeKeyAndOrderFront(nil)
+            }
+            // Restoring the same frame is enough; only resize when the
+            // rebuild actually changed it. Touching the frame of a window
+            // that is behind another app can raise it mid-swipe.
+            if self.window.frame != frame {
+                self.window.setFrame(frame, display: true)
+            }
             self.restoreScroll(scrollOrigin)
-            if !reduceMotion {
-                self.content.wantsLayer = true
-                self.content.layer?.opacity = 0
+            if !reduceMotion, let snapshotImage {
+                let overlay = NSImageView(image: snapshotImage)
+                overlay.imageScaling = .scaleNone
+                overlay.wantsLayer = true
+                overlay.frame = self.content.bounds
+                overlay.autoresizingMask = [.width, .height]
+                self.content.addSubview(overlay)
+                self.paletteSnapshotView = overlay
                 NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = 0.28
-                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    self.content.layer?.opacity = 1
+                    context.duration = 0.26
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    overlay.animator().alphaValue = 0
+                }, completionHandler: { [weak self] in
+                    guard let self, self.paletteGeneration == generation else { return }
+                    self.paletteSnapshotView?.removeFromSuperview()
+                    self.paletteSnapshotView = nil
                 })
             }
         }
@@ -7676,13 +8687,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // full screen). Keep the last desktop palette and sample again when a
         // normal desktop Space is active.
         guard !WallpaperTheme.activeSpaceIsNotDesktop() else { return }
+        // Capturing/rebuilding during Mission Control stalls this window's
+        // thumbnail surface; defer (the stale path applies it afterwards).
+        guard !missionControlPresenting() else {
+            windowPaletteStale = true
+            return
+        }
         // Event-only mode (one picture everywhere): activation/wake checks
         // first compare this Space's sampled file identity, so bringing
         // EdgePilot forward does not capture again for the same picture.
         let sampleSpaceID = WallpaperTheme.activeSpaceID()
         let sampleFileIdentity = WallpaperTheme.fileIdentity()
-        if onlyIfChanged, let sampleFileIdentity,
-           lastSampleFileBySpace[sampleSpaceID] == sampleFileIdentity {
+        if onlyIfChanged, WallpaperTheme.identityMatches(
+            lastSampleFileBySpace[sampleSpaceID], sampleFileIdentity) {
             return
         }
         let now = Date()
@@ -7700,7 +8717,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             // the picture just changed, wait for it to settle and re-sample.
             if settleConfirm {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
-                if let confirmed = await WallpaperTheme.sample() {
+                // The guards were checked at entry, but a Space switch or
+                // Mission Control can begin during the wait; sampling
+                // then captures the transition (own window included).
+                // Abort instead: no identity is stored, so the watcher
+                // or next activation re-samples from a settled desktop.
+                if WallpaperTheme.activeSpaceIsNotDesktop() || self.missionControlPresenting() {
+                    seed = nil
+                } else if let confirmed = await WallpaperTheme.sample() {
                     seed = confirmed
                 }
             } else if force, let sample = seed,
@@ -7708,7 +8732,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                    || ((lastWallpaperSeed?.surfaceSaturation ?? 0) > 0.10
                        && sample.surfaceSaturation <= 0.06) {
                 try? await Task.sleep(nanoseconds: 900_000_000)
-                seed = await WallpaperTheme.sample()
+                if !WallpaperTheme.activeSpaceIsNotDesktop(), !self.missionControlPresenting() {
+                    seed = await WallpaperTheme.sample()
+                }
             }
             self.wallpaperThemeCheckInFlight = false
             guard self.wallpaperThemeEnabled,
@@ -7720,11 +8746,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 }
                 return
             }
+            // A sample matching the palette already on screen is either
+            // the same picture re-sampled or EdgePilot's own window
+            // leaking into the capture mid-transition (its colours are
+            // by definition the current palette). Discard it: keep the
+            // current palette and saved seed, but remember the picture
+            // identity in memory so triggers do not capture in a loop.
+            // A genuine new picture with colours this close looks the
+            // same either way.
+            if let current = lastWallpaperSeed, seed.matches(current) {
+                if let sampleFileIdentity {
+                    lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
+                }
+                Log.lifecycle("Wallpaper theme: sample matches current palette, kept")
+                return
+            }
             if let sampleFileIdentity {
                 lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
                 UserDefaults.standard.set(sampleFileIdentity,
                                           forKey: Self.wallpaperSampleIdentityKey)
             }
+            wallpaperSeedBySpace[sampleSpaceID] = seed
             lastWallpaperSamplePermission = CGPreflightScreenCaptureAccess()
             // A failed sample keeps the last generated palette on screen.
             self.applyWallpaperPalette(seed, reason: "wallpaper")
@@ -7754,7 +8796,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // wake, wallpaper change); the capture timer exists solely to catch
         // per-Space wallpapers, which post no notification.
         guard wallpapersPerSpace, wallpaperThemeTimer == nil else { return }
-        let timer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshWallpaperTheme() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -7784,10 +8826,249 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     private func checkWallpaperIdentityChanged() {
-        guard wallpaperThemeEnabled,
-              let fileIdentity = WallpaperTheme.fileIdentity(),
-              lastSampleFileBySpace[WallpaperTheme.activeSpaceID()] != fileIdentity else { return }
-        refreshWallpaperTheme(force: true, settleConfirm: true)
+        // A sample already in flight will store this Space's identity; a
+        // second capture here would only race it.
+        guard wallpaperThemeEnabled, !wallpaperThemeCheckInFlight,
+              let fileIdentity = WallpaperTheme.fileIdentity() else { return }
+        let spaceID = WallpaperTheme.activeSpaceID()
+        // A Space switch presents a static picture, so only an in-place
+        // picture edit (same Space across ticks) needs the settle wait that
+        // avoids sampling a crossfade blend.
+        let spaceChanged = lastWallpaperIdentitySpace != spaceID
+        lastWallpaperIdentitySpace = spaceID
+        guard !WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], fileIdentity) else {
+            return
+        }
+        refreshWallpaperTheme(force: true, settleConfirm: !spaceChanged)
+    }
+
+    @objc private func windowOcclusionChanged(_ notification: Notification) {
+        guard window.occlusionState.contains(.visible) else {
+            // Covered (full-screen app, Mission Control shield, leaving):
+            // stop polling and undo any transition hide — the window is not
+            // being presented as itself, and ordering/alpha churn here
+            // stalls Mission Control thumbnails.
+            restoreTransitionWindow()
+            demotePollGeneration += 1
+            return
+        }
+        guard !NSApp.isActive else { return }
+        // Commit the window surface now: after full-screen occlusion the
+        // backing store can be stale/purged, and Mission Control snapshots
+        // windows at expose entry — a late commit makes this thumbnail
+        // arrive after the animation started and snap into place instead
+        // of scaling with the others. Force a redraw (displayIfNeeded
+        // alone is a no-op when nothing is marked dirty, which is exactly
+        // the purged-after-occlusion case).
+        window.contentView?.needsDisplay = true
+        window.displayIfNeeded()
+        // A palette deferred during Mission Control applies as soon as the
+        // window is presented outside it again (otherwise it would wait
+        // for the next activation while showing the wrong Space's theme).
+        if windowPaletteStale {
+            windowPaletteStale = false
+            refreshWallpaperTheme(force: true)
+        }
+        // Start the poll 300 ms later, revalidated. Entering Mission
+        // Control from a full-screen Space fires this same occlusion
+        // signal; polling (a window-list query every 10 ms) during expose
+        // entry starves this window's surface commits, so its thumbnail
+        // froze mid-animation and teleported when the poll cancelled.
+        // Real Space raises land ~450 ms after occlusion-visible, so a
+        // 300 ms delayed start still covers them. No window-list query is
+        // made in the meantime, keeping WindowServer free to snapshot
+        // this window for the expose animation.
+        let token = demotePollGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { [weak self] in
+            guard let self, self.demotePollGeneration == token,
+                  !NSApp.isActive,
+                  self.window.occlusionState.contains(.visible),
+                  !self.missionControlPresenting() else { return }
+            // Multi-Space window not on the active Space here means
+            // Mission Control/transition (its CG bounds stay unscaled
+            // in the window list, so the presenting check above can
+            // miss it): polling or alpha-hiding now churns its
+            // thumbnails for the first frames of expose.
+            if self.windowIsOnMultipleSpaces(), !self.window.isOnActiveSpace { return }
+            self.beginDemotePoll()
+            // Arriving from another Space: hide until ordering settles —
+            // only 300 ms in, revalidated (see above).
+            if !self.window.isOnActiveSpace {
+                self.hideWindowForTransition()
+            }
+        }
+    }
+
+    /// Mission Control also presents this window resized to a thumbnail
+    /// frame — sometimes before its expose shield window appears in the
+    /// window list (notably when entered from a full-screen Space). Either
+    /// signal means: restore alpha and stop polling immediately. The size
+    /// check uses CG bounds: WindowManager scales the surface server-side,
+    /// so the in-app `window.frame` never changes.
+    private var lastSettledWindowSize: CGSize?
+
+    private func currentCGWindowSize() -> CGSize? {
+        let listed = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                 kCGNullWindowID) as? [[String: Any]]) ?? []
+        guard let entry = listed.first(where: {
+                  ($0[kCGWindowNumber as String] as? Int) == window.windowNumber
+              }),
+              let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+              let width = bounds["Width"] as? CGFloat,
+              let height = bounds["Height"] as? CGFloat else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    private func missionControlPresenting() -> Bool {
+        missionControlPresenting(listed: windowListSnapshot())
+    }
+
+    private func missionControlPresenting(listed: [[String: Any]]) -> Bool {
+        if listed.contains(where: {
+            ($0[kCGWindowOwnerName as String] as? String) == "WindowManager"
+                && ($0[kCGWindowName as String] as? String) == "ExposeShieldWindow"
+        }) { return true }
+        guard let settled = lastSettledWindowSize,
+              let entry = listed.first(where: {
+                  ($0[kCGWindowNumber as String] as? Int) == window.windowNumber
+              }),
+              let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+              let width = bounds["Width"] as? CGFloat,
+              let height = bounds["Height"] as? CGFloat else { return false }
+        return CGSize(width: width, height: height) != settled
+    }
+
+    /// While a transition is settling and EdgePilot is in the background,
+    /// the window can be presented above the frontmost app for the final
+    /// animation frames before any ordering fix can land. Hide it for that
+    /// window (~0.5 s) and restore it once the demote poll confirms it sits
+    /// below the frontmost app — or immediately if EdgePilot becomes active.
+    private var transitionHiddenWindow = false
+
+    private func hideWindowForTransition() {
+        guard !transitionHiddenWindow, !NSApp.isActive, window.isVisible,
+              !window.isMiniaturized else { return }
+        transitionHiddenWindow = true
+        window.alphaValue = 0
+    }
+
+    private func restoreTransitionWindow() {
+        guard transitionHiddenWindow else { return }
+        transitionHiddenWindow = false
+        window.alphaValue = 1
+    }
+
+    /// Returning to this window's Space can briefly raise the window above
+    /// the frontmost app's windows (the Window Server restores the Space's
+    /// windows frontmost-first, then re-applies the active app a frame
+    /// later). When EdgePilot is not the active app, put the window back
+    /// below the topmost real window beneath it right away instead of
+    /// letting that stale ordering show. No `isOnActiveSpace` requirement:
+    /// the raise begins during the final frames of the transition, before
+    /// the Space notification fires, and the poll below runs from the
+    /// earlier occlusion-visible signal.
+    private var demotePollGeneration = 0
+
+    /// Returns true when the window is settled (not above the frontmost
+    /// app's topmost real window), false while still transitioning.
+    private func demoteWindowIfRaisedBehindActiveApp() -> Bool {
+        demoteWindowIfRaisedBehindActiveApp(listed: windowListSnapshot())
+    }
+
+    private func windowListSnapshot() -> [[String: Any]] {
+        (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                    kCGNullWindowID) as? [[String: Any]]) ?? []
+    }
+
+    private func demoteWindowIfRaisedBehindActiveApp(listed: [[String: Any]]) -> Bool {
+        guard !NSApp.isActive, window.isVisible, !window.isMiniaturized,
+              let frontmost = NSWorkspace.shared.frontmostApplication,
+              frontmost.bundleIdentifier != Bundle.main.bundleIdentifier,
+              let frontmostName = frontmost.localizedName else { return true }
+        let layer0 = listed.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
+        guard let ours = layer0.firstIndex(where: {
+                  ($0[kCGWindowNumber as String] as? Int) == window.windowNumber
+              }) else { return false }
+        func isReal(_ candidate: [String: Any]) -> Bool {
+            guard let alpha = candidate[kCGWindowAlpha as String] as? Double, alpha > 0.5,
+                  let bounds = candidate[kCGWindowBounds as String] as? [String: Any],
+                  let width = bounds["Width"] as? CGFloat,
+                  let height = bounds["Height"] as? CGFloat,
+                  width * height > 5_000 else { return false }
+            return true
+        }
+        // Demote when we sit above the frontmost app's topmost real window
+        // (the raise can put us there while full-screen strips still cover
+        // the merged list), or when we are topmost outright — below the
+        // first real window beneath us, skipping alpha-0 offscreen stubs
+        // (e.g. TypeWhisper's 1×1 window parked at −9999).
+        let target: [String: Any]?
+        if let frontIndex = layer0.firstIndex(where: {
+            isReal($0) && ($0[kCGWindowOwnerName as String] as? String) == frontmostName
+        }), ours < frontIndex {
+            target = layer0[frontIndex]
+        } else if ours == 0 {
+            target = layer0.dropFirst().first { isReal($0) }
+        } else {
+            target = nil
+        }
+        guard let below = target,
+              let belowNumber = below[kCGWindowNumber as String] as? Int else { return true }
+        window.order(.below, relativeTo: belowNumber)
+        return true
+    }
+
+    /// Polls the demote check every 10 ms for ~1.2 s, one window-list
+    /// snapshot per step (Mission Control check first, from the same
+    /// snapshot). A new poll (new transition) supersedes the previous one
+    /// via the generation counter. Restores a transition-hidden window as
+    /// soon as ordering settles (or EdgePilot activates), and always at
+    /// the end of the poll.
+    /// True when the main window lives on more than one Space (Mission
+    /// Control assignment or canJoinAllSpaces). Such a window is on the
+    /// active Space everywhere, and WindowManager does not scale its
+    /// single CG window-list entry during expose — both facts break
+    /// the transition machinery's assumptions (see call sites).
+    private func windowIsOnMultipleSpaces() -> Bool {
+        window.collectionBehavior.contains(.canJoinAllSpaces)
+            || WallpaperTheme.windowIsOnMultipleSpaces(window.windowNumber)
+    }
+
+    private func beginDemotePoll() {
+        demotePollGeneration += 1
+        let generation = demotePollGeneration
+        let multiSpace = windowIsOnMultipleSpaces()
+        for step in 0..<120 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) * 0.01) { [weak self] in
+                guard let self, self.demotePollGeneration == generation else { return }
+                let listed = self.windowListSnapshot()
+                if self.missionControlPresenting(listed: listed) {
+                    self.restoreTransitionWindow()
+                    self.demotePollGeneration += 1
+                    return
+                }
+                if multiSpace, !self.window.isOnActiveSpace {
+                    self.restoreTransitionWindow()
+                    self.demotePollGeneration += 1
+                    return
+                }
+                let settled = self.demoteWindowIfRaisedBehindActiveApp(listed: listed)
+                guard self.transitionHiddenWindow else { return }
+                if NSApp.isActive || step == 119 || (settled && self.window.isOnActiveSpace) {
+                    if settled && self.window.isOnActiveSpace,
+                       let entry = listed.first(where: {
+                           ($0[kCGWindowNumber as String] as? Int) == self.window.windowNumber
+                       }),
+                       let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+                       let width = bounds["Width"] as? CGFloat,
+                       let height = bounds["Height"] as? CGFloat {
+                        self.lastSettledWindowSize = CGSize(width: width, height: height)
+                    }
+                    self.restoreTransitionWindow()
+                    self.demotePollGeneration += 1
+                }
+            }
+        }
     }
 
     @objc private func systemWallpaperChanged(_ notification: Notification) {
@@ -7801,13 +9082,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     @objc private func systemSpaceChanged(_ notification: Notification) {
+        lastSpaceChange = Date()
+        // A dropdown left open belongs to the Space it was opened on.
+        hideStatusDropdown()
+        // Mission Control posts a Space change for its second phase. Palette
+        // work (rebuild, capture, even ordering queries) then would replace
+        // the content view or stall surface commits mid-animation and snap
+        // this window's thumbnail. Defer everything until occlusion/
+        // activation outside Mission Control. Occlusion is checked first:
+        // while the expose shield covers the screen the window is occluded,
+        // so this path needs no window-list query at the shield moment.
+        if !window.occlusionState.contains(.visible) || missionControlPresenting() {
+            windowPaletteStale = true
+            demotePollGeneration += 1
+            restoreTransitionWindow()
+            return
+        }
+        // Belt and braces: if occlusion missed this transition, hide now
+        // (before the settled frames present) and let the poll restore.
+        // Arrival only — on departure the window is leaving anyway, and
+        // hiding it would blank its Mission Control thumbnail. A
+        // multi-Space window is "arriving" on every switch (it never
+        // left), so alpha-hiding it just flickers its thumbnails.
+        if window.isOnActiveSpace, !windowIsOnMultipleSpaces() { hideWindowForTransition() }
+        demoteWindowIfRaisedBehindActiveApp()
+        // The raise can begin before this notification (final transition
+        // frames); poll briefly to catch it whenever it lands.
+        beginDemotePoll()
         // Re-pin before anything asynchronous: leaving a full-screen Space
         // can otherwise show the window in the system appearance for a beat.
         refreshAppearanceNow()
-        // One picture everywhere: a Space switch cannot have changed it, so
-        // don't capture (that was the occasional Screen Recording dot).
-        guard wallpapersPerSpace else { return }
+        guard wallpaperThemeEnabled else { return }
         lastWallpaperThemeCheck = .distantPast
+        // Detect the picture change here, even in event-only mode ("No"),
+        // instead of waiting for the 4 s identity watcher: the check is a
+        // file stat, so the palette update starts on the switch. When this
+        // Space's picture is unchanged, its cached palette is reapplied
+        // without any capture at all.
+        let spaceID = WallpaperTheme.activeSpaceID()
+        let identity = WallpaperTheme.fileIdentity()
+        lastWallpaperIdentitySpace = spaceID
+        if let cached = wallpaperSeedBySpace[spaceID],
+           identity == nil || WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], identity) {
+            applyWallpaperPalette(cached, reason: "Space palette")
+            return
+        }
+        // A Space's picture is static, not crossfading, so no settle wait.
         refreshWallpaperTheme(force: true)
     }
 
@@ -7858,7 +9178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             ("fn", "Activation key and haptic ticks",
              "On the Gestures page, choose Always, Hold fn, or Hold key (then pick ⌃, ⌥, ⌘ or ⇧). With a hold option, edges and corners respond only while that key is down; with the key up the cursor stays free and nothing fires. Practice never needs the key. Haptic ticks are off by default; turn them on for a small trackpad tick at each step while sliding."),
             ("eye", "Practice safely first",
-             "Turn on Gesture preview on the Gestures page, or Practice mode on Trackpad, to see previews and live finger dots without changing anything on your Mac."),
+             "Turn on Gesture preview on the Gestures page to see touches live — the pointer freezes only while an edge or corner action is engaged — or Practice mode on Trackpad for a dedicated rehearsal where it stays parked the whole time (press Esc to exit and free it). Nothing changes on your Mac either way."),
             ("paintpalette.fill", "Presets and app profiles",
              "The Trackpad Presets and App buttons only select. Edit presets on the Gestures page, and app gestures on Apps (Save or Cancel there). Auto colours the app from your wallpaper — the Spaces question in Settings controls how often it samples.")
         ]
@@ -7869,10 +9189,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             detailLabel.maximumNumberOfLines = 0
             detailLabel.lineBreakMode = .byWordWrapping
             detailLabel.cell?.wraps = true
-            // Wrap inside the card (about 616 pt at the locked window width)
-            // instead of reserving a fixed width that would stretch the
-            // window to fit. The label may compress so the window wins.
-            detailLabel.preferredMaxLayoutWidth = 600
             detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             let topicTitle = label(topic.title, size: 12, color: Ink.primary, weight: .semibold)
             let copy = vertical([topicTitle, detailLabel], spacing: 2)
@@ -7909,7 +9225,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             howCard.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
             howCard.bottomAnchor.constraint(equalTo: howPrevious.bottomAnchor, constant: 18)
         ])
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: howCard.bottomAnchor, constant: 28).isActive = true
+        // Welcome replay as a centred box at the end (was a Settings row).
+        let welcomeBox = WelcomeBoxView()
+        welcomeBox.wantsLayer = true
+        welcomeBox.layer?.backgroundColor = Ink.inset.cgColor
+        welcomeBox.layer?.cornerRadius = 12
+        welcomeBox.layer?.cornerCurve = .continuous
+        welcomeBox.layer?.borderWidth = 1
+        welcomeBox.layer?.borderColor = Ink.stroke.cgColor
+        welcomeBox.onClick = { [weak self] in self?.showWelcomeFromSettings() }
+        let welcomeTitle = label("Show welcome screen", size: 13, color: Ink.primary, weight: .semibold)
+        welcomeTitle.alignment = .center
+        let welcomeDetail = label("Replay the first-launch demo", size: 11, color: Ink.muted)
+        welcomeDetail.alignment = .center
+        let welcomeStack = vertical([welcomeTitle, welcomeDetail], spacing: 3)
+        add(welcomeStack, to: welcomeBox, constraints: [
+            welcomeStack.centerXAnchor.constraint(equalTo: welcomeBox.centerXAnchor),
+            welcomeStack.centerYAnchor.constraint(equalTo: welcomeBox.centerYAnchor),
+            welcomeStack.leadingAnchor.constraint(greaterThanOrEqualTo: welcomeBox.leadingAnchor, constant: 16),
+            welcomeStack.trailingAnchor.constraint(lessThanOrEqualTo: welcomeBox.trailingAnchor, constant: -16)
+        ])
+        add(welcomeBox, to: content, constraints: [
+            welcomeBox.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            welcomeBox.widthAnchor.constraint(equalToConstant: 340),
+            welcomeBox.heightAnchor.constraint(equalToConstant: 64),
+            welcomeBox.topAnchor.constraint(equalTo: howCard.bottomAnchor, constant: 20)
+        ])
+        content.bottomAnchor.constraint(greaterThanOrEqualTo: welcomeBox.bottomAnchor, constant: 28).isActive = true
     }
 
     private func showGesturesPage() {
@@ -8309,7 +9651,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Asked directly because only the person knows: with a different
         // picture per Space, Auto must re-sample periodically (no system
         // notification exists); without one, sampling on launch, activation,
-        // wake, and wallpaper change is enough and the 20 s screenshots stop.
+        // wake, and wallpaper change is enough and the periodic screenshots stop.
         multipleSpacesButtons = [("No", 0), ("Yes", 1)].map { title, tag in
             let button = pillButton(title: title, action: #selector(changeWallpapersPerSpace(_:)))
             button.tag = tag
@@ -8321,7 +9663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         refreshMultipleSpacesButtons()
         let spacesRow = addSettingsRow(to: appearanceCard, after: appearanceRow,
                                        name: "Different wallpaper in each Space?",
-                                       detail: "No: Auto updates only on launch, activation, wake, or wallpaper change — no 20-second sampling",
+                                       detail: "Yes: re-samples every 10s (per-Space/live backgrounds). No: event-only (launch, activation, wake, change)",
                                        accessory: horizontal(multipleSpacesButtons, spacing: 6))
         // Auto needs Screen Recording only when the picture sits inside
         // another app. Say so in place, because the system alert will not
@@ -8426,9 +9768,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         startupPrevious = addSettingsRow(to: startup, after: startupPrevious, name: "Settings file",
                                          detail: "Back up or restore all EdgePilot settings",
                                          accessory: horizontal([exportButton, importButton], spacing: 8))
-        startupPrevious = addSettingsRow(to: startup, after: startupPrevious, name: "Welcome screen",
-                                         detail: "See the first-launch demo again",
-                                         accessory: pillButton(title: "Show", action: #selector(showWelcomeFromSettings)))
         add(startup, to: content, constraints: [
             startup.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
             startup.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
@@ -8549,7 +9888,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         cornerLabels.removeAll()
         cornerTapLabels.removeAll()
         profileList = nil
-        contactOverlay?.restoreCursor()
+        setPracticeCursorFrozen(false)
         contactOverlay = nil
         trackpadPresetsButton = nil
         demoTimer = nil

@@ -29,7 +29,9 @@ enum WallpaperTheme {
         guard let screen = NSScreen.main ?? NSScreen.screens.first,
               let url = NSWorkspace.shared.desktopImageURL(for: screen),
               let image = NSImage(contentsOf: url) else { return nil }
-        let side = 32
+        // 128 px, matching the capture path's finer sampling (see
+        // captureSeed): coarser thumbnails blend sparse colours.
+        let side = 128
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -84,6 +86,28 @@ enum WallpaperTheme {
         return unsafeBitCast(symbol, to: (@convention(c) (UInt32, UInt64) -> Int32).self)
     }()
 
+    private static let windowSpacesFunction: (@convention(c) (UInt32, UInt32) -> CFArray?)? = {
+        guard let skyLightHandle, let symbol = dlsym(skyLightHandle, "CGSGetWindowSpaces") else { return nil }
+        return unsafeBitCast(symbol, to: (@convention(c) (UInt32, UInt32) -> CFArray?).self)
+    }()
+
+    /// True when the window belongs to more than one Space (assigned to
+    /// several/all Desktops in Mission Control, or canJoinAllSpaces).
+    /// An all-spaces window may report a single all-spaces sentinel ID
+    /// instead of the full list, which also counts as multiple.
+    @MainActor
+    static func windowIsOnMultipleSpaces(_ windowNumber: Int) -> Bool {
+        guard let connection = mainConnectionID, let windowSpaces = windowSpacesFunction,
+              let spaces = windowSpaces(connection(), UInt32(truncatingIfNeeded: windowNumber))
+        else { return false }
+        let count = CFArrayGetCount(spaces)
+        if count > 1 { return true }
+        guard count == 1,
+              let value = CFArrayGetValueAtIndex(spaces, 0) else { return false }
+        let spaceID = Unmanaged<NSNumber>.fromOpaque(value).takeUnretainedValue().uint64Value
+        return spaceID == UInt64.max
+    }
+
     /// True when the active Space is not a normal desktop. ScreenCaptureKit
     /// cannot see the wallpaper window there and returns the app itself, so a
     /// sample would repaint EdgePilot in the app's colours until the next
@@ -106,6 +130,20 @@ enum WallpaperTheme {
         let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         let stamp = modified.map { String($0.timeIntervalSinceReferenceDate) } ?? "?"
         return url.absoluteString + "|" + stamp
+    }
+
+    /// Compares two `fileIdentity()` values. A wallpaper inside another app's
+    /// container can hide its modification date intermittently (`|?`), which
+    /// made the same picture look changed every 4 s. When either side lacks
+    /// the stamp, compare the picture URL alone.
+    static func identityMatches(_ stored: String?, _ current: String?) -> Bool {
+        guard let stored, let current else { return false }
+        if stored == current { return true }
+        let storedHasStamp = !stored.hasSuffix("|?")
+        let currentHasStamp = !current.hasSuffix("|?")
+        guard !storedHasStamp || !currentHasStamp else { return false }
+        return stored.split(separator: "|", maxSplits: 1).first
+            == current.split(separator: "|", maxSplits: 1).first
     }
 
     /// Cheap check for the settings row: an ordinary wallpaper file is
@@ -131,12 +169,25 @@ enum WallpaperTheme {
                 let filter = SCContentFilter(display: display, excludingWindows: windows)
                 let config = SCStreamConfiguration()
                 let aspect = Double(display.width) / Double(max(1, display.height))
-                config.width = 64
-                config.height = max(1, Int((64.0 / max(0.2, aspect)).rounded()))
+                // 256 px wide, not 64: at 64 px, sparse subjects (stars,
+                // galaxy arms) average into muddy intermediate hues
+                // (tan core + blue arms + black reads as teal) before
+                // hue voting ever sees the pure colours.
+                config.width = 256
+                config.height = max(1, Int((256.0 / max(0.2, aspect)).rounded()))
                 config.showsCursor = false
                 let image = try await SCScreenshotManager.captureImage(
                     contentFilter: filter, configuration: config)
-                values.append(contentsOf: pixels(of: image))
+                // Belt and braces against own-window leakage: the
+                // exclusion list comes from a snapshot taken moments
+                // before the capture, and a window ordered in between
+                // (launch, activation, Space-switch restore) is not in
+                // it — its pixels then vote for the current palette.
+                // Mask our own windows' pixels by frame, whoever they
+                // were at snapshot time.
+                values.append(contentsOf: maskedPixels(
+                    pixels(of: image), imageWidth: image.width,
+                    imageHeight: image.height, displayID: display.displayID))
             }
             return seed(from: values)
         } catch {
@@ -151,16 +202,63 @@ enum WallpaperTheme {
         let blue: Double
     }
 
+    /// Drops pixels covered by our own on-screen windows (Quartz
+    /// top-left point space for both the window bounds and the display
+    /// bounds, so the mapping is direct). Falls back to the unmasked
+    /// values if anything about the geometry is unexpected.
+    private static func maskedPixels(_ values: [RGB], imageWidth: Int,
+                                     imageHeight: Int,
+                                     displayID: CGDirectDisplayID) -> [RGB] {
+        guard imageWidth > 0, imageHeight > 0,
+              values.count == imageWidth * imageHeight,
+              let list = CGWindowListCopyWindowInfo(
+                  [.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+        else { return values }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        var rects: [CGRect] = []
+        for info in list {
+            guard let owner = info[kCGWindowOwnerPID as String] as? pid_t,
+                  owner == pid,
+                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary
+            else { continue }
+            var rect = CGRect.zero
+            if CGRectMakeWithDictionaryRepresentation(boundsDict, &rect) {
+                rects.append(rect)
+            }
+        }
+        guard !rects.isEmpty else { return values }
+        let displayBounds = CGDisplayBounds(displayID)
+        var out: [RGB] = []
+        out.reserveCapacity(values.count)
+        for index in values.indices {
+            let px = displayBounds.minX
+                + (CGFloat(index % imageWidth) + 0.5) / CGFloat(imageWidth) * displayBounds.width
+            let py = displayBounds.minY
+                + (CGFloat(index / imageWidth) + 0.5) / CGFloat(imageHeight) * displayBounds.height
+            if rects.contains(where: { $0.contains(CGPoint(x: px, y: py)) }) { continue }
+            out.append(values[index])
+        }
+        Log.lifecycle("Wallpaper capture: masked \(rects.count) own window(s), \(out.count)/\(values.count) pixels kept")
+        return out.isEmpty ? values : out
+    }
+
     private static func pixels(of image: CGImage) -> [RGB] {
         let width = image.width
         let height = image.height
         guard width > 0, height > 0,
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        // order32Big pins the memory layout to R,G,B,A. Without it,
+        // premultipliedLast on little-endian lays out B,G,R,A while the
+        // reads below assume R first — red/blue swapped, which turns
+        // blue hues green (verified against a dark blue wallpaper whose
+        // palette kept coming out green).
+        let bitmapInfo = CGImageByteOrderInfo.order32Big.rawValue
+            | CGImageAlphaInfo.premultipliedLast.rawValue
         guard let context = CGContext(
             data: &pixels, width: width, height: height,
             bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+            bitmapInfo: bitmapInfo) else { return [] }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         var values: [RGB] = []
         values.reserveCapacity(width * height)
@@ -184,18 +282,31 @@ enum WallpaperTheme {
         var hits = [Double](repeating: 0, count: binCount)
         var totalLuminance = 0.0
         var totalSaturation = 0.0
+        // Per-pixel hue votes, collected first so the brightness gate can
+        // fall back to ungated voting for pictures with no bright pixels.
+        var votes: [(hue: Double, sat: Double, luminance: Double, brightness: Double)] = []
+        votes.reserveCapacity(values.count)
         for value in values {
             let luminance = 0.2126 * value.red + 0.7152 * value.green + 0.0722 * value.blue
             totalLuminance += luminance
-            let (hue, sat, _) = hsb(value)
+            let (hue, sat, brightness) = hsb(value)
             totalSaturation += sat
             guard sat > 0.05 else { continue }
-            let index = min(binCount - 1, Int(hue * Double(binCount)))
+            votes.append((hue, sat, luminance, brightness))
+        }
+        // Near-black pixels have no meaningful hue (quantisation noise
+        // saturates randomly), yet on dark pictures they outnumber the
+        // lit areas and drag the seed to a spurious green. Only pixels
+        // bright enough to carry a real hue vote; if none qualify (a
+        // nearly black picture), fall back to voting with all of them.
+        let gated = votes.filter { $0.brightness >= 0.12 }
+        for vote in (gated.isEmpty ? votes : gated) {
+            let index = min(binCount - 1, Int(vote.hue * Double(binCount)))
             // Vivid mid-tones define a photo's colour better than dark shadows
             // or blown highlights.
-            let vibrancy = pow(sat, 1.6) * (0.30 + 0.70 * min(1, luminance * 2))
+            let vibrancy = pow(vote.sat, 1.6) * (0.30 + 0.70 * min(1, vote.luminance * 2))
             weight[index] += vibrancy
-            saturation[index] += sat
+            saturation[index] += vote.sat
             hits[index] += 1
         }
         let count = Double(values.count)

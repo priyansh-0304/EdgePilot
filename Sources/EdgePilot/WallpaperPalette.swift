@@ -160,7 +160,15 @@ struct WallpaperPaletteSeed: Codable {
     /// captured during the black part of a Space-switch animation.
     var luminance: Double = 0.5
 
-    static let storageKey = "edgePilotWallpaperPaletteSeed"
+    // V6: V1 seeds were sampled with red/blue channels swapped (see
+    // WallpaperTheme.pixels), so hues like blue persisted as green.
+    // V2 could itself be poisoned by a transition-time capture leaking
+    // EdgePilot's own window. V3/V4 were sampled before near-black
+    // pixels stopped voting on hue, and at 64 px capture width where
+    // sparse colours blended into muddy intermediates. V5 still
+    // leaked own-window pixels on some captures. A fresh key makes
+    // launch re-sample instead of repainting a stored seed.
+    static let storageKey = "edgePilotWallpaperPaletteSeedV6"
 
     var palette: WallpaperPalette { WallpaperPalette(seed: self) }
 
