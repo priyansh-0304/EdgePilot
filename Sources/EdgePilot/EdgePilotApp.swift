@@ -2977,10 +2977,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if hideFromDock {
             // LaunchServices can promote a running accessory app back to
             // Foreground on reopen, restoring the Dock tile; re-hide it.
-            if !flag { window.makeKeyAndOrderFront(nil) }
             applyHideFromDockPolicy()
+            if !flag { presentMainWindow() }
         } else if !flag {
-            window.makeKeyAndOrderFront(nil)
+            presentMainWindow()
         }
         return true
     }
@@ -3420,8 +3420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private func showPageFromMenu(_ page: String) {
         statusMenuTilesView?.setSelectedPage(page)
         openPage(page)
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        presentMainWindow()
     }
 
     @objc func showHelpFromMenu() {
@@ -3435,8 +3434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     @objc private func openMainWindow() {
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        presentMainWindow()
     }
 
     /// Width is locked (min == max == default), but fitting-size growth
@@ -6480,22 +6478,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private func applyHideFromDockPolicy() {
         NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
         guard window != nil, window.isVisible else { return }
-        // An activation policy change takes effect after the current event,
-        // so an immediate activate is ignored; retry once the switch settles.
-        bringMainWindowToFront()
-        DispatchQueue.main.async { [weak self] in self?.bringMainWindowToFront() }
+        // Changing policy deactivates the app. Repeated immediate ordering
+        // during that transition briefly exposes the window behind ours;
+        // reactivate once, after AppKit has applied the new policy.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            guard let self, !NSApp.isActive, self.window.isVisible else { return }
-            self.bringMainWindowToFront()
+            guard let self, self.window.isVisible else { return }
+            self.presentMainWindow()
         }
     }
 
-    private func bringMainWindowToFront() {
+    /// Explicit Open/reopen actions can race the Space move requested by
+    /// `.moveToActiveSpace`, especially when the app is an accessory. Repeat
+    /// the final ordering after AppKit has activated and moved the window.
+    private func presentMainWindow() {
         guard let window, window.isVisible else { return }
+        restoreTransitionWindow()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         raiseAboveDesktopOverlayIfNeeded()
+        for delay in [0.12, 0.35] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.window.isVisible, NSApp.isActive else { return }
+                self.restoreTransitionWindow()
+                self.window.makeKeyAndOrderFront(nil)
+                self.window.orderFrontRegardless()
+                self.raiseAboveDesktopOverlayIfNeeded()
+            }
+        }
     }
 
     @objc private func changeAutoOffMinutes(_ sender: NSButton) {
