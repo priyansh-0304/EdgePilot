@@ -39,9 +39,6 @@ TRY IT
   the edge isn't hijacked.
 - Click the menu-bar icon for the full dropdown: Trackpad/Apps/Gestures/
   Devices/Settings pages, practice mode, and the input on/off switch.
-- Hide from Dock (Settings -> Startup) keeps EdgePilot in the menu bar
-  only: the Dock tile and the EdgePilot app menu are hidden while it is on;
-  the menu-bar icon and window still work normally.
 - To try actions without changing anything: turn on Gesture preview
   (Gestures page) to see live touches — the pointer freezes only while
   an edge or corner action is engaged — or Practice mode (Trackpad

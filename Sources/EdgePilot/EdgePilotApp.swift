@@ -1000,7 +1000,6 @@ private enum SecondaryEdgeAction: String, CaseIterable {
 
 private enum CornerAction: String, CaseIterable {
     case showDesktop = "Show Desktop"
-    case calculator = "Calculator"
     case application = "Open app"
     case missionControl = "Mission Control"
     case appExpose = "App Exposé"
@@ -1021,7 +1020,6 @@ private enum CornerAction: String, CaseIterable {
     var symbol: String {
         switch self {
         case .showDesktop: "desktopcomputer"
-        case .calculator: "plus.forwardslash.minus"
         case .application: "app"
         case .missionControl: "rectangle.3.group"
         case .appExpose: "rectangle.on.rectangle"
@@ -1065,7 +1063,7 @@ private enum CornerAction: String, CaseIterable {
         case .tileRight: "Tile Right"
         case .maximize: "Maximize"
         case .restoreWindow: "Restore"
-        case .calculator, .application, .off: title
+        case .application, .off: title
         }
     }
 
@@ -2261,7 +2259,6 @@ private struct SettingsArchive: Codable {
     var shortcut: String?
     var profiles: [String: AppProfile]?
     var startInputOn: Bool
-    var hideFromDock: Bool?
     var practiceMode: Bool
     var autoOffMinutes: Double
     var edgeBand: Double
@@ -2322,7 +2319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var settingsWallpaperWarningShown = false
     private var assignments: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
     private var cornerAssignments: [TrackpadCorner: CornerAction] = [
-        .northWest: .showDesktop, .northEast: .calculator, .southWest: .volume, .southEast: .off
+        .northWest: .showDesktop, .northEast: .off, .southWest: .volume, .southEast: .off
     ]
     private var cornerApplications: [TrackpadCorner: String] = [:]
     private var edgeButtons: [Edge: NSButton] = [:]
@@ -2387,9 +2384,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var actionSensExpanded = false
     private var invertDetailLabel: NSTextField?
     private var startInputOn = false
-    private var hideFromDock = false
-    private var hideFromDockPolicyTransition = false
-    private var lastKeySpaceID: UInt64?
     private var autoOffMinutes: Double = 0
     private var lastGestureAt = Date()
     private var autoOffTimer: Timer?
@@ -2577,12 +2571,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private let cursorGuard = CursorGuard()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Hide-from-Dock is applied before the window exists so a hidden
-        // launch never flashes a Dock icon. Accessory keeps the menu-bar
-        // item and a normal (activatable) window; only the Dock tile
-        // and app menu disappear.
-        hideFromDock = UserDefaults.standard.bool(forKey: "edgePilotHideFromDock")
-        NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
+        // Keep regular policy so the app menu, window activation and Dock
+        // registration remain stable. Forget the retired accessory setting.
+        UserDefaults.standard.removeObject(forKey: "edgePilotHideFromDock")
+        NSApp.setActivationPolicy(.regular)
         // Repaint the first frame with the last generated wallpaper palette;
         // a fresh sample replaces it a moment later.
         if wallpaperThemeEnabled, let seed = WallpaperPaletteSeed.load() {
@@ -2667,7 +2659,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         cornerTapsEnabled = (UserDefaults.standard.object(forKey: "edgePilotCornerTaps") as? Bool) ?? true
         practiceModeEnabled = UserDefaults.standard.bool(forKey: "edgePilotPracticeMode")
         startInputOn = UserDefaults.standard.bool(forKey: "edgePilotStartInputOn")
-        hideFromDock = UserDefaults.standard.bool(forKey: "edgePilotHideFromDock")
         autoOffMinutes = UserDefaults.standard.double(forKey: "edgePilotAutoOffMinutes")
         welcomeSeen = UserDefaults.standard.bool(forKey: "edgePilotSeenWelcome")
         hapticsEnabled = UserDefaults.standard.bool(forKey: "edgePilotHaptics")
@@ -2738,10 +2729,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Like System Settings, the green button is a vertical zoom, not a
         // full-screen button. Wide full screen left the 700 pt trackpad map
         // stranded in empty space, so the window stays at the user's width.
-        // moveToActiveSpace: opening from the menu bar on another Desktop
-        // (e.g. the second Space) must present the window on that Space.
+        // Keep the main window on every Desktop, including the VinylPod
+        // Desktop, instead of racing a move between Spaces on each open.
         window.collectionBehavior.insert(.fullScreenNone)
-        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.collectionBehavior.insert(.canJoinAllSpaces)
         window.delegate = self
         // Stock controls follow the selected palette; the custom surfaces use
         // the same choice through Ink.
@@ -2976,14 +2967,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if hideFromDock {
-            // LaunchServices can promote a running accessory app back to
-            // Foreground on reopen, restoring the Dock tile; re-hide it.
-            applyHideFromDockPolicy()
-            if !flag { presentMainWindow() }
-        } else if !flag {
-            presentMainWindow()
-        }
+        if !flag { presentMainWindow() }
         return true
     }
 
@@ -2994,7 +2978,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // must not raise its description pill (see HoverButton).
         if (notification.object as? NSWindow) === window {
             HoverButton.beginLandingSuppression()
-            lastKeySpaceID = WallpaperTheme.activeSpaceID()
             // Live wallpaper apps (e.g. VinylPod) draw a full-display
             // overlay above normal windows on their Desktop; lift this
             // window just above it while key so Open EdgePilot is visible
@@ -3012,7 +2995,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             HoverButton.endLandingSuppression()
             // Keep the overlay lift for our own panels/popovers (app still
             // active); drop it only when another app takes over.
-            if !NSApp.isActive, !hideFromDockPolicyTransition { window.level = .normal }
+            if !NSApp.isActive { window.level = .normal }
         }
     }
 
@@ -5073,7 +5056,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         assignments = edges
 
         var corners: [TrackpadCorner: CornerAction] = [
-            .northWest: .showDesktop, .northEast: .calculator, .southWest: .volume, .southEast: .off
+            .northWest: .showDesktop, .northEast: .off, .southWest: .volume, .southEast: .off
         ]
         if let saved = UserDefaults.standard.dictionary(forKey: "edgePilotCornerActions") as? [String: String] {
             for corner in TrackpadCorner.allCases {
@@ -5096,14 +5079,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         guard application.bundleIdentifier != Bundle.main.bundleIdentifier else {
             updateBlacklistState(for: nil)
             return
-        }
-
-        // Retain the last Space where EdgePilot was in front when the user
-        // switches Spaces, but not when they choose another app on that same
-        // Space. Ignore the temporary focus change from our policy toggle.
-        if hideFromDock, !hideFromDockPolicyTransition,
-           lastKeySpaceID == WallpaperTheme.activeSpaceID() {
-            lastKeySpaceID = nil
         }
 
         let bundleIdentifier = application.bundleIdentifier
@@ -5400,7 +5375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     private static func cornerActions(from values: [String: String]) -> [TrackpadCorner: CornerAction] {
         var result: [TrackpadCorner: CornerAction] = [
-            .northWest: .showDesktop, .northEast: .calculator, .southWest: .volume, .southEast: .off
+            .northWest: .showDesktop, .northEast: .off, .southWest: .volume, .southEast: .off
         ]
         for corner in TrackpadCorner.allCases {
             if let rawAction = values[corner.rawValue], let action = CornerAction(rawValue: rawAction) {
@@ -5432,9 +5407,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         switch action {
         case .showDesktop:
             inputStatus.stringValue = postShowDesktopShortcut() ? "Show Desktop" : "Could not trigger Show Desktop"
-        case .calculator:
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calculator.app"))
-            inputStatus.stringValue = "Calculator"
         case .application:
             guard let path = cornerApplications[corner] else {
                 inputStatus.stringValue = "Choose an app for this corner"
@@ -6476,58 +6448,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Start with input on \(startInputOn ? "enabled" : "disabled")")
     }
 
-    /// .accessory drops the Dock icon (and app menu) while keeping the
-    /// menu-bar item and a normally activatable window. Takes effect
-    /// immediately; persisted so launches honour it from the first frame.
-    @objc private func toggleHideFromDock(_ sender: ThemedSwitch) {
-        hideFromDock = sender.state == .on
-        UserDefaults.standard.set(hideFromDock, forKey: "edgePilotHideFromDock")
-        applyHideFromDockPolicy()
-        Log.lifecycle("Hide from Dock \(hideFromDock ? "enabled" : "disabled")")
-    }
-
-    /// Changing activation policy deactivates the app and drops the window
-    /// behind others. Re-activate and re-order it so toggling never moves it
-    /// to the back; the key-window overlay lift keeps it above full-display
-    /// wallpaper overlays on this Desktop.
-    private func applyHideFromDockPolicy() {
-        hideFromDockPolicyTransition = true
-        if window != nil, window.isVisible {
-            // setActivationPolicy can deactivate EdgePilot and expose the
-            // next window. Keep this window above ordinary app windows while
-            // AppKit applies the policy; presentation below restores its
-            // normal (or wallpaper-overlay) level after reactivation.
-            raiseAboveDesktopOverlayIfNeeded()
-            window.level = NSWindow.Level(rawValue: max(
-                window.level.rawValue, NSWindow.Level.floating.rawValue))
-            window.orderFrontRegardless()
-        }
-        NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
-        guard window != nil, window.isVisible else {
-            hideFromDockPolicyTransition = false
-            return
-        }
-        // Wait for the policy transition to settle before making EdgePilot
-        // active again. The temporary level prevents a visible window swap.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            guard let self else { return }
-            guard self.window.isVisible else {
-                self.hideFromDockPolicyTransition = false
-                return
-            }
-            self.presentMainWindow()
-            self.hideFromDockPolicyTransition = false
-        }
-    }
-
-    /// Explicit Open/reopen actions can race the Space move requested by
-    /// `.moveToActiveSpace`, especially when the app is an accessory. Start
-    /// the move, then finish only after AppKit reports the window on the
-    /// active Space rather than guessing with fixed delays.
+    /// Explicit Open/reopen actions bring the shared all-Desktops window
+    /// forward without changing its Space assignment.
     private func presentMainWindow() {
         guard let window, window.isVisible else { return }
         restoreTransitionWindow()
-        window.collectionBehavior.insert(.moveToActiveSpace)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
@@ -6544,8 +6469,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if window.isOnActiveSpace {
             restoreTransitionWindow()
             raiseAboveDesktopOverlayIfNeeded()
-            lastKeySpaceID = WallpaperTheme.activeSpaceID()
-            Log.lifecycle("Open EdgePilot presented on active Space \(lastKeySpaceID ?? 0)")
             return
         }
         guard attempt < 40 else {
@@ -7217,7 +7140,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             shortcut: UserDefaults.standard.string(forKey: "edgePilotShortcut"),
             profiles: appProfiles.isEmpty ? nil : appProfiles,
             startInputOn: startInputOn,
-            hideFromDock: hideFromDock,
             practiceMode: practiceModeEnabled,
             autoOffMinutes: autoOffMinutes,
             edgeBand: rawTouchMonitor.edgeBand,
@@ -7284,9 +7206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         defaults.set(archive.sensitivity, forKey: "edgePilotSensitivity")
         defaults.set(archive.cornerTaps, forKey: "edgePilotCornerTaps")
         defaults.set(archive.startInputOn, forKey: "edgePilotStartInputOn")
-        if let hideFromDock = archive.hideFromDock {
-            defaults.set(hideFromDock, forKey: "edgePilotHideFromDock")
-        }
+        defaults.removeObject(forKey: "edgePilotHideFromDock")
         defaults.set(archive.practiceMode, forKey: "edgePilotPracticeMode")
         defaults.set(archive.autoOffMinutes, forKey: "edgePilotAutoOffMinutes")
         defaults.set(archive.edgeBand, forKey: "edgePilotEdgeBand")
@@ -7316,10 +7236,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         cornerTapsEnabled = archive.cornerTaps
         typingGuardEnabled = archive.typingGuard
         startInputOn = archive.startInputOn
-        if let importedHide = archive.hideFromDock {
-            hideFromDock = importedHide
-            applyHideFromDockPolicy()
-        }
         practiceModeEnabled = archive.practiceMode
         setPracticeEscapeMonitorEnabled(practiceSessionActive)
         syncActivationGate()
@@ -9075,12 +8991,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                   !NSApp.isActive,
                   self.window.occlusionState.contains(.visible),
                   !self.missionControlPresenting() else { return }
-            // Multi-Space window not on the active Space here means
-            // Mission Control/transition (its CG bounds stay unscaled
-            // in the window list, so the presenting check above can
-            // miss it): polling or alpha-hiding now churns its
-            // thumbnails for the first frames of expose.
-            if self.windowIsOnMultipleSpaces(), !self.window.isOnActiveSpace { return }
+            // A window assigned to all Desktops does not need this
+            // single-Space ordering repair; polling it during a transition
+            // churns its Mission Control thumbnail.
+            if self.windowIsOnMultipleSpaces() {
+                self.restoreTransitionWindow()
+                self.demotePollGeneration += 1
+                return
+            }
             self.beginDemotePoll()
             // Arriving from another Space: hide until ordering settles —
             // only 300 ms in, revalidated (see above).
@@ -9137,10 +9055,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var transitionHiddenWindow = false
 
     private func hideWindowForTransition() {
-        // Accessory mode must not alpha-hide the EdgePilot window during a
-        // Space arrival: that exposes the unrelated app window underneath
-        // for the duration of the demote poll.
-        guard !hideFromDock, !transitionHiddenWindow, !NSApp.isActive, window.isVisible,
+        guard !transitionHiddenWindow, !NSApp.isActive, window.isVisible,
               !window.isMiniaturized else { return }
         transitionHiddenWindow = true
         window.alphaValue = 0
@@ -9292,22 +9207,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             restoreTransitionWindow()
             return
         }
-        let returningToFrontSpace = hideFromDock
-            && lastKeySpaceID == WallpaperTheme.activeSpaceID()
-        if returningToFrontSpace {
-            // The user left this Space with EdgePilot in front. Restore it
-            // here instead of demoting it behind the window from the other
-            // Desktop.
-            presentMainWindow()
+        if windowIsOnMultipleSpaces() {
+            // The shared window must not be alpha-hidden or demoted against
+            // whichever app happens to be active on the Desktop we left.
+            restoreTransitionWindow()
+            demotePollGeneration += 1
         } else {
             // Belt and braces: if occlusion missed this transition, hide now
             // (before the settled frames present) and let the poll restore.
             // Arrival only — on departure the window is leaving anyway, and
-            // hiding it would blank its Mission Control thumbnail. A
-            // multi-Space window is "arriving" on every switch (it never
-            // left), so alpha-hiding it just flickers its thumbnails.
-            if window.isOnActiveSpace, !windowIsOnMultipleSpaces() { hideWindowForTransition() }
-            demoteWindowIfRaisedBehindActiveApp()
+            // hiding it would blank its Mission Control thumbnail.
+            if window.isOnActiveSpace { hideWindowForTransition() }
+            _ = demoteWindowIfRaisedBehindActiveApp()
             // The raise can begin before this notification (final transition
             // frames); poll briefly to catch it whenever it lands.
             beginDemotePoll()
@@ -9931,17 +9842,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         startSwitch.target = self
         startSwitch.action = #selector(toggleStartInputOn(_:))
         startupPrevious = addSettingsRow(to: startup, after: startupPrevious, content: startCopy, accessory: startSwitch)
-
-        let dockTitle = label("Hide from Dock", size: 12, color: Ink.primary, weight: .medium)
-        let dockDetail = label("Menu-bar only — no Dock icon", size: 11, color: Ink.muted)
-        let dockCopy = vertical([dockTitle, dockDetail], spacing: 2)
-        let dockSwitch = ThemedSwitch()
-        dockSwitch.state = hideFromDock ? .on : .off
-        dockSwitch.controlSize = .small
-        dockSwitch.setAccessibilityLabel("Hide from Dock")
-        dockSwitch.target = self
-        dockSwitch.action = #selector(toggleHideFromDock(_:))
-        startupPrevious = addSettingsRow(to: startup, after: startupPrevious, content: dockCopy, accessory: dockSwitch)
 
         let exportButton = pillButton(title: "Export…", action: #selector(exportSettings))
         let importButton = pillButton(title: "Import…", action: #selector(importSettings))
