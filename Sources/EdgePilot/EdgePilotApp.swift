@@ -9715,51 +9715,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             appearanceCard.bottomAnchor.constraint(equalTo: cardBottomRow.bottomAnchor, constant: 14)
         ])
 
-        let permissions = card(radius: 14)
-        let permissionsCap = eyebrow("PERMISSIONS")
-        add(permissionsCap, to: permissions, constraints: [
-            permissionsCap.leadingAnchor.constraint(equalTo: permissions.leadingAnchor, constant: 16),
-            permissionsCap.topAnchor.constraint(equalTo: permissions.topAnchor, constant: 15)
-        ])
-        var permissionPrevious: NSView = permissionsCap
-
-        let accessibilityTitle = label("Accessibility", size: 12, color: Ink.primary, weight: .medium)
-        accessibilityStatus = label("", size: 11, color: Ink.muted)
-        let accessibilityCopy = vertical([accessibilityTitle, accessibilityStatus!], spacing: 2)
-        accessibilityButton = NSButton(title: "Open Settings", target: self, action: #selector(openAccessibilitySettings))
-        accessibilityButton.isBordered = false
-        accessibilityButton.font = Ink.type(11, .semibold)
-        accessibilityButton.contentTintColor = Ink.accent
-        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: accessibilityCopy,
-                                            accessory: accessibilityButton)
-
-        let inputTitle = label("Input Monitoring", size: 12, color: Ink.primary, weight: .medium)
-        inputMonitoringStatus = label("", size: 11, color: Ink.muted)
-        let inputCopy = vertical([inputTitle, inputMonitoringStatus!], spacing: 2)
-        inputSettingsButton = NSButton(title: "Open Settings", target: self, action: #selector(openInputMonitoringSettings))
-        inputSettingsButton.isBordered = false
-        inputSettingsButton.font = Ink.type(11, .semibold)
-        inputSettingsButton.contentTintColor = Ink.accent
-        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: inputCopy,
-                                            accessory: inputSettingsButton)
-
-        let automationTitle = label("Automation", size: 12, color: Ink.primary, weight: .medium)
-        let automationDetail = label("Music and Spotify media gestures", size: 11, color: Ink.muted)
-        let automationCopy = vertical([automationTitle, automationDetail], spacing: 2)
-        let automationButton = NSButton(title: "Open Settings", target: self, action: #selector(openAutomationSettings))
-        automationButton.isBordered = false
-        automationButton.font = Ink.type(11, .semibold)
-        automationButton.contentTintColor = Ink.accent
-        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: automationCopy,
-                                            accessory: automationButton)
-        add(permissions, to: content, constraints: [
-            permissions.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            permissions.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            permissions.topAnchor.constraint(equalTo: appearanceCard.bottomAnchor, constant: 20),
-            permissions.bottomAnchor.constraint(equalTo: permissionPrevious.bottomAnchor, constant: 14)
-        ])
-        updateInputStatus()
-
+        // Startup is built before Permissions so its rows exist before the
+        // Permissions card anchors below it (display order: Startup first).
         let startup = card(radius: 14)
         let startupCap = eyebrow("STARTUP")
         add(startupCap, to: startup, constraints: [
@@ -9808,16 +9765,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         add(startup, to: content, constraints: [
             startup.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
             startup.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            startup.topAnchor.constraint(equalTo: permissions.bottomAnchor, constant: 20),
+            startup.topAnchor.constraint(equalTo: appearanceCard.bottomAnchor, constant: 20),
             startup.bottomAnchor.constraint(equalTo: startupPrevious.bottomAnchor, constant: 14)
         ])
+
+        let permissions = card(radius: 14)
+        let permissionsCap = eyebrow("PERMISSIONS")
+        add(permissionsCap, to: permissions, constraints: [
+            permissionsCap.leadingAnchor.constraint(equalTo: permissions.leadingAnchor, constant: 16),
+            permissionsCap.topAnchor.constraint(equalTo: permissions.topAnchor, constant: 15)
+        ])
+        var permissionPrevious: NSView = permissionsCap
+
+        let accessibilityTitle = label("Accessibility", size: 12, color: Ink.primary, weight: .medium)
+        accessibilityStatus = label("", size: 11, color: Ink.muted)
+        let accessibilityCopy = vertical([accessibilityTitle, accessibilityStatus!], spacing: 2)
+        accessibilityButton = NSButton(title: "Open Settings", target: self, action: #selector(openAccessibilitySettings))
+        accessibilityButton.isBordered = false
+        accessibilityButton.font = Ink.type(11, .semibold)
+        accessibilityButton.contentTintColor = Ink.accent
+        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: accessibilityCopy,
+                                            accessory: accessibilityButton)
+
+        let inputTitle = label("Input Monitoring", size: 12, color: Ink.primary, weight: .medium)
+        inputMonitoringStatus = label("", size: 11, color: Ink.muted)
+        let inputCopy = vertical([inputTitle, inputMonitoringStatus!], spacing: 2)
+        inputSettingsButton = NSButton(title: "Open Settings", target: self, action: #selector(openInputMonitoringSettings))
+        inputSettingsButton.isBordered = false
+        inputSettingsButton.font = Ink.type(11, .semibold)
+        inputSettingsButton.contentTintColor = Ink.accent
+        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: inputCopy,
+                                            accessory: inputSettingsButton)
+
+        let automationTitle = label("Automation", size: 12, color: Ink.primary, weight: .medium)
+        let automationDetail = label("Music and Spotify media gestures", size: 11, color: Ink.muted)
+        let automationCopy = vertical([automationTitle, automationDetail], spacing: 2)
+        let automationButton = NSButton(title: "Open Settings", target: self, action: #selector(openAutomationSettings))
+        automationButton.isBordered = false
+        automationButton.font = Ink.type(11, .semibold)
+        automationButton.contentTintColor = Ink.accent
+        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: automationCopy,
+                                            accessory: automationButton)
+        add(permissions, to: content, constraints: [
+            permissions.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
+            permissions.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
+            permissions.topAnchor.constraint(equalTo: startup.bottomAnchor, constant: 20),
+            permissions.bottomAnchor.constraint(equalTo: permissionPrevious.bottomAnchor, constant: 14)
+        ])
+        updateInputStatus()
 
         let note = label("Public macOS APIs expose pointer motion, not raw trackpad edge contacts.", size: 11, color: Ink.faint)
         note.maximumNumberOfLines = 2
         add(note, to: content, constraints: [
             note.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 35),
             note.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -35),
-            note.topAnchor.constraint(equalTo: startup.bottomAnchor, constant: 16)
+            note.topAnchor.constraint(equalTo: permissions.bottomAnchor, constant: 16)
         ])
         content.bottomAnchor.constraint(greaterThanOrEqualTo: note.bottomAnchor, constant: 28).isActive = true
     }
