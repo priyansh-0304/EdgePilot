@@ -2389,6 +2389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var startInputOn = false
     private var hideFromDock = false
     private var hideFromDockPolicyTransition = false
+    private var lastKeySpaceID: UInt64?
     private var autoOffMinutes: Double = 0
     private var lastGestureAt = Date()
     private var autoOffTimer: Timer?
@@ -2993,6 +2994,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // must not raise its description pill (see HoverButton).
         if (notification.object as? NSWindow) === window {
             HoverButton.beginLandingSuppression()
+            lastKeySpaceID = WallpaperTheme.activeSpaceID()
             // Live wallpaper apps (e.g. VinylPod) draw a full-display
             // overlay above normal windows on their Desktop; lift this
             // window just above it while key so Open EdgePilot is visible
@@ -5096,6 +5098,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             return
         }
 
+        // Retain the last Space where EdgePilot was in front when the user
+        // switches Spaces, but not when they choose another app on that same
+        // Space. Ignore the temporary focus change from our policy toggle.
+        if hideFromDock, !hideFromDockPolicyTransition,
+           lastKeySpaceID == WallpaperTheme.activeSpaceID() {
+            lastKeySpaceID = nil
+        }
+
         let bundleIdentifier = application.bundleIdentifier
         // Blacklist first: apps without a profile must suspend too, even
         // though the profile-swap guard below would return early for them.
@@ -6526,11 +6536,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     private func finishMainWindowPresentation(attempt: Int) {
         guard window.isVisible, NSApp.isActive else { return }
+        // AppKit can drop the first ordering request while moving an
+        // accessory window between Spaces. Retry the order, not just the
+        // isOnActiveSpace check.
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         if window.isOnActiveSpace {
             restoreTransitionWindow()
-            window.makeKeyAndOrderFront(nil)
-            window.orderFrontRegardless()
             raiseAboveDesktopOverlayIfNeeded()
+            lastKeySpaceID = WallpaperTheme.activeSpaceID()
+            Log.lifecycle("Open EdgePilot presented on active Space \(lastKeySpaceID ?? 0)")
             return
         }
         guard attempt < 40 else {
@@ -9277,17 +9292,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             restoreTransitionWindow()
             return
         }
-        // Belt and braces: if occlusion missed this transition, hide now
-        // (before the settled frames present) and let the poll restore.
-        // Arrival only — on departure the window is leaving anyway, and
-        // hiding it would blank its Mission Control thumbnail. A
-        // multi-Space window is "arriving" on every switch (it never
-        // left), so alpha-hiding it just flickers its thumbnails.
-        if window.isOnActiveSpace, !windowIsOnMultipleSpaces() { hideWindowForTransition() }
-        demoteWindowIfRaisedBehindActiveApp()
-        // The raise can begin before this notification (final transition
-        // frames); poll briefly to catch it whenever it lands.
-        beginDemotePoll()
+        let returningToFrontSpace = hideFromDock
+            && lastKeySpaceID == WallpaperTheme.activeSpaceID()
+        if returningToFrontSpace {
+            // The user left this Space with EdgePilot in front. Restore it
+            // here instead of demoting it behind the window from the other
+            // Desktop.
+            presentMainWindow()
+        } else {
+            // Belt and braces: if occlusion missed this transition, hide now
+            // (before the settled frames present) and let the poll restore.
+            // Arrival only — on departure the window is leaving anyway, and
+            // hiding it would blank its Mission Control thumbnail. A
+            // multi-Space window is "arriving" on every switch (it never
+            // left), so alpha-hiding it just flickers its thumbnails.
+            if window.isOnActiveSpace, !windowIsOnMultipleSpaces() { hideWindowForTransition() }
+            demoteWindowIfRaisedBehindActiveApp()
+            // The raise can begin before this notification (final transition
+            // frames); poll briefly to catch it whenever it lands.
+            beginDemotePoll()
+        }
         // Re-pin before anything asynchronous: leaving a full-screen Space
         // can otherwise show the window in the system appearance for a beat.
         refreshAppearanceNow()
