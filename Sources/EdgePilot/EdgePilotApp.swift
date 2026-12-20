@@ -1394,7 +1394,10 @@ private final class HoverButton: NSButton {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = true
-            panel.level = .floating
+            // Above the main window's overlay lift (up to statusBar level),
+            // so hover tips still draw over the main window on a Desktop
+            // with a live-wallpaper overlay.
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
             panel.ignoresMouseEvents = true
             panel.hidesOnDeactivate = false
             let root = HUDCardView(frame: NSRect(x: 0, y: 0, width: 200, height: 36))
@@ -2733,7 +2736,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Like System Settings, the green button is a vertical zoom, not a
         // full-screen button. Wide full screen left the 700 pt trackpad map
         // stranded in empty space, so the window stays at the user's width.
+        // moveToActiveSpace: opening from the menu bar on another Desktop
+        // (e.g. the second Space) must present the window on that Space.
         window.collectionBehavior.insert(.fullScreenNone)
+        window.collectionBehavior.insert(.moveToActiveSpace)
         window.delegate = self
         // Stock controls follow the selected palette; the custom surfaces use
         // the same choice through Ink.
@@ -2802,7 +2808,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 self.cursorGuard.suppressing = active && !self.usingPointerFallback
                 if active && !self.usingPointerFallback {
                     self.cursorGuard.freeze()
-                } else if self.practiceSessionActive && !self.inputEnabled && !self.usingPointerFallback {
+                } else if self.practiceSessionActive && !self.usingPointerFallback {
                     // Whole-session Practice parking owns the freeze; the
                     // edge-lift release would hand the pointer back mid-session.
                     // (Gesture preview releases here: per-action freeze only.)
@@ -2947,8 +2953,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             startPracticeMonitoring()
         }
         // Practice restored from defaults never went through a toggle, so
-        // arm its Escape exit here.
+        // arm its Escape exit and park the pointer here.
         setPracticeEscapeMonitorEnabled(practiceSessionActive)
+        freezePracticeCursorIfNeeded()
     }
 
     /// Turns input off after the configured idle interval. Any applied
@@ -2967,7 +2974,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { window.makeKeyAndOrderFront(nil) }
+        if hideFromDock {
+            // LaunchServices can promote a running accessory app back to
+            // Foreground on reopen, restoring the Dock tile; re-hide it.
+            if !flag { window.makeKeyAndOrderFront(nil) }
+            applyHideFromDockPolicy()
+        } else if !flag {
+            window.makeKeyAndOrderFront(nil)
+        }
         return true
     }
 
@@ -2978,6 +2992,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // must not raise its description pill (see HoverButton).
         if (notification.object as? NSWindow) === window {
             HoverButton.beginLandingSuppression()
+            // Live wallpaper apps (e.g. VinylPod) draw a full-display
+            // overlay above normal windows on their Desktop; lift this
+            // window just above it while key so Open EdgePilot is visible
+            // there, and drop back to normal on resign key.
+            raiseAboveDesktopOverlayIfNeeded()
+            freezePracticeCursorIfNeeded()
         }
     }
 
@@ -2987,6 +3007,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         setPracticeCursorFrozen(false)
         if (notification.object as? NSWindow) === window {
             HoverButton.endLandingSuppression()
+            // Keep the overlay lift for our own panels/popovers (app still
+            // active); drop it only when another app takes over.
+            if !NSApp.isActive { window.level = .normal }
+        }
+    }
+
+    /// Raises the main window to the level of any other app's full-display
+    /// overlay on the active Space (live wallpaper windows sit above normal
+    /// windows), or keeps it at normal level when none is present. Matching
+    /// the overlay level and ordering the key window front puts it above the
+    /// overlay while staying level with EdgePilot's own HUD/dropdown panels.
+    private func raiseAboveDesktopOverlayIfNeeded() {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard count > 0, CGGetActiveDisplayList(count, &displayIDs, &count) == .success else {
+            window.level = .normal
+            return
+        }
+        let displayFrames = displayIDs.prefix(Int(count)).map { CGDisplayBounds($0) }
+        var overlayLayer = Int(NSWindow.Level.normal.rawValue)
+        for info in windowListSnapshot() {
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  layer > overlayLayer,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let x = bounds["X"] as? CGFloat, let y = bounds["Y"] as? CGFloat,
+                  let width = bounds["Width"] as? CGFloat, let height = bounds["Height"] as? CGFloat
+            else { continue }
+            let frame = CGRect(x: x, y: y, width: width, height: height)
+            let coversDisplay = displayFrames.contains { display in
+                frame.minX <= display.minX + 2 && frame.maxX >= display.maxX - 2
+                    && frame.minY <= display.minY + 2 && frame.maxY >= display.maxY - 2
+            }
+            if coversDisplay { overlayLayer = layer }
+        }
+        if overlayLayer > Int(NSWindow.Level.normal.rawValue) {
+            window.level = NSWindow.Level(rawValue: overlayLayer)
+            window.orderFrontRegardless()
+        } else {
+            window.level = .normal
         }
     }
 
@@ -5782,8 +5844,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// and by blacklist resume, so both paths behave identically.
     private func startInputMonitoring() {
         // Real-input mode manages the freeze per gesture; drop any
-        // whole-session practice parking first.
-        setPracticeCursorFrozen(false)
+        // whole-session practice parking first unless Practice mode owns it.
+        if !practiceSessionActive { setPracticeCursorFrozen(false) }
         do {
             try rawTouchMonitor.start()
             inputEnabled = true
@@ -5854,6 +5916,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         updateStatusItem()
     }
 
+    /// Parks the pointer immediately for a Practice session, which also
+    /// covers started-with-input-on and restored-from-defaults launches.
+    private func freezePracticeCursorIfNeeded() {
+        guard practiceSessionActive, !showingWelcome,
+              window.isKeyWindow, !usingPointerFallback,
+              inputEnabled || practiceMonitoring else { return }
+        setPracticeCursorFrozen(true)
+    }
+
     /// Practice draws the finger on the pad while the same finger drives
     /// the screen pointer, and the pointer stays visible throughout so it
     /// is never an unknown cursor. Practice mode parks it for the whole
@@ -5864,7 +5935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// signal. Everywhere else the pointer is free. With real input on,
     /// the gesture path already freezes per swipe, so this stays away.
     private func updatePracticeCursor(points: [RawTouchMonitor.ContactPoint], active: Bool) {
-        guard active, !inputEnabled, !usingPointerFallback else {
+        guard active, !usingPointerFallback else {
             setPracticeCursorFrozen(false)
             return
         }
@@ -6357,6 +6428,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if practiceModeEnabled {
             // Rehearsal gets its own monitor so the input switch can stay off.
             if !inputEnabled { startPracticeMonitoring() }
+            // Park immediately for a Practice session (also when real input
+            // is on: the rehearsal must not drag the pointer). Esc frees it.
+            freezePracticeCursorIfNeeded()
         } else {
             stopPracticeMonitoring()
         }
@@ -6395,8 +6469,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     @objc private func toggleHideFromDock(_ sender: ThemedSwitch) {
         hideFromDock = sender.state == .on
         UserDefaults.standard.set(hideFromDock, forKey: "edgePilotHideFromDock")
-        NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
+        applyHideFromDockPolicy()
         Log.lifecycle("Hide from Dock \(hideFromDock ? "enabled" : "disabled")")
+    }
+
+    /// Changing activation policy deactivates the app and drops the window
+    /// behind others. Re-activate and re-order it so toggling never moves it
+    /// to the back; the key-window overlay lift keeps it above full-display
+    /// wallpaper overlays on this Desktop.
+    private func applyHideFromDockPolicy() {
+        NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
+        guard window != nil, window.isVisible else { return }
+        // An activation policy change takes effect after the current event,
+        // so an immediate activate is ignored; retry once the switch settles.
+        bringMainWindowToFront()
+        DispatchQueue.main.async { [weak self] in self?.bringMainWindowToFront() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self, !NSApp.isActive, self.window.isVisible else { return }
+            self.bringMainWindowToFront()
+        }
+    }
+
+    private func bringMainWindowToFront() {
+        guard let window, window.isVisible else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        raiseAboveDesktopOverlayIfNeeded()
     }
 
     @objc private func changeAutoOffMinutes(_ sender: NSButton) {
@@ -7160,7 +7259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         startInputOn = archive.startInputOn
         if let importedHide = archive.hideFromDock {
             hideFromDock = importedHide
-            NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
+            applyHideFromDockPolicy()
         }
         practiceModeEnabled = archive.practiceMode
         setPracticeEscapeMonitorEnabled(practiceSessionActive)
@@ -7461,7 +7560,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             // downward swipe as "darker".
             let direction = (edge == .left || edge == .right) ? -scaled : scaled
             let level = min(1, max(0, currentKeyboard + direction))
-            guard keyboardBrightness.set(level) else {
+            // Step the backlight immediately (fadeSpeed 0) like the secondary
+            // keyboard toggle: the default fade ramps slowly from off, which
+            // made the first upward swipe feel like it took a moment to light.
+            var applied = keyboardBrightness.setWithFade(level, speed: 0)
+            if !applied { applied = keyboardBrightness.set(level) }
+            guard applied else {
                 reportFailure("Keyboard light is unavailable",
                               symbol: "light.max", position: edge)
                 return
@@ -8729,7 +8833,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             return
         }
         let now = Date()
-        if !force, now.timeIntervalSince(lastWallpaperThemeCheck) < 12 { return }
+        // The per-Space sampler fires every 10 s; a 12 s throttle skipped
+        // every other tick, so "re-samples every 10 s" actually took 20 s.
+        if !force, now.timeIntervalSince(lastWallpaperThemeCheck) < 8 { return }
         lastWallpaperThemeCheck = now
         wallpaperThemeCheckInFlight = true
         wallpaperRefreshGeneration += 1

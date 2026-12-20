@@ -64,9 +64,9 @@ final class KeyboardBrightness {
         autoDisabled = true
     }
 
-    /// Set with an explicit fade speed (0 = no fade). Used by the toggle so
-    /// the backlight steps instead of ramping; continuous swipes keep the
-    /// default fade via `set`.
+    /// Set with an explicit fade speed (0 = no fade). Used by the edge
+    /// swipe adjustment and the secondary toggle so the backlight steps
+    /// immediately instead of ramping; `set` keeps the default fade.
     @discardableResult
     func setWithFade(_ value: Double, speed: Int32) -> Bool {
         guard let client, let keyboardID, let klass else { return false }

@@ -162,8 +162,25 @@ enum WallpaperTheme {
                 true, onScreenWindowsOnly: true)
             guard !content.displays.isEmpty else { return nil }
             // Regular windows are left out; the wallpaper window sits at a
-            // negative layer and stays in the capture.
-            let windows = content.windows.filter { $0.windowLayer >= 0 }
+            // negative layer and stays in the capture. Third-party live
+            // wallpaper apps (e.g. VinylPod) draw a full-display overlay
+            // above normal layers, so keep full-display overlays in the
+            // capture too — excluding only ordinary windows, never our own.
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let displayFrames = content.displays.map(\.frame)
+            func isFullDisplayOverlay(_ window: SCWindow) -> Bool {
+                guard window.windowLayer > 0,
+                      window.owningApplication?.processID != ownPID else { return false }
+                let frame = window.frame
+                return displayFrames.contains { display in
+                    frame.minX <= display.minX + 2 && frame.maxX >= display.maxX - 2
+                        && frame.minY <= display.minY + 2 && frame.maxY >= display.maxY - 2
+                }
+            }
+            let windows = content.windows.filter {
+                $0.windowLayer >= 0 && $0.owningApplication?.processID != ownPID
+                    && !isFullDisplayOverlay($0)
+            }
             var values: [RGB] = []
             for display in content.displays {
                 let filter = SCContentFilter(display: display, excludingWindows: windows)
