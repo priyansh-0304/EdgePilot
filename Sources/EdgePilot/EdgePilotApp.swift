@@ -7329,7 +7329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             return
         }
         if let gate = activationGateText {
-            inputStatus.stringValue = "On — \(gate) for edges"
+            inputStatus.stringValue = "On — \(gate) for edges & corners"
             if inputSuspendedForBlacklist {
                 inputStatus.stringValue += " · paused in this app"
             }

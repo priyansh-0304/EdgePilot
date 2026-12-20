@@ -754,3 +754,7 @@ User asked to interchange the Startup and Permissions cards on Settings. Straigh
 ## 56. 2026-12-20 Startup/Permissions swap done (build in display order)
 
 Re-attempted and succeeded. Previous failure cause: cards were still built in old order and only constraints were forward-referenced, so the not-yet-populated Startup card collapsed to zero height and Permissions overlapped Appearance. Fix: moved the entire Startup block (card creation, rows, `add(startup, to: content, ...)`) above the Permissions block, so `startup.bottomAnchor` is resolved with real rows when `permissions.topAnchor` binds to it. Constraints now: appearance → startup (+20) → permissions (+20); note anchors below permissions (+16). Orders: Appearance, Startup, Permissions. Verified by screenshot (no overlap, all rows visible, no new constraint warnings). Behaviour unchanged.
+
+## 57. 2026-12-20 sidebar input status names edges & corners
+
+Sidebar status text under Input now reads "On — hold fn for edges & corners" (wraps to two lines inside the 104 pt status card, verified by screenshot) instead of "for edges". Applies to any activation key since it uses the `gate` string (fn/modifier). No other strings changed.
