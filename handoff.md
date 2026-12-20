@@ -740,3 +740,9 @@ User tested §51 (behavioral visited-Space-IDs detection) — multi-Space Missio
 ## 53. 2026-12-17 checkpoint commit; multi-Space quirk documented
 
 At the user's request ("do whatever you can" after being told what would/wouldn't affect the app), committed all pending work as `212e2de` (11 files, including the new README-BETA.txt and Scripts/build-beta.sh) with no code changes — purely a git checkpoint on top of `a1320e6`. Also added one README-BETA quirk line: with the EdgePilot window assigned to multiple Desktops, its Mission Control thumbnail may jump during the first frames; single-Desktop assignment avoids it (accept-and-document per plan; no further fix attempted). No rebuild/install this round, so installed app and ~/Desktop/EdgePilot-beta.zip are unchanged (the zip now differs from the repo only by this README line).
+
+## 54. 2026-12-20 Hide-from-Dock setting (Settings → Startup)
+
+**Feature.** New "Hide from Dock — Menu-bar only, no Dock icon" switch in the Startup card. On: `NSApp.setActivationPolicy(.accessory)` (immediate + persisted `edgePilotHideFromDock`); off: `.regular`. Applied in `applicationDidFinishLaunching` before window creation so hidden launches never flash a Dock icon. Accessory keeps the menu-bar item and a normally activatable window; only the Dock tile/app menu go away. Export/import carries it (`SettingsArchive.hideFromDock`, optional for old archives; import applies immediately when present).
+
+**Testing note.** LyricHalo's window covers EdgePilot and repeatedly stole synthetic clicks (including changing its style), so the switch itself was not click-verified. The launch path was verified instead: with the pref set, relaunch stays registered as an LSUIElement-type app (type="UIElement") with no crash; pref restored to NO afterwards. The switch row itself is visible in Settings screenshots. Worth a one-click visual confirm by the user (Dock icon disappears; menu-bar icon remains).

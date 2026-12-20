@@ -2258,6 +2258,7 @@ private struct SettingsArchive: Codable {
     var shortcut: String?
     var profiles: [String: AppProfile]?
     var startInputOn: Bool
+    var hideFromDock: Bool?
     var practiceMode: Bool
     var autoOffMinutes: Double
     var edgeBand: Double
@@ -2383,6 +2384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var actionSensExpanded = false
     private var invertDetailLabel: NSTextField?
     private var startInputOn = false
+    private var hideFromDock = false
     private var autoOffMinutes: Double = 0
     private var lastGestureAt = Date()
     private var autoOffTimer: Timer?
@@ -2570,7 +2572,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private let cursorGuard = CursorGuard()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+        // Hide-from-Dock is applied before the window exists so a hidden
+        // launch never flashes a Dock icon. Accessory keeps the menu-bar
+        // item and a normal (activatable) window; only the Dock tile
+        // and app menu disappear.
+        hideFromDock = UserDefaults.standard.bool(forKey: "edgePilotHideFromDock")
+        NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
         // Repaint the first frame with the last generated wallpaper palette;
         // a fresh sample replaces it a moment later.
         if wallpaperThemeEnabled, let seed = WallpaperPaletteSeed.load() {
@@ -2655,6 +2662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         cornerTapsEnabled = (UserDefaults.standard.object(forKey: "edgePilotCornerTaps") as? Bool) ?? true
         practiceModeEnabled = UserDefaults.standard.bool(forKey: "edgePilotPracticeMode")
         startInputOn = UserDefaults.standard.bool(forKey: "edgePilotStartInputOn")
+        hideFromDock = UserDefaults.standard.bool(forKey: "edgePilotHideFromDock")
         autoOffMinutes = UserDefaults.standard.double(forKey: "edgePilotAutoOffMinutes")
         welcomeSeen = UserDefaults.standard.bool(forKey: "edgePilotSeenWelcome")
         hapticsEnabled = UserDefaults.standard.bool(forKey: "edgePilotHaptics")
@@ -6381,6 +6389,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Start with input on \(startInputOn ? "enabled" : "disabled")")
     }
 
+    /// .accessory drops the Dock icon (and app menu) while keeping the
+    /// menu-bar item and a normally activatable window. Takes effect
+    /// immediately; persisted so launches honour it from the first frame.
+    @objc private func toggleHideFromDock(_ sender: ThemedSwitch) {
+        hideFromDock = sender.state == .on
+        UserDefaults.standard.set(hideFromDock, forKey: "edgePilotHideFromDock")
+        NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
+        Log.lifecycle("Hide from Dock \(hideFromDock ? "enabled" : "disabled")")
+    }
+
     @objc private func changeAutoOffMinutes(_ sender: NSButton) {
         let values: [Double] = [0, 5, 15, 30, 60]
         guard values.indices.contains(sender.tag) else { return }
@@ -7041,6 +7059,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             shortcut: UserDefaults.standard.string(forKey: "edgePilotShortcut"),
             profiles: appProfiles.isEmpty ? nil : appProfiles,
             startInputOn: startInputOn,
+            hideFromDock: hideFromDock,
             practiceMode: practiceModeEnabled,
             autoOffMinutes: autoOffMinutes,
             edgeBand: rawTouchMonitor.edgeBand,
@@ -7107,6 +7126,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         defaults.set(archive.sensitivity, forKey: "edgePilotSensitivity")
         defaults.set(archive.cornerTaps, forKey: "edgePilotCornerTaps")
         defaults.set(archive.startInputOn, forKey: "edgePilotStartInputOn")
+        if let hideFromDock = archive.hideFromDock {
+            defaults.set(hideFromDock, forKey: "edgePilotHideFromDock")
+        }
         defaults.set(archive.practiceMode, forKey: "edgePilotPracticeMode")
         defaults.set(archive.autoOffMinutes, forKey: "edgePilotAutoOffMinutes")
         defaults.set(archive.edgeBand, forKey: "edgePilotEdgeBand")
@@ -7136,6 +7158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         cornerTapsEnabled = archive.cornerTaps
         typingGuardEnabled = archive.typingGuard
         startInputOn = archive.startInputOn
+        if let importedHide = archive.hideFromDock {
+            hideFromDock = importedHide
+            NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
+        }
         practiceModeEnabled = archive.practiceMode
         setPracticeEscapeMonitorEnabled(practiceSessionActive)
         syncActivationGate()
@@ -9762,6 +9788,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         startSwitch.target = self
         startSwitch.action = #selector(toggleStartInputOn(_:))
         startupPrevious = addSettingsRow(to: startup, after: startupPrevious, content: startCopy, accessory: startSwitch)
+
+        let dockTitle = label("Hide from Dock", size: 12, color: Ink.primary, weight: .medium)
+        let dockDetail = label("Menu-bar only — no Dock icon", size: 11, color: Ink.muted)
+        let dockCopy = vertical([dockTitle, dockDetail], spacing: 2)
+        let dockSwitch = ThemedSwitch()
+        dockSwitch.state = hideFromDock ? .on : .off
+        dockSwitch.controlSize = .small
+        dockSwitch.setAccessibilityLabel("Hide from Dock")
+        dockSwitch.target = self
+        dockSwitch.action = #selector(toggleHideFromDock(_:))
+        startupPrevious = addSettingsRow(to: startup, after: startupPrevious, content: dockCopy, accessory: dockSwitch)
 
         let exportButton = pillButton(title: "Export…", action: #selector(exportSettings))
         let importButton = pillButton(title: "Import…", action: #selector(importSettings))
