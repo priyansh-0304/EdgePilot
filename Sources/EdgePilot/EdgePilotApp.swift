@@ -3045,7 +3045,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             if coversDisplay { overlayLayer = layer }
         }
         if overlayLayer > Int(NSWindow.Level.normal.rawValue) {
-            window.level = NSWindow.Level(rawValue: overlayLayer)
+            window.level = NSWindow.Level(rawValue: overlayLayer + 1)
             window.orderFrontRegardless()
         } else {
             window.level = .normal
@@ -3242,6 +3242,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // palette (creation/first-open can precede the first palette sample).
         updateDropdownTint()
         panel.setFrame(frame, display: true)
+        // A live-wallpaper overlay can place the main window one level above
+        // the status-bar panels. Keep the menu dropdown above that lift.
+        panel.level = NSWindow.Level(rawValue: max(
+            NSWindow.Level.statusBar.rawValue, window.level.rawValue + 1))
         // A close may still be fading out; put it back to full opacity
         // immediately rather than letting the old fade win.
         NSAnimationContext.runAnimationGroup { context in
@@ -6476,11 +6480,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// to the back; the key-window overlay lift keeps it above full-display
     /// wallpaper overlays on this Desktop.
     private func applyHideFromDockPolicy() {
+        if window != nil, window.isVisible {
+            // setActivationPolicy can deactivate EdgePilot and expose the
+            // next window. Keep this window above ordinary app windows while
+            // AppKit applies the policy; presentation below restores its
+            // normal (or wallpaper-overlay) level after reactivation.
+            raiseAboveDesktopOverlayIfNeeded()
+            window.level = NSWindow.Level(rawValue: max(
+                window.level.rawValue, NSWindow.Level.floating.rawValue))
+            window.orderFrontRegardless()
+        }
         NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
         guard window != nil, window.isVisible else { return }
-        // Changing policy deactivates the app. Repeated immediate ordering
-        // during that transition briefly exposes the window behind ours;
-        // reactivate once, after AppKit has applied the new policy.
+        // Wait for the policy transition to settle before making EdgePilot
+        // active again. The temporary level prevents a visible window swap.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self, self.window.isVisible else { return }
             self.presentMainWindow()
@@ -6488,23 +6501,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     /// Explicit Open/reopen actions can race the Space move requested by
-    /// `.moveToActiveSpace`, especially when the app is an accessory. Repeat
-    /// the final ordering after AppKit has activated and moved the window.
+    /// `.moveToActiveSpace`, especially when the app is an accessory. Start
+    /// the move, then finish only after AppKit reports the window on the
+    /// active Space rather than guessing with fixed delays.
     private func presentMainWindow() {
         guard let window, window.isVisible else { return }
         restoreTransitionWindow()
+        window.collectionBehavior.insert(.moveToActiveSpace)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
-        raiseAboveDesktopOverlayIfNeeded()
-        for delay in [0.12, 0.35] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, self.window.isVisible, NSApp.isActive else { return }
-                self.restoreTransitionWindow()
-                self.window.makeKeyAndOrderFront(nil)
-                self.window.orderFrontRegardless()
-                self.raiseAboveDesktopOverlayIfNeeded()
-            }
+        finishMainWindowPresentation(attempt: 0)
+    }
+
+    private func finishMainWindowPresentation(attempt: Int) {
+        guard window.isVisible, NSApp.isActive else { return }
+        if window.isOnActiveSpace {
+            restoreTransitionWindow()
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            raiseAboveDesktopOverlayIfNeeded()
+            return
+        }
+        guard attempt < 40 else {
+            Log.lifecycle("Open EdgePilot: window did not reach the active Desktop")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.finishMainWindowPresentation(attempt: attempt + 1)
         }
     }
 
@@ -9254,6 +9278,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Re-pin before anything asynchronous: leaving a full-screen Space
         // can otherwise show the window in the system appearance for a beat.
         refreshAppearanceNow()
+        if NSApp.isActive, window.isKeyWindow {
+            // The wallpaper app's overlay may appear just after the Space
+            // notification; re-check after the destination Space settles.
+            raiseAboveDesktopOverlayIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let self, NSApp.isActive, self.window.isKeyWindow else { return }
+                self.raiseAboveDesktopOverlayIfNeeded()
+            }
+        }
         guard wallpaperThemeEnabled else { return }
         lastWallpaperThemeCheck = .distantPast
         // Detect the picture change here, even in event-only mode ("No"),
