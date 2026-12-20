@@ -2388,6 +2388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var invertDetailLabel: NSTextField?
     private var startInputOn = false
     private var hideFromDock = false
+    private var hideFromDockPolicyTransition = false
     private var autoOffMinutes: Double = 0
     private var lastGestureAt = Date()
     private var autoOffTimer: Timer?
@@ -3009,7 +3010,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             HoverButton.endLandingSuppression()
             // Keep the overlay lift for our own panels/popovers (app still
             // active); drop it only when another app takes over.
-            if !NSApp.isActive { window.level = .normal }
+            if !NSApp.isActive, !hideFromDockPolicyTransition { window.level = .normal }
         }
     }
 
@@ -6480,6 +6481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// to the back; the key-window overlay lift keeps it above full-display
     /// wallpaper overlays on this Desktop.
     private func applyHideFromDockPolicy() {
+        hideFromDockPolicyTransition = true
         if window != nil, window.isVisible {
             // setActivationPolicy can deactivate EdgePilot and expose the
             // next window. Keep this window above ordinary app windows while
@@ -6491,12 +6493,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             window.orderFrontRegardless()
         }
         NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
-        guard window != nil, window.isVisible else { return }
+        guard window != nil, window.isVisible else {
+            hideFromDockPolicyTransition = false
+            return
+        }
         // Wait for the policy transition to settle before making EdgePilot
         // active again. The temporary level prevents a visible window swap.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            guard let self, self.window.isVisible else { return }
+            guard let self else { return }
+            guard self.window.isVisible else {
+                self.hideFromDockPolicyTransition = false
+                return
+            }
             self.presentMainWindow()
+            self.hideFromDockPolicyTransition = false
         }
     }
 
@@ -9112,7 +9122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var transitionHiddenWindow = false
 
     private func hideWindowForTransition() {
-        guard !transitionHiddenWindow, !NSApp.isActive, window.isVisible,
+        // Accessory mode must not alpha-hide the EdgePilot window during a
+        // Space arrival: that exposes the unrelated app window underneath
+        // for the duration of the demote poll.
+        guard !hideFromDock, !transitionHiddenWindow, !NSApp.isActive, window.isVisible,
               !window.isMiniaturized else { return }
         transitionHiddenWindow = true
         window.alphaValue = 0
