@@ -145,24 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var secondaryFiredEdges: Set<Edge> = []
     private var momentumVelocity: [Edge: Double] = [:]
     private var momentumTimers: [Edge: Timer] = [:]
-    /// Live macOS app-switcher session: Command is held while the finger
-    /// moves, Tab/Shift-Tab step the selection, and lifting releases
-    /// Command to open the highlighted app.
-    private var appSwitcherActive = false
-    private var appSwitcherEdge: Edge?
-    private var appSwitcherAccumulator: Double = 0
-    private var appSwitcherOpened = false
-    /// Frontmost app when the session began, plus the net signed steps
-    /// posted. Used after commit to detect the one case macOS drops: with
-    /// no windows open, releasing Command on Finder does not activate it.
-    private var appSwitcherStartBundleID: String?
-    private var appSwitcherNetSteps = 0
-    private var appSwitcherWatchdog: Timer?
-    /// Bundle IDs in recently-used order plus the order captured when a
-    /// switcher session began, used to spot a commit macOS silently dropped.
-    private var mruBundleIDs: [String] = []
-    private var appSwitcherStartOrder: [String] = []
-    private var workspaceObservers: [NSObjectProtocol] = []
+    private let appSwitcher = AppSwitcherSession()
     /// Haptic ticks stay off until the user turns them on (default off).
     private var hapticsEnabled = false
     private var lastHapticLevels: [EdgeAction: Double] = [:]
@@ -385,7 +368,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             self?.refreshOutputDeviceInfo()
         }
         SystemActions.installDefaultOutputListener()
-        installWorkspaceMRUObservers()
+        configureAppSwitcher()
+        appSwitcher.installWorkspaceMRUObservers()
         Log.lifecycle("Displays: \(DisplayBrightness.activeDisplays().map { "\($0.name) builtin=\($0.isBuiltin) canChange=\(DisplayBrightness.canChange($0.id))" }.joined(separator: "; "))")
         if let saved = UserDefaults.standard.dictionary(forKey: "edgePilotInvertEdges") as? [String: Bool] {
             invertedEdges = Set(Edge.allCases.filter { saved[$0.rawValue] == true })
@@ -536,7 +520,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 // finger on the edge after adjusting must not fire anything.
                 guard let self, let edge = Edge(rawValue: edgeName),
                       !self.inputSuspendedForBlacklist,
-                      !self.appSwitcherActive,
+                      !self.appSwitcher.isActive,
                       !self.secondaryFiredEdges.contains(edge),
                       CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate),
                       self.activationKeyHeld() else { return }
@@ -554,8 +538,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 self.edgeLastDeltaAt.removeValue(forKey: edge)
                 // Lifting the finger releases Command, which commits the
                 // system switcher and opens the highlighted app.
-                if self.appSwitcherActive, self.appSwitcherEdge == edge {
-                    self.finishAppSwitcher()
+                if self.appSwitcher.isActive, self.appSwitcher.edge == edge {
+                    self.appSwitcher.finish()
                     return
                 }
                 guard !wasSecondary,
@@ -582,8 +566,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 // Zero contacts is the normal finger lift: RawTouchMonitor
                 // publishes this frame before onEdgeLift, so cancelling here
                 // would dismiss the switcher instead of committing it.
-                if self.appSwitcherActive, points.count > 1 {
-                    self.cancelAppSwitcher()
+                if self.appSwitcher.isActive, points.count > 1 {
+                    self.appSwitcher.cancel()
                 }
                 // The hero shows only its demo dot; practice dots appear
                 // only on the Trackpad page, and only for a single finger —
@@ -2049,7 +2033,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 // the rail resets on lift. It stops at seven pips, which is
                 // only the rail's shape — the system switcher shows the real
                 // selection, so the rail never claims a total.
-                let steps = appSwitcherActive ? min(7, abs(appSwitcherNetSteps)) : 0
+                let steps = appSwitcher.isActive ? min(7, abs(appSwitcher.netSteps)) : 0
                 rail.style = .steps(steps)
             case .media, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .off:
                 rail.style = .meter(0)
@@ -3366,59 +3350,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     // MARK: Recently-used app order for the switcher correction
 
-    private func installWorkspaceMRUObservers() {
-        let center = NSWorkspace.shared.notificationCenter
-        let names: [NSNotification.Name] = [
-            NSWorkspace.didActivateApplicationNotification,
-            NSWorkspace.didLaunchApplicationNotification,
-            NSWorkspace.didTerminateApplicationNotification
-        ]
-        for name in names {
-            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                guard let self,
-                      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                      let bundleID = app.bundleIdentifier else { return }
-                if name == NSWorkspace.didTerminateApplicationNotification {
-                    self.mruBundleIDs.removeAll { $0 == bundleID }
-                } else {
-                    self.noteFrontmost(bundleID)
-                }
-            }
-            workspaceObservers.append(token)
-        }
-        if let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
-            noteFrontmost(frontmost)
-        }
-    }
-
-    private func noteFrontmost(_ bundleID: String) {
-        guard bundleID != Bundle.main.bundleIdentifier else { return }
-        mruBundleIDs.removeAll { $0 == bundleID }
-        mruBundleIDs.insert(bundleID, at: 0)
-    }
-
-    /// Regular running apps, most-recently-used first.
-    private func orderedBundleIDs() -> [String] {
-        let running = NSWorkspace.shared.runningApplications
-            .filter { $0.activationPolicy == .regular && !$0.isTerminated }
-        var ordered = mruBundleIDs.filter { bundleID in
-            running.contains { $0.bundleIdentifier == bundleID }
-        }
-        for app in running {
-            guard let bundleID = app.bundleIdentifier else { continue }
-            if !ordered.contains(bundleID) { ordered.append(bundleID) }
-        }
-        // The system switcher puts the current app first; mirror that so the
-        // net-step correction maps to the same icon row. EdgePilot itself is
-        // included (but not added to the MRU list by noteFrontmost).
-        if let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-           let index = ordered.firstIndex(of: frontmost), index != 0 {
-            ordered.remove(at: index)
-            ordered.insert(frontmost, at: 0)
-        }
-        return ordered
-    }
-
     private func postShowDesktopShortcut() -> Bool {
         // Use Dock's Show Desktop command directly. The keyboard shortcut can
         // be disabled in Mission Control settings and posting key events also
@@ -3682,7 +3613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// the menu bar icon is hidden, still gets a brief state confirmation.
     private func toggleInput(showFeedback: Bool) {
         if inputEnabled {
-            cancelAppSwitcher()
+            appSwitcher.cancel()
             rawTouchMonitor.stop()
             pointerMonitor.stop()
             // A black screen with gestures off would have no gesture exit.
@@ -3810,6 +3741,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                        highlightsAnchor: false)
     }
 
+    private func configureAppSwitcher() {
+        appSwitcher.setStatus = { [weak self] text in self?.inputStatus.stringValue = text }
+        appSwitcher.refreshChips = { [weak self] in self?.refreshChipMeters() }
+        appSwitcher.haptic = { [weak self] in self?.hapticStep() }
+        appSwitcher.suppressTyping = { [weak self] in
+            self?.rawTouchMonitor.suppressTypingUntil = Date().addingTimeInterval(1.2)
+        }
+        appSwitcher.postKey = { [weak self] keyCode, flags in
+            self?.postKeyCombo(keyCode: keyCode, flags: flags) ?? false
+        }
+        appSwitcher.presentMainWindow = { [weak self] in self?.presentMainWindow() }
+    }
+
     private func configureActivationGate() {
         activationGate.isPracticeMode = { [weak self] in self?.practiceModeEnabled ?? false }
         activationGate.applyToMonitor = { [weak self] mode, modifier, practice in
@@ -3836,7 +3780,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     private func releaseGatedGesture() {
-        if appSwitcherActive { cancelAppSwitcher() }
+        appSwitcher.cancel()
         cursorGuard.suppressing = false
         cursorGuard.unfreeze()
         levelHUD.releaseAll()
@@ -5034,7 +4978,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 discreteFiredEdges.insert(edge)
                 previewInput(action: action, edge: edge, scaled: delta)
             } else {
-                stepAppSwitcher(edge: edge, delta: delta)
+                appSwitcher.step(edge: edge, delta: delta)
             }
             return
         }
@@ -5390,181 +5334,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
         return true
-    }
-
-    /// Live app switcher: 4% of the edge's length moves the selection one app.
-    private static let appSwitcherStep = 0.04
-
-    private func stepAppSwitcher(edge: Edge, delta: Double) {
-        guard MediaActions.canPostKeys else {
-            inputStatus.stringValue = "Allow Accessibility for app switching"
-            return
-        }
-        if !appSwitcherActive {
-            appSwitcherActive = true
-            appSwitcherEdge = edge
-            appSwitcherAccumulator = 0
-            appSwitcherOpened = false
-            appSwitcherStartBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            appSwitcherStartOrder = orderedBundleIDs()
-            appSwitcherNetSteps = 0
-            postCommandKey(down: true)
-            scheduleAppSwitcherWatchdog()
-            refreshChipMeters()
-        }
-        guard appSwitcherEdge == edge else { return }
-        // Reverse immediately when the finger changes direction instead of
-        // spending the leftover travel from the previous direction first.
-        if appSwitcherAccumulator * delta < 0 { appSwitcherAccumulator = 0 }
-        appSwitcherAccumulator += delta
-        let threshold = Self.appSwitcherStep
-        let direction = appSwitcherAccumulator >= 0 ? 1.0 : -1.0
-        let steps = min(3, Int(abs(appSwitcherAccumulator) / threshold))
-        if steps > 0 {
-            // The macOS switcher walks the icon row left-to-right: Tab moves
-            // the selection right, Shift-Tab moves it left. Map those to the
-            // finger's direction along the edge.
-            let flags: CGEventFlags = direction > 0
-                ? .maskCommand : [.maskCommand, .maskShift]
-            for _ in 0..<steps {
-                guard postKeyCombo(keyCode: 48, flags: flags) else { break }
-                appSwitcherNetSteps += direction > 0 ? 1 : -1
-            }
-            // Our own Tabs must not trip the typing guard mid-swipe.
-            rawTouchMonitor.suppressTypingUntil = Date().addingTimeInterval(1.2)
-            appSwitcherOpened = true
-            hapticStep()
-            appSwitcherAccumulator -= Double(steps) * direction * threshold
-            inputStatus.stringValue = direction > 0 ? "App switcher →" : "App switcher ←"
-            refreshChipMeters()
-            Log.input("App switcher \(direction > 0 ? "right" : "left"), delta \(String(format: "%.3f", delta))")
-        }
-    }
-
-    /// Command must be posted as a modifier transition (`flagsChanged`), not
-    /// as a key event: the system switcher ignores a synthetic ⌘ key-down, so
-    /// it never opened, and a key-up likewise cannot commit it. Posted this
-    /// way the real switcher opens, steps and commits on release.
-    private func postCommandKey(down: Bool) {
-        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: down) else { return }
-        event.type = .flagsChanged
-        event.flags = down ? .maskCommand : []
-        event.post(tap: .cghidEventTap)
-    }
-
-    /// Safety net for a missed lift or a cancelled multi-touch gesture:
-    /// never leave Command logically held.
-    private func scheduleAppSwitcherWatchdog() {
-        appSwitcherWatchdog?.invalidate()
-        let timer = Timer(timeInterval: 10, repeats: false) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.cancelAppSwitcher() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        appSwitcherWatchdog = timer
-    }
-
-    /// Releasing Command is what commits the system switcher and opens the
-    /// highlighted app; no Enter or click is needed.
-    private func finishAppSwitcher() {
-        endAppSwitcher(cancel: false)
-    }
-
-    /// A second finger, input-off or termination should not switch apps:
-    /// Escape dismisses the overlay before Command is released.
-    private func cancelAppSwitcher() {
-        endAppSwitcher(cancel: true)
-    }
-
-    private func endAppSwitcher(cancel: Bool) {
-        guard appSwitcherActive else { return }
-        appSwitcherActive = false
-        appSwitcherEdge = nil
-        appSwitcherAccumulator = 0
-        appSwitcherWatchdog?.invalidate()
-        appSwitcherWatchdog = nil
-        let opened = appSwitcherOpened
-        let startBundleID = appSwitcherStartBundleID
-        let netSteps = appSwitcherNetSteps
-        let startOrder = appSwitcherStartOrder
-        appSwitcherStartBundleID = nil
-        appSwitcherStartOrder = []
-        appSwitcherNetSteps = 0
-        if cancel, opened {
-            rawTouchMonitor.suppressTypingUntil = Date().addingTimeInterval(1.2)
-            _ = postKeyCombo(keyCode: 53, flags: [])
-        }
-        appSwitcherOpened = false
-        Log.input("App switcher \(cancel ? "cancelled" : "committed"), opened \(opened)")
-        postCommandKey(down: false)
-        inputStatus.stringValue = "App switcher"
-        refreshChipMeters()
-        // Conservative correction: macOS drops some commits — releasing
-        // Command on a hidden app, or one with no windows open (Finder is
-        // the classic case), leaves the previous app in front. Only when
-        // the frontmost app is still the one we started on despite net
-        // steps away from it do we step in, and then we activate the app
-        // the steps pointed at (from the order captured at session start)
-        // directly. A commit that already worked is never overridden.
-        guard !cancel, opened, netSteps != 0,
-              let startBundleID,
-              let startIndex = startOrder.firstIndex(of: startBundleID) else { return }
-        let targetIndex = min(startOrder.count - 1, max(0, startIndex + netSteps))
-        guard targetIndex != startIndex, startOrder.indices.contains(targetIndex) else { return }
-        let targetBundleID = startOrder[targetIndex]
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self,
-                  let target = NSWorkspace.shared.runningApplications.first(where: {
-                      $0.bundleIdentifier == targetBundleID
-                  }) else { return }
-            let frontmostID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            let noWindows = !self.hasVisibleWindows(target)
-            // A hidden app (Finder is the usual one) can become "frontmost"
-            // while staying hidden, so the old start-app-only test missed it.
-            // Closing the last window (red X) keeps the app running with no
-            // windows: on that path a plain activation only shows the menu
-            // bar, so treat it as dropped too and reopen one.
-            let dropped = frontmostID == startBundleID
-                || (frontmostID == targetBundleID && (target.isHidden || noWindows))
-            guard dropped else { return }
-            target.unhide()
-            target.activate(options: [.activateAllWindows])
-            // Ask the app element to become frontmost; this also surfaces an
-            // app that had every window closed.
-            let element = AXUIElementCreateApplication(target.processIdentifier)
-            AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
-            if noWindows { self.reopenTargetWithoutWindows(target) }
-            Log.input("App switcher correction activated \(targetBundleID)")
-            self.inputStatus.stringValue = "App switcher · \(target.localizedName ?? targetBundleID)"
-            self.noteFrontmost(targetBundleID)
-        }
-    }
-
-    /// True when the app exposes at least one window to Accessibility. Finder
-    /// with every window closed reports none.
-    private func hasVisibleWindows(_ app: NSRunningApplication) -> Bool {
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return false }
-        return !windows.isEmpty
-    }
-
-    /// A committed switch to an app with no windows should still produce
-    /// something to use. Finder opens the home folder; EdgePilot re-shows its
-    /// own window; other apps get a normal reopen event so they can decide.
-    private func reopenTargetWithoutWindows(_ target: NSRunningApplication) {
-        if target.bundleIdentifier == Bundle.main.bundleIdentifier {
-            presentMainWindow()
-            return
-        }
-        if target.bundleIdentifier == "com.apple.finder" {
-            NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory()))
-            return
-        }
-        guard let url = target.bundleURL else { return }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
     private func runDiscreteEdgeAction(_ action: EdgeAction, edge: Edge) {
@@ -7507,7 +7276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 extension AppDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         brightnessBlackout.dismiss()
-        cancelAppSwitcher()
+        appSwitcher.cancel()
         rawTouchMonitor.stop()
         pointerMonitor.stop()
         keyboardBrightness.stop()

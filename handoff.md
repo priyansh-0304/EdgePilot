@@ -877,6 +877,12 @@ First mechanical extractions from the 10,207-line `EdgePilotApp.swift` (no behav
 - `AppDelegate+ViewHelpers.swift` — `pillButton`, `menuPillButton`, `sectionChevronButton`, `addSettingsRow`, `card`, `label`, `eyebrow`, `symbol`, `vertical`, `horizontal`, `spacer`, `add` (now internal extension methods).
 - `EdgePilotMain.swift` — `@main` entry point.
 
-Moved types changed from `private` to internal so they can cross files; `AppDelegate` itself is unchanged. `EdgePilotApp.swift` is now 7,622 lines (from 10,207). Next: extract cohesive subsystems (`ActivationGate`, `ActionPerformer`, `AppSwitcherSession`, `ThemeCoordinator`, then `SettingsStore`).
+Moved types changed from `private` to internal so they can cross files; `AppDelegate` itself is unchanged at that point. `EdgePilotApp.swift` was 7,622 lines after the file splits.
 
-**Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot.
+Cohesive subsystems extracted so far:
+- `ActivationGate.swift` — owns activation mode/modifier, UserDefaults persistence, key-state check, gate text, and the release watchdog timer. AppDelegate keeps the monitor mirror (`configureActivationGate`), the buttons/popover, and the release action; all public behaviour and `UserDefaults` keys unchanged.
+- `AppSwitcherSession.swift` — owns the live app-switcher state (Command hold, Tab steps, watchdog), MRU observers/ordering, and dropped-commit correction. AppDelegate wires status text, chip refresh, haptics, typing-guard suppression, key posting, and main-window reopen through callbacks; `configureAppSwitcher()` runs before the MRU observers are installed.
+
+`EdgePilotApp.swift` is now 7,286 lines (from 10,207). Remaining targets: `ActionPerformer`, `ThemeCoordinator`, `SettingsStore`, page builders, remainder AppDelegate.
+
+**Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot after both extractions.
