@@ -1354,17 +1354,43 @@ private final class HoverButton: NSButton {
     // Activation-landing suppression: when the window becomes key with
     // the cursor already over a chip, AppKit synthesizes mouseEntered
     // for that chip. That landing must not raise the description pill
-    // either — only the first entered after activation is suppressed;
-    // leaving and re-entering (or entering later) behaves normally.
-    private static var landingSuppressionArmed = false
+    // either. Name the one button under the cursor at activation instead
+    // of arming a global gate: a gate swallowed the first real hover after
+    // activation whenever the cursor had been elsewhere on the window
+    // (e.g. after bringing EdgePilot forward from behind another app).
+    private static weak var landingSuppressedButton: HoverButton?
+    private static var landingSuppressedAt = Date.distantPast
     private var enteredDuringLanding = false
 
-    static func beginLandingSuppression() { landingSuppressionArmed = true }
-    static func endLandingSuppression() { landingSuppressionArmed = false }
+    static func beginLandingSuppression(in window: NSWindow) {
+        landingSuppressedButton = nil
+        landingSuppressedAt = .distantPast
+        guard let root = window.contentView else { return }
+        let point = root.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        var hit = root.hitTest(point)
+        while let view = hit {
+            if let button = view as? HoverButton {
+                landingSuppressedButton = button
+                landingSuppressedAt = Date()
+                return
+            }
+            hit = view.superview
+        }
+    }
+    static func endLandingSuppression() {
+        landingSuppressedButton = nil
+        landingSuppressedAt = .distantPast
+    }
 
     private static var tipPanel: NSPanel?
     private static var tipLabel: NSTextField?
     private static var tipGeneration = 0
+    private static var tipsSuppressed = false
+
+    static func setTipsSuppressed(_ suppressed: Bool) {
+        tipsSuppressed = suppressed
+        if suppressed { hideTipPanel() }
+    }
 
     private static func hideTipPanel() {
         tipGeneration += 1
@@ -1372,12 +1398,12 @@ private final class HoverButton: NSButton {
     }
 
     private func scheduleTip() {
-        guard let text = bubbleText, !text.isEmpty, window != nil else { return }
+        guard !Self.tipsSuppressed, let text = bubbleText, !text.isEmpty, window != nil else { return }
         Self.tipGeneration += 1
         let token = Self.tipGeneration
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
-            guard !Task.isCancelled, let self, Self.tipGeneration == token,
+            guard !Task.isCancelled, let self, !Self.tipsSuppressed, Self.tipGeneration == token,
                   self.window != nil, self.bubbleText == text else { return }
             Self.showTipPanel(text, for: self)
         }
@@ -1512,10 +1538,14 @@ private final class HoverButton: NSButton {
             layer.shadowRadius = 10
             layer.shadowOffset = .zero
         }
-        if Self.landingSuppressionArmed {
-            Self.landingSuppressionArmed = false
-            enteredDuringLanding = true
-            return
+        if Self.landingSuppressedButton === self {
+            let atLanding = Date().timeIntervalSince(Self.landingSuppressedAt) < 0.5
+            Self.landingSuppressedButton = nil
+            Self.landingSuppressedAt = .distantPast
+            if atLanding {
+                enteredDuringLanding = true
+                return
+            }
         }
         scheduleTip()
     }
@@ -2504,6 +2534,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// back-and-forth switches settle instantly. Memory only: a relaunch
     /// samples afresh.
     private var wallpaperSeedBySpace: [UInt64: WallpaperPaletteSeed] = [:]
+    /// Palette seeds keyed by wallpaper identity, not just the Desktop, so
+    /// changing wallpaper and returning to an earlier picture restores that
+    /// picture's previous palette even within the same Space.
+    private struct CachedWallpaperSeed: Codable {
+        var identity: String
+        var seed: WallpaperPaletteSeed
+    }
+    private var wallpaperSeedCache: [CachedWallpaperSeed] = []
+    private static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV2"
+    private static let wallpaperSeedCacheLimit = 24
     /// Space seen by the last identity-watcher tick. A Space switch shows a
     /// static picture, so it can skip the crossfade settle wait that an
     /// in-place picture edit needs.
@@ -2575,6 +2615,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // registration remain stable. Forget the retired accessory setting.
         UserDefaults.standard.removeObject(forKey: "edgePilotHideFromDock")
         NSApp.setActivationPolicy(.regular)
+        if let data = UserDefaults.standard.data(forKey: Self.wallpaperSeedCacheKey),
+           let saved = try? JSONDecoder().decode([CachedWallpaperSeed].self, from: data) {
+            wallpaperSeedCache = saved
+        }
         // Repaint the first frame with the last generated wallpaper palette;
         // a fresh sample replaces it a moment later.
         if wallpaperThemeEnabled, let seed = WallpaperPaletteSeed.load() {
@@ -2729,10 +2773,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Like System Settings, the green button is a vertical zoom, not a
         // full-screen button. Wide full screen left the 700 pt trackpad map
         // stranded in empty space, so the window stays at the user's width.
-        // Keep the main window on every Desktop, including the VinylPod
-        // Desktop, instead of racing a move between Spaces on each open.
+        // Keep the main window on the Desktop where it is opened. Live
+        // wallpaper overlays on other Desktops should remain unobstructed.
         window.collectionBehavior.insert(.fullScreenNone)
-        window.collectionBehavior.insert(.canJoinAllSpaces)
         window.delegate = self
         // Stock controls follow the selected palette; the custom surfaces use
         // the same choice through Ink.
@@ -2928,9 +2971,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 let storedIdentity = UserDefaults.standard.string(
                     forKey: Self.wallpaperSampleIdentityKey)
                 if !wallpapersPerSpace, let identity,
-                   WallpaperPaletteSeed.load() != nil,
+                   let seed = WallpaperPaletteSeed.load(),
                    WallpaperTheme.identityMatches(identity, storedIdentity) {
-                    lastSampleFileBySpace[WallpaperTheme.activeSpaceID()] = identity
+                    let spaceID = WallpaperTheme.activeSpaceID()
+                    lastSampleFileBySpace[spaceID] = identity
+                    wallpaperSeedBySpace[spaceID] = seed
+                    rememberWallpaperSeed(seed, for: identity)
                     lastWallpaperSamplePermission = CGPreflightScreenCaptureAccess()
                     Log.lifecycle("Wallpaper theme: launch sample skipped (picture unchanged)")
                 } else {
@@ -2972,17 +3018,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        restoreTransitionWindow()
         refreshAppearanceNow()
         // The cursor may already sit over a chip: that synthesized entry
         // must not raise its description pill (see HoverButton).
         if (notification.object as? NSWindow) === window {
-            HoverButton.beginLandingSuppression()
-            // Live wallpaper apps (e.g. VinylPod) draw a full-display
-            // overlay above normal windows on their Desktop; lift this
-            // window just above it while key so Open EdgePilot is visible
-            // there, and drop back to normal on resign key.
-            raiseAboveDesktopOverlayIfNeeded()
+            HoverButton.beginLandingSuppression(in: window)
             freezePracticeCursorIfNeeded()
         }
     }
@@ -2993,48 +3033,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         setPracticeCursorFrozen(false)
         if (notification.object as? NSWindow) === window {
             HoverButton.endLandingSuppression()
-            // Keep the overlay lift for our own panels/popovers (app still
-            // active); drop it only when another app takes over.
             if !NSApp.isActive { window.level = .normal }
-        }
-    }
-
-    /// Raises the main window to the level of any other app's full-display
-    /// overlay on the active Space (live wallpaper windows sit above normal
-    /// windows), or keeps it at normal level when none is present. Matching
-    /// the overlay level and ordering the key window front puts it above the
-    /// overlay while staying level with EdgePilot's own HUD/dropdown panels.
-    private func raiseAboveDesktopOverlayIfNeeded() {
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        var count: UInt32 = 0
-        CGGetActiveDisplayList(0, nil, &count)
-        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard count > 0, CGGetActiveDisplayList(count, &displayIDs, &count) == .success else {
-            window.level = .normal
-            return
-        }
-        let displayFrames = displayIDs.prefix(Int(count)).map { CGDisplayBounds($0) }
-        var overlayLayer = Int(NSWindow.Level.normal.rawValue)
-        for info in windowListSnapshot() {
-            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
-                  let layer = info[kCGWindowLayer as String] as? Int,
-                  layer > overlayLayer,
-                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
-                  let x = bounds["X"] as? CGFloat, let y = bounds["Y"] as? CGFloat,
-                  let width = bounds["Width"] as? CGFloat, let height = bounds["Height"] as? CGFloat
-            else { continue }
-            let frame = CGRect(x: x, y: y, width: width, height: height)
-            let coversDisplay = displayFrames.contains { display in
-                frame.minX <= display.minX + 2 && frame.maxX >= display.maxX - 2
-                    && frame.minY <= display.minY + 2 && frame.maxY >= display.maxY - 2
-            }
-            if coversDisplay { overlayLayer = layer }
-        }
-        if overlayLayer > Int(NSWindow.Level.normal.rawValue) {
-            window.level = NSWindow.Level(rawValue: overlayLayer + 1)
-            window.orderFrontRegardless()
-        } else {
-            window.level = .normal
         }
     }
 
@@ -3051,7 +3050,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        restoreTransitionWindow()
         // Leaving a full-screen app (or waking) can make AppKit re-read the
         // system appearance before the wallpaper sample resolves. Re-pin the
         // palette first, so the window and HUD never flash black/white.
@@ -3083,6 +3081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationDidResignActive(_ notification: Notification) {
+        window.level = .normal
         setPracticeCursorFrozen(false)
     }
 
@@ -4572,6 +4571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     private func presentPopover(rows: [NSView], anchor: NSView, preferredEdge: NSRectEdge,
                                 highlightsAnchor: Bool = true) {
+        HoverButton.setTipsSuppressed(true)
         activePopover?.performClose(nil)
         activePopover = nil
         highlightChip(nil)
@@ -4621,6 +4621,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     @objc private func showThemeTimingInfo(_ sender: NSButton) {
+        HoverButton.setTipsSuppressed(true)
         activePopover?.performClose(nil)
         activePopover = nil
 
@@ -5010,6 +5011,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         cornerTapSingleButton = nil
         cornerTapDoubleButton = nil
         highlightChip(nil)
+        HoverButton.setTipsSuppressed(false)
     }
 
     private func persistCurrentSettings() {
@@ -5220,6 +5222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         activePopover?.performClose(nil)
         activePopover = nil
         highlightChip(nil)
+        HoverButton.setTipsSuppressed(false)
         switch sender.tag {
         case 0: applyBuiltInPreset(id: "default")
         case 1: applyBuiltInPreset(id: "media")
@@ -5280,6 +5283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         activePopover?.performClose(nil)
         activePopover = nil
         highlightChip(nil)
+        HoverButton.setTipsSuppressed(false)
         discardActiveEditSession()
         if sender.tag == 0 {
             activeProfileBundleIdentifier = nil
@@ -6091,6 +6095,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     @objc private func chooseActivationModifierFromPopover(_ sender: NSButton) {
         activePopover?.performClose(nil)
         activePopover = nil
+        HoverButton.setTipsSuppressed(false)
         setActivationModifier(tag: sender.tag)
     }
 
@@ -6448,11 +6453,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Start with input on \(startInputOn ? "enabled" : "disabled")")
     }
 
-    /// Explicit Open/reopen actions bring the shared all-Desktops window
-    /// forward without changing its Space assignment.
+    /// Explicit Open/reopen actions bring the main window forward on its
+    /// assigned Desktop.
     private func presentMainWindow() {
-        guard let window, window.isVisible else { return }
-        restoreTransitionWindow()
+        guard let window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
@@ -6460,19 +6465,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     private func finishMainWindowPresentation(attempt: Int) {
-        guard window.isVisible, NSApp.isActive else { return }
-        // AppKit can drop the first ordering request while moving an
-        // accessory window between Spaces. Retry the order, not just the
-        // isOnActiveSpace check.
+        guard window.isVisible else { return }
+        // AppKit can drop the first ordering request while activation or a
+        // Desktop move is still settling. Keep reordering until the app is
+        // active on the window's Desktop rather than assuming activation has
+        // already completed synchronously.
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
-        if window.isOnActiveSpace {
-            restoreTransitionWindow()
-            raiseAboveDesktopOverlayIfNeeded()
+        if NSApp.isActive, window.isOnActiveSpace {
             return
         }
         guard attempt < 40 else {
-            Log.lifecycle("Open EdgePilot: window did not reach the active Desktop")
+            Log.lifecycle("Open EdgePilot: window did not become active on its Desktop")
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
@@ -7976,8 +7980,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// own window; other apps get a normal reopen event so they can decide.
     private func reopenTargetWithoutWindows(_ target: NSRunningApplication) {
         if target.bundleIdentifier == Bundle.main.bundleIdentifier {
-            window?.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            presentMainWindow()
             return
         }
         if target.bundleIdentifier == "com.apple.finder" {
@@ -8593,6 +8596,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if let seed = WallpaperTheme.readableSeed() {
             wallpaperThemeEnabled = true
             startWallpaperThemeTracking()
+            rememberWallpaperSeed(seed, for: WallpaperTheme.fileIdentity())
             applyWallpaperPalette(seed, reason: "wallpaper file")
             return
         }
@@ -8683,6 +8687,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Ink.wallpaper != nil
             && lastWallpaperSeed?.matches(seed) == true
             && AppTheme.current.isDark == seed.isDark
+    }
+
+    private func cachedWallpaperSeed(for identity: String) -> WallpaperPaletteSeed? {
+        if let exact = wallpaperSeedCache.first(where: { $0.identity == identity }) {
+            return exact.seed
+        }
+        return wallpaperSeedCache.first {
+            WallpaperTheme.identityMatches($0.identity, identity)
+        }?.seed
+    }
+
+    private func rememberWallpaperSeed(_ seed: WallpaperPaletteSeed, for identity: String?) {
+        guard let identity else { return }
+        wallpaperSeedCache.removeAll {
+            WallpaperTheme.identityMatches($0.identity, identity)
+        }
+        wallpaperSeedCache.insert(CachedWallpaperSeed(identity: identity, seed: seed), at: 0)
+        if wallpaperSeedCache.count > Self.wallpaperSeedCacheLimit {
+            wallpaperSeedCache.removeLast(wallpaperSeedCache.count - Self.wallpaperSeedCacheLimit)
+        }
+        if let data = try? JSONEncoder().encode(wallpaperSeedCache) {
+            UserDefaults.standard.set(data, forKey: Self.wallpaperSeedCacheKey)
+        }
     }
 
     private func rebuildWindowForPalette(note: String) {
@@ -8807,6 +8834,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             lastSampleFileBySpace[sampleSpaceID], sampleFileIdentity) {
             return
         }
+        if let identity = sampleFileIdentity,
+           let cached = cachedWallpaperSeed(for: identity) {
+            lastSampleFileBySpace[sampleSpaceID] = identity
+            wallpaperSeedBySpace[sampleSpaceID] = cached
+            lastWallpaperThemeCheck = Date()
+            applyWallpaperPalette(cached, reason: "cached wallpaper")
+            return
+        }
         let now = Date()
         // The per-Space sampler fires every 10 s; a 12 s throttle skipped
         // every other tick, so "re-samples every 10 s" actually took 20 s.
@@ -8864,6 +8899,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             if let current = lastWallpaperSeed, seed.matches(current) {
                 if let sampleFileIdentity {
                     lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
+                    rememberWallpaperSeed(current, for: sampleFileIdentity)
                 }
                 Log.lifecycle("Wallpaper theme: sample matches current palette, kept")
                 return
@@ -8872,6 +8908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
                 UserDefaults.standard.set(sampleFileIdentity,
                                           forKey: Self.wallpaperSampleIdentityKey)
+                rememberWallpaperSeed(seed, for: sampleFileIdentity)
             }
             wallpaperSeedBySpace[sampleSpaceID] = seed
             lastWallpaperSamplePermission = CGPreflightScreenCaptureAccess()
@@ -8952,10 +8989,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     @objc private func windowOcclusionChanged(_ notification: Notification) {
         guard window.occlusionState.contains(.visible) else {
             // Covered (full-screen app, Mission Control shield, leaving):
-            // stop polling and undo any transition hide — the window is not
-            // being presented as itself, and ordering/alpha churn here
-            // stalls Mission Control thumbnails.
-            restoreTransitionWindow()
+            // stop polling; ordering churn here stalls Mission Control
+            // thumbnails.
             demotePollGeneration += 1
             return
         }
@@ -8995,23 +9030,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             // single-Space ordering repair; polling it during a transition
             // churns its Mission Control thumbnail.
             if self.windowIsOnMultipleSpaces() {
-                self.restoreTransitionWindow()
                 self.demotePollGeneration += 1
                 return
             }
             self.beginDemotePoll()
-            // Arriving from another Space: hide until ordering settles —
-            // only 300 ms in, revalidated (see above).
-            if !self.window.isOnActiveSpace {
-                self.hideWindowForTransition()
-            }
         }
     }
 
     /// Mission Control also presents this window resized to a thumbnail
     /// frame — sometimes before its expose shield window appears in the
     /// window list (notably when entered from a full-screen Space). Either
-    /// signal means: restore alpha and stop polling immediately. The size
+    /// signal means stop polling immediately. The size
     /// check uses CG bounds: WindowManager scales the surface server-side,
     /// so the in-app `window.frame` never changes.
     private var lastSettledWindowSize: CGSize?
@@ -9045,26 +9074,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
               let width = bounds["Width"] as? CGFloat,
               let height = bounds["Height"] as? CGFloat else { return false }
         return CGSize(width: width, height: height) != settled
-    }
-
-    /// While a transition is settling and EdgePilot is in the background,
-    /// the window can be presented above the frontmost app for the final
-    /// animation frames before any ordering fix can land. Hide it for that
-    /// window (~0.5 s) and restore it once the demote poll confirms it sits
-    /// below the frontmost app — or immediately if EdgePilot becomes active.
-    private var transitionHiddenWindow = false
-
-    private func hideWindowForTransition() {
-        guard !transitionHiddenWindow, !NSApp.isActive, window.isVisible,
-              !window.isMiniaturized else { return }
-        transitionHiddenWindow = true
-        window.alphaValue = 0
-    }
-
-    private func restoreTransitionWindow() {
-        guard transitionHiddenWindow else { return }
-        transitionHiddenWindow = false
-        window.alphaValue = 1
     }
 
     /// Returning to this window's Space can briefly raise the window above
@@ -9130,9 +9139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Polls the demote check every 10 ms for ~1.2 s, one window-list
     /// snapshot per step (Mission Control check first, from the same
     /// snapshot). A new poll (new transition) supersedes the previous one
-    /// via the generation counter. Restores a transition-hidden window as
-    /// soon as ordering settles (or EdgePilot activates), and always at
-    /// the end of the poll.
+    /// via the generation counter. Stop once ordering settles, EdgePilot
+    /// activates, or the transition has had time to complete.
     /// True when the main window lives on more than one Space (Mission
     /// Control assignment or canJoinAllSpaces). Such a window is on the
     /// active Space everywhere, and WindowManager does not scale its
@@ -9152,20 +9160,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 guard let self, self.demotePollGeneration == generation else { return }
                 let listed = self.windowListSnapshot()
                 if self.missionControlPresenting(listed: listed) {
-                    self.restoreTransitionWindow()
                     self.demotePollGeneration += 1
                     return
                 }
                 if multiSpace, !self.window.isOnActiveSpace {
-                    self.restoreTransitionWindow()
                     self.demotePollGeneration += 1
                     return
                 }
                 let settled = self.demoteWindowIfRaisedBehindActiveApp(listed: listed)
-                guard self.transitionHiddenWindow else { return }
-                if NSApp.isActive || step == 119 || (settled && self.window.isOnActiveSpace) {
-                    if settled && self.window.isOnActiveSpace,
-                       let entry = listed.first(where: {
+                if settled && self.window.isOnActiveSpace {
+                    if let entry = listed.first(where: {
                            ($0[kCGWindowNumber as String] as? Int) == self.window.windowNumber
                        }),
                        let bounds = entry[kCGWindowBounds as String] as? [String: Any],
@@ -9173,7 +9177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                        let height = bounds["Height"] as? CGFloat {
                         self.lastSettledWindowSize = CGSize(width: width, height: height)
                     }
-                    self.restoreTransitionWindow()
+                    self.demotePollGeneration += 1
+                } else if NSApp.isActive || step == 119 {
                     self.demotePollGeneration += 1
                 }
             }
@@ -9204,20 +9209,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if !window.occlusionState.contains(.visible) || missionControlPresenting() {
             windowPaletteStale = true
             demotePollGeneration += 1
-            restoreTransitionWindow()
             return
         }
         if windowIsOnMultipleSpaces() {
-            // The shared window must not be alpha-hidden or demoted against
-            // whichever app happens to be active on the Desktop we left.
-            restoreTransitionWindow()
+            // Avoid demoting against whichever app is active on another
+            // Desktop.
             demotePollGeneration += 1
         } else {
-            // Belt and braces: if occlusion missed this transition, hide now
-            // (before the settled frames present) and let the poll restore.
-            // Arrival only — on departure the window is leaving anyway, and
-            // hiding it would blank its Mission Control thumbnail.
-            if window.isOnActiveSpace { hideWindowForTransition() }
+            // Correct any stale ordering while leaving the window visible
+            // throughout the Desktop transition.
             _ = demoteWindowIfRaisedBehindActiveApp()
             // The raise can begin before this notification (final transition
             // frames); poll briefly to catch it whenever it lands.
@@ -9226,15 +9226,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Re-pin before anything asynchronous: leaving a full-screen Space
         // can otherwise show the window in the system appearance for a beat.
         refreshAppearanceNow()
-        if NSApp.isActive, window.isKeyWindow {
-            // The wallpaper app's overlay may appear just after the Space
-            // notification; re-check after the destination Space settles.
-            raiseAboveDesktopOverlayIfNeeded()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                guard let self, NSApp.isActive, self.window.isKeyWindow else { return }
-                self.raiseAboveDesktopOverlayIfNeeded()
-            }
-        }
         guard wallpaperThemeEnabled else { return }
         lastWallpaperThemeCheck = .distantPast
         // Detect the picture change here, even in event-only mode ("No"),
@@ -9812,8 +9803,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             appearanceCard.bottomAnchor.constraint(equalTo: cardBottomRow.bottomAnchor, constant: 14)
         ])
 
-        // Startup is built before Permissions so its rows exist before the
-        // Permissions card anchors below it (display order: Startup first).
+        // Build both cards before anchoring their visual order; in this
+        // flipped scroll document the constraints below determine the order.
         let startup = card(radius: 14)
         let startupCap = eyebrow("STARTUP")
         add(startupCap, to: startup, constraints: [
@@ -9848,13 +9839,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         startupPrevious = addSettingsRow(to: startup, after: startupPrevious, name: "Settings file",
                                          detail: "Back up or restore all EdgePilot settings",
                                          accessory: horizontal([exportButton, importButton], spacing: 8))
-        add(startup, to: content, constraints: [
-            startup.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            startup.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            startup.topAnchor.constraint(equalTo: appearanceCard.bottomAnchor, constant: 20),
-            startup.bottomAnchor.constraint(equalTo: startupPrevious.bottomAnchor, constant: 14)
-        ])
-
         let permissions = card(radius: 14)
         let permissionsCap = eyebrow("PERMISSIONS")
         add(permissionsCap, to: permissions, constraints: [
@@ -9895,8 +9879,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         add(permissions, to: content, constraints: [
             permissions.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
             permissions.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            permissions.topAnchor.constraint(equalTo: startup.bottomAnchor, constant: 20),
             permissions.bottomAnchor.constraint(equalTo: permissionPrevious.bottomAnchor, constant: 14)
+        ])
+        add(startup, to: content, constraints: [
+            startup.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
+            startup.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
+            startup.bottomAnchor.constraint(equalTo: startupPrevious.bottomAnchor, constant: 14)
+        ])
+        NSLayoutConstraint.activate([
+            startup.topAnchor.constraint(equalTo: appearanceCard.bottomAnchor, constant: 20),
+            permissions.topAnchor.constraint(equalTo: startup.bottomAnchor, constant: 20)
         ])
         updateInputStatus()
 

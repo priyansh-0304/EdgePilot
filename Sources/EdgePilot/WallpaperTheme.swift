@@ -155,58 +155,91 @@ enum WallpaperTheme {
         return FileManager.default.isReadableFile(atPath: url.path)
     }
 
+    /// Window numbers of this app's on-screen windows (any layer), used to
+    /// notice a window appearing between the ScreenCaptureKit snapshot and the
+    /// capture, which would otherwise leak its pixels into the wallpaper.
+    private static func ownOnScreenWindowIDs() -> Set<Int> {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let list = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        var ids = Set<Int>()
+        for info in list where (info[kCGWindowOwnerPID as String] as? pid_t) == pid {
+            if let number = info[kCGWindowNumber as String] as? Int { ids.insert(number) }
+        }
+        return ids
+    }
+
     @available(macOS 14.0, *)
     private static func captureSeed() async -> WallpaperPaletteSeed? {
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(
-                true, onScreenWindowsOnly: true)
-            guard !content.displays.isEmpty else { return nil }
-            // Regular windows are left out; the wallpaper window sits at a
-            // negative layer and stays in the capture. Third-party live
-            // wallpaper apps (e.g. VinylPod) draw a full-display overlay
-            // above normal layers, so keep full-display overlays in the
-            // capture too — excluding only ordinary windows, never our own.
             let ownPID = ProcessInfo.processInfo.processIdentifier
-            let displayFrames = content.displays.map(\.frame)
-            func isFullDisplayOverlay(_ window: SCWindow) -> Bool {
-                guard window.windowLayer > 0,
-                      window.owningApplication?.processID != ownPID else { return false }
-                let frame = window.frame
-                return displayFrames.contains { display in
-                    frame.minX <= display.minX + 2 && frame.maxX >= display.maxX - 2
-                        && frame.minY <= display.minY + 2 && frame.maxY >= display.maxY - 2
+            // Exclude every app by application identity rather than by a
+            // snapshot of window IDs: a window ordered in between the snapshot
+            // and captureImage (launch, activation, Space switch) would leak
+            // its pixels into the sample. Keep full-display overlays from
+            // other apps (third-party live wallpaper apps such as VinylPod) in
+            // the capture.
+            //
+            // At launch ScreenCaptureKit's application list can be taken
+            // before our own window exists, so our app is missing from it and
+            // the window that appears moments later leaks into the capture.
+            // Retry until the snapshot accounts for every on-screen window we
+            // have, and no new one appeared during the capture.
+            for attempt in 0..<3 {
+                let content = try await SCShareableContent.excludingDesktopWindows(
+                    true, onScreenWindowsOnly: true)
+                guard !content.displays.isEmpty else { return nil }
+                let ownBefore = ownOnScreenWindowIDs()
+                if !ownBefore.isEmpty,
+                   !content.applications.contains(where: { $0.processID == ownPID }) {
+                    if attempt < 2 {
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        continue
+                    }
+                    return nil
                 }
+                let displayFrames = content.displays.map(\.frame)
+                func isFullDisplayOverlay(_ window: SCWindow) -> Bool {
+                    guard window.windowLayer > 0,
+                          window.owningApplication?.processID != ownPID else { return false }
+                    let frame = window.frame
+                    return displayFrames.contains { display in
+                        frame.minX <= display.minX + 2 && frame.maxX >= display.maxX - 2
+                            && frame.minY <= display.minY + 2 && frame.maxY >= display.maxY - 2
+                    }
+                }
+                let overlays = content.windows.filter(isFullDisplayOverlay)
+                var values: [RGB] = []
+                for display in content.displays {
+                    let filter = SCContentFilter(
+                        display: display, excludingApplications: content.applications,
+                        exceptingWindows: overlays)
+                    let config = SCStreamConfiguration()
+                    let aspect = Double(display.width) / Double(max(1, display.height))
+                    // 256 px wide, not 64: at 64 px, sparse subjects (stars,
+                    // galaxy arms) average into muddy intermediate hues
+                    // (tan core + blue arms + black reads as teal) before
+                    // hue voting ever sees the pure colours.
+                    config.width = 256
+                    config.height = max(1, Int((256.0 / max(0.2, aspect)).rounded()))
+                    config.showsCursor = false
+                    let image = try await SCScreenshotManager.captureImage(
+                        contentFilter: filter, configuration: config)
+                    // Sample the whole picture. Masking the pixels behind our
+                    // own window made the palette depend on whether the window
+                    // was on screen and where it sat: on a lake-and-forest
+                    // wallpaper the visible strips read as bright sea-green
+                    // while the full picture read as dark green, so the theme
+                    // changed between samples of the same picture.
+                    values.append(contentsOf: pixels(of: image))
+                }
+                if !ownOnScreenWindowIDs().isSubset(of: ownBefore) {
+                    if attempt < 2 { continue }
+                    return nil
+                }
+                return seed(from: values)
             }
-            let windows = content.windows.filter {
-                $0.windowLayer >= 0 && $0.owningApplication?.processID != ownPID
-                    && !isFullDisplayOverlay($0)
-            }
-            var values: [RGB] = []
-            for display in content.displays {
-                let filter = SCContentFilter(display: display, excludingWindows: windows)
-                let config = SCStreamConfiguration()
-                let aspect = Double(display.width) / Double(max(1, display.height))
-                // 256 px wide, not 64: at 64 px, sparse subjects (stars,
-                // galaxy arms) average into muddy intermediate hues
-                // (tan core + blue arms + black reads as teal) before
-                // hue voting ever sees the pure colours.
-                config.width = 256
-                config.height = max(1, Int((256.0 / max(0.2, aspect)).rounded()))
-                config.showsCursor = false
-                let image = try await SCScreenshotManager.captureImage(
-                    contentFilter: filter, configuration: config)
-                // Belt and braces against own-window leakage: the
-                // exclusion list comes from a snapshot taken moments
-                // before the capture, and a window ordered in between
-                // (launch, activation, Space-switch restore) is not in
-                // it — its pixels then vote for the current palette.
-                // Mask our own windows' pixels by frame, whoever they
-                // were at snapshot time.
-                values.append(contentsOf: maskedPixels(
-                    pixels(of: image), imageWidth: image.width,
-                    imageHeight: image.height, displayID: display.displayID))
-            }
-            return seed(from: values)
+            return nil
         } catch {
             Log.failure("Wallpaper theme capture failed: \(error.localizedDescription)")
             return nil
@@ -217,46 +250,6 @@ enum WallpaperTheme {
         let red: Double
         let green: Double
         let blue: Double
-    }
-
-    /// Drops pixels covered by our own on-screen windows (Quartz
-    /// top-left point space for both the window bounds and the display
-    /// bounds, so the mapping is direct). Falls back to the unmasked
-    /// values if anything about the geometry is unexpected.
-    private static func maskedPixels(_ values: [RGB], imageWidth: Int,
-                                     imageHeight: Int,
-                                     displayID: CGDirectDisplayID) -> [RGB] {
-        guard imageWidth > 0, imageHeight > 0,
-              values.count == imageWidth * imageHeight,
-              let list = CGWindowListCopyWindowInfo(
-                  [.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
-        else { return values }
-        let pid = ProcessInfo.processInfo.processIdentifier
-        var rects: [CGRect] = []
-        for info in list {
-            guard let owner = info[kCGWindowOwnerPID as String] as? pid_t,
-                  owner == pid,
-                  let boundsDict = info[kCGWindowBounds as String] as? NSDictionary
-            else { continue }
-            var rect = CGRect.zero
-            if CGRectMakeWithDictionaryRepresentation(boundsDict, &rect) {
-                rects.append(rect)
-            }
-        }
-        guard !rects.isEmpty else { return values }
-        let displayBounds = CGDisplayBounds(displayID)
-        var out: [RGB] = []
-        out.reserveCapacity(values.count)
-        for index in values.indices {
-            let px = displayBounds.minX
-                + (CGFloat(index % imageWidth) + 0.5) / CGFloat(imageWidth) * displayBounds.width
-            let py = displayBounds.minY
-                + (CGFloat(index / imageWidth) + 0.5) / CGFloat(imageHeight) * displayBounds.height
-            if rects.contains(where: { $0.contains(CGPoint(x: px, y: py)) }) { continue }
-            out.append(values[index])
-        }
-        Log.lifecycle("Wallpaper capture: masked \(rects.count) own window(s), \(out.count)/\(values.count) pixels kept")
-        return out.isEmpty ? values : out
     }
 
     private static func pixels(of image: CGImage) -> [RGB] {

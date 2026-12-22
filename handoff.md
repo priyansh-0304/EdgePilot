@@ -790,3 +790,75 @@ User reports still cannot see the window on the second Desktop, and it gets demo
 Per user choice, removed the Hide from Dock feature from Settings, app state, activation-policy transitions, and settings export/import. EdgePilot now always launches with `.regular`, preserving the standard top-left app menu; the stale `edgePilotHideFromDock` preference is cleared at launch and import. Removed the README beta note. No Dock layout changes were made (user declined pinning EdgePilot), so a full persistent Dock tile is not guaranteed where macOS is configured to show only pinned apps; the app remains regular-policy and its Apple/EdgePilot/Edit/View/Window/Help menu is present.
 
 The main window now uses `.canJoinAllSpaces` instead of `.moveToActiveSpace`. Space changes no longer run the single-Space demote/alpha-hide loop against this shared window. Built and installed successfully. Directly switched to the VinylPod Space (1185): EdgePilot main window was on-screen at 1100×748, layer 26 above VinylPod's full-display layer 25. Switched back to Space 6: EdgePilot remained on-screen and returned to its normal 1100×748 frame. App menu items were present. Corner popover inspection showed Open app and no Calculator action. Old persisted “Calculator” corner assignments now fall back to Off; users can choose any app, including Calculator, through Open app. Current `edgePilotHideFromDock` key is absent. Beta ZIP was not rebuilt or replaced.
+
+## 62. 2026-12-20 Settings order and focused VinylPod stacking reliability
+
+Settings now displays Startup before Permissions (Appearance → Startup → Permissions); the card constraints are activated after both cards have been added and populated, avoiding the prior forward-anchor collapse.
+
+Finite retries could expire before a late overlay/order change. The first follow-up also revealed that the active-Space handler may return while the window is occluded; a short deferred retry could still miss a later ordering change. Focus/key, app activation, and successful explicit presentation now start a generation-guarded 500 ms maintenance loop while EdgePilot is active. It checks the current full-display overlay layer and reasserts the window order; it skips while occluded or while Mission Control is presenting. App deactivation invalidates the loop and restores normal window level, so the lift applies only while EdgePilot is active.
+
+**Verified:** `bash Scripts/build-app.sh` succeeded; installed app passes strict deep code-sign verification. `swift test` builds but reports no tests found (there is no test target). The last synthetic control-arrow attempt entered Mission Control rather than leaving it, so it is not a valid end-to-end Desktop-transition test; the final continuous-maintenance build still needs a real Desktop 2 visual check. Settings screenshot confirms Startup above Permissions with no constraint warnings. Existing beta ZIP was not changed.
+
+## 63. 2026-12-20 edge-popover hover-description overlap
+
+The Trackpad edge `HoverButton` could schedule its one-line description again when the pointer left and re-entered the chip while its secondary-action `NSPopover` was still open. Added shared tip suppression for the lifetime of a popover: opening one hides any current tip and invalidates pending delayed tips; hover scheduling remains blocked until the active popover closes. Explicitly released suppression on select-only popovers that close in their action handlers.
+
+**Verified:** fresh build/install and strict code-sign check passed. Opened Right edge → Secondary → Mute / Unmute, moved off the chip and back, and waited beyond the 1.2-second hover delay: the secondary menu remained open with no chip description over it. Closed the popover, re-entered the chip, and confirmed the description returned. No action assignment was changed. Beta ZIP untouched.
+
+## 64. 2026-12-20 keep EdgePilot off the VinylPod Desktop
+
+Per user request, the main EdgePilot window is no longer assigned to all Desktops. Removed its `.canJoinAllSpaces` behavior and the focus/activation/Space-change code that detected full-display overlays and repeatedly raised EdgePilot above them. The window stays on the Desktop where it is opened, so switching to the VinylPod Desktop should leave its overlay unobstructed. Other windows and panels retain their existing Space behavior; no scrollbar changes.
+
+**Verified:** `bash Scripts/build-app.sh` succeeded, strict deep code-sign verification passed, and the app launched without a logged startup error. A real Desktop transition could not be confirmed in this run; the window remains on the standard layer and the previous all-Desktops/overlay-raise code is absent. Please confirm by switching to the VinylPod Desktop. Beta ZIP was subsequently replaced with a fresh universal build (arm64 + x86_64) and `unzip -t` passed.
+
+## 65. 2026-12-21 remove Space-return blanking
+
+User reported that EdgePilot’s window disappeared for about half a second when returning to its Desktop. The single-Space transition path was explicitly setting `window.alphaValue = 0` while a demote poll waited for stacking to settle, then restoring alpha. Removed the temporary hide/restore state and kept the z-order repair/poll so the window remains visible during return.
+
+**Verified:** app build/install succeeded and passed strict deep code-sign verification. Refreshed the beta ZIP at `/Users/Priyansh/Downloads/EdgePilot-beta-2026-12-20.zip`; it contains arm64 + x86_64 and `unzip -t` passed. User confirmed the Desktop transition and checklist all work: EdgePilot stays off the VinylPod Desktop, returns without flicker, focus behavior is normal, the secondary popover stays unobstructed on hover re-entry, Startup remains above Permissions, and the scrollbar is unchanged.
+
+## 66. 2026-12-21 reopen after window close/minimize
+
+`presentMainWindow()` returned early when `window.isVisible` was false, leaving a closed window unable to reopen through Dock/menu bar; it also did not deminiaturize a minimized window. `finishMainWindowPresentation()` additionally returned immediately if activation was not yet complete, so the first ordering request could be dropped. Reopening now deminiaturizes if needed, orders the window front, and retries until the app is active on the window's Desktop. The app-switcher fallback now uses the same presentation path.
+
+**Verified:** built/installed and strict code-sign check passed. Closed the running app's window, reopened with `open -a EdgePilot.app` (same process) and the window returned. Minimized it, reopened the same way, and it deminiaturized on screen. Beta ZIP refreshed afterward.
+
+## 67. 2026-12-21 stable palette when returning to a wallpaper
+
+The palette cache was keyed only by Desktop/Space, so changing the wallpaper on the same Desktop overwrote the earlier seed; returning to the earlier picture re-sampled it. Sampling is not identical across runs because the ScreenCaptureKit path masks the wallpaper pixels covered by EdgePilot’s own window (recent logs showed 38,848 vs 17,536 of 42,496 pixels kept), so the regenerated palette could differ. Added a persisted palette cache keyed by wallpaper identity (recent 24 pictures) and reuse the cached seed before capturing, including when returning to an earlier wallpaper in the same Space.
+
+**Verified:** built/installed, strict code-sign check passed, and launch populated `edgePilotWallpaperSeedCacheV1` with the current wallpaper’s seed. Beta ZIP refreshed with the universal build and passes `unzip -t`. Returning to an earlier cached wallpaper should reuse its exact palette; a visual wallpaper-switch test remains for the user.
+
+## 68. 2026-12-21 palette depended on EdgePilot’s own window (sea vs dark green)
+
+Section 67’s cache did not stop the theme changing for the same wallpaper because the re-applied picture arrived as a new file identity (Unsplash Wallpapers writes each application of a picture to a new UUID file), so it missed the cache and was sampled again. The real cause was `maskedPixels` in `WallpaperTheme.captureSeed`: it dropped the wallpaper pixels behind EdgePilot’s own on-screen window from the sample. With the window visible, only 17,536 of 42,496 pixels were kept (mostly sky and lake → bright sea-green, light theme); when the window was not on screen at capture time, all 42,496 pixels were sampled (including the dark forest → dark green, dark theme). Reproduced with the actual lake-and-forest wallpaper: masked = surface 0.456/accent 0.457, light, luminance 0.566; full = surface 0.454/accent 0.197, dark, luminance 0.464. The current palette was the full-picture dark green one.
+
+Fix: `captureSeed` now excludes every running app by application identity (`SCContentFilter(display:excludingApplications:exceptingWindows:)`), keeping other apps’ full-display overlays (VinylPod) as exceptions, and samples the whole picture. The snapshot race at launch (ScreenCaptureKit’s app list can be taken before EdgePilot’s window exists, letting it leak into the capture) is handled by retrying until the snapshot includes EdgePilot when it has on-screen windows and no new own window appeared during capture. Removed `maskedPixels` and its log line. Palette cache key bumped to `edgePilotWallpaperSeedCacheV2` to discard seeds sampled under the old masked logic; the launch-skip path now also seeds the per-Space cache and wallpaper cache from the stored palette.
+
+**Verified:** built/installed, strict code-sign passed. With EdgePilot’s window on screen, launch samples now produce the full-wallpaper seed (surface 0.4542, accent 0.1973, dark, luminance ~0.464) across repeated launches, including after deliberately overwriting the stored palette with the old masked sea-light seed; it corrected to the full-picture seed. Sampling is now independent of window presence/position, so the same picture yields the same seed. Beta ZIP refreshed afterward. Note: the stable full-picture palette for this lake/forest wallpaper is the darker green reading (turquoise surface hue, green accent); if the sea-coloured light palette is preferred, the palette algorithm’s accent/darkness selection would need tuning separately.
+
+## 69. 2026-12-21 hover description missing on first hover after bringing window front
+
+`HoverButton.beginLandingSuppression()` armed a global `landingSuppressionArmed` flag in `windowDidBecomeKey`, and the next `mouseEntered` on any chip consumed it. That was meant for AppKit’s synthesized entry for a chip already under the cursor at activation, but when the cursor was elsewhere on the window (bringing EdgePilot forward from behind another app) the flag stayed armed and swallowed the first real hover. Replaced it with a targeted suppression naming the specific `HoverButton` under the cursor at key time (hit-tested in the window); only that button’s immediate synthetic entry (within 0.5 s) is skipped, and it is cleared on exit/resign.
+
+**Verified:** built/installed and strict code-sign passed. Automated mouse test: activated EdgePilot with cursor off the chips, hovered “Next track” — description bubble appeared; activating EdgePilot with cursor already over the chip did not show a bubble until leaving and re-hovering, preserving the landing behavior. Beta ZIP refreshed afterward.
+
+## 70. 2026-12-21 dark/light cutoff lowered 0.55 → 0.49 (pink dusk mountain → light rose)
+
+The pink-sky snow-mountain wallpaper (mean luminance ≈0.505, half the pixels bright sky) was seeded dark because luminance sat just under the 0.55 cutoff, so the pink surface hue rendered as dark maroon. Pre-tune ZIP refreshed in Downloads as the revert checkpoint; source copies saved in temp `edgepilot-pre-tune/`.
+
+Lowered the dark/light cutoff in `WallpaperTheme.seed(from:)` from 0.55 to 0.49; hue, accent and saturation logic untouched. Checked the old vs new decision over 166 images (macOS stock wallpapers + this desktop and the earlier lake wallpaper): 6 flip from dark to light, all bright graphics/solid colours (`hello Orange/Purple/Red`, `Motion Yellow Light`, `Dusty Rose`, current wallpaper); no scenic or dark wallpapers flip. Palette seed key bumped V6→V7 and seed cache V2→V3 so stored/cached old seeds are discarded.
+
+**Verified:** built/installed, strict code-sign passed. Log now shows `Wallpaper palette h 1.00/0.63 s 0.52/0.68 light (wallpaper)` (surface hue pink, accent blue-violet, isDark false); screenshot shows the light rose theme. Downloads ZIP intentionally left as the pre-tune build pending user approval.
+
+## 71. 2026-12-21 light-mode saturation softened (coral was not in the wallpaper)
+
+User noted the coral chips/selection did not exist in the pink-dusk mountain wallpaper. They were the light branch’s saturation multipliers (0.66–0.80 × the seed’s boosted 0.52) turning the sky’s dusty rose (sat 0.20) into coral (sat 0.34–0.42); the accent was boosted from slate-blue shadows (sat 0.22–0.35) to saturated navy (0.68). Softened only the light branch in `WallpaperPalette`: raised/selected/stroke/switchOff/chip/surfaceBottom multipliers reduced to 0.34–0.60 of the seed saturation, and light-mode accent/fill saturation scaled by 0.55. Dark palette untouched. Mountain seed now renders dusty-rose chips ≈#DEB0B1 (sat 0.21) and slate-blue accent ≈#495475 (sat 0.38).
+
+**Verified:** built/installed, strict code-sign passed. Note: user switched desktop to a vivid coral sunset-harbour wallpaper while this was being checked; EdgePilot sampled it as light with red surface hue 0.001 and teal accent 0.478 (from dark shadows), and the softened light palette now renders it pastel. If vivid wallpapers need richer app colours, saturation should scale with the wallpaper’s own sampled saturation rather than fixed multipliers.
+
+## 72. 2026-12-21 tuning experiment reverted (light looked pale on vivid sunset wallpaper)
+
+User found the softened light theme worse — paler than before on the vivid coral sunset-harbour wallpaper. Cause: lowering the light branch’s saturation multipliers and scaling accent saturation by 0.55 halved chroma at the same high brightness (background 0.94, panel 0.99), pushing surfaces toward white; on a vivid wallpaper that reads washed out. Reverted all three tuning changes (`WallpaperTheme.swift`, `WallpaperPalette.swift`, `EdgePilotApp.swift`) to the pre-tune backup; source now matches the Downloads ZIP `/Users/Priyansh/Downloads/EdgePilot-beta-2026-12-20.zip` again. Deleted V6/V7 palette seeds, V2/V3 seed caches and the sample identity so the reverted build sampled fresh.
+
+**Verified:** built/installed, strict code-sign passed. On the current sunset-harbour wallpaper the reverted build logs `Wallpaper palette h 0.00/0.48 s 0.52/0.78 dark (wallpaper)` — the original dark/light threshold (0.55) and original saturation multipliers restored.
