@@ -167,21 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var hapticsEnabled = false
     private var lastHapticLevels: [EdgeAction: Double] = [:]
     private var lastHapticAt: [EdgeAction: TimeInterval] = [:]
-    /// How edges and corners are gated: always, while fn is held, or while a
-    /// chosen modifier is held. fn is chosen over Option because Option
-    /// already means "fire the secondary action" here; other modifiers are
-    /// allowed with a warning.
-    private enum ActivationMode: String {
-        case always
-        case fn
-        case modifier
-    }
-    private var activationMode: ActivationMode = .always
-    private var activationModifier: NSEvent.ModifierFlags?
+    private let activationGate = ActivationGate()
     private var activationDetailLabel: NSTextField?
     private var activationKeyClearButton: NSButton?
-    private var activationGateTimer: Timer?
-    private var activationGateWasHeld = true
     private var currentOutputName: String?
     private var currentOutputSymbol = "speaker.wave.2.fill"
     /// Per-display brightness accumulators/persistence (external monitors).
@@ -385,6 +373,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         autoOffMinutes = UserDefaults.standard.double(forKey: "edgePilotAutoOffMinutes")
         welcomeSeen = UserDefaults.standard.bool(forKey: "edgePilotSeenWelcome")
         hapticsEnabled = UserDefaults.standard.bool(forKey: "edgePilotHaptics")
+        configureActivationGate()
         loadActivationSettings()
         if let saved = UserDefaults.standard.dictionary(forKey: "edgePilotDisplayBrightness") as? [String: Double] {
             for (raw, level) in saved {
@@ -3753,22 +3742,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     @objc private func changeActivationKey(_ sender: NSButton) {
         switch sender.tag {
         case 0:
-            activationMode = .always
+            activationGate.mode = .always
         case 1:
-            activationMode = .fn
+            activationGate.mode = .fn
         case 2:
             // "Hold key" without a chosen modifier asks for one first.
-            guard activationModifier != nil else {
+            guard activationGate.modifier != nil else {
                 presentActivationModifierMenu(from: sender)
                 return
             }
-            activationMode = .modifier
+            activationGate.mode = .modifier
         default:
             return
         }
         persistActivationSettings()
         refreshActivationButtons()
-        Log.lifecycle("Activation key \(activationDescription)")
+        Log.lifecycle("Activation key \(activationGate.description)")
     }
 
     @objc private func chooseActivationModifierFromPopover(_ sender: NSButton) {
@@ -3787,16 +3776,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         case 3: flags = .shift
         default: return
         }
-        activationModifier = flags
-        activationMode = .modifier
+        activationGate.modifier = flags
+        activationGate.mode = .modifier
         persistActivationSettings()
         refreshActivationButtons()
         Log.lifecycle("Activation key hold \(Shortcut.symbol(for: flags))")
     }
 
     @objc private func clearActivationModifier() {
-        activationModifier = nil
-        activationMode = .always
+        activationGate.modifier = nil
+        activationGate.mode = .always
         persistActivationSettings()
         refreshActivationButtons()
         Log.lifecycle("Activation key always")
@@ -3813,7 +3802,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         ]
         let rows = choices.enumerated().map { index, choice in
             popoverRow(symbol: choice.symbol, title: choice.title,
-                       selected: activationModifier == choice.flags,
+                       selected: activationGate.modifier == choice.flags,
                        action: #selector(chooseActivationModifierFromPopover(_:)),
                        tag: index)
         }
@@ -3821,61 +3810,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                        highlightsAnchor: false)
     }
 
-    private func persistActivationSettings() {
-        UserDefaults.standard.set(activationMode.rawValue, forKey: "edgePilotActivationKey")
-        if let modifier = activationModifier {
-            UserDefaults.standard.set(Self.modifierName(modifier), forKey: "edgePilotActivationModifier")
-        } else {
-            UserDefaults.standard.removeObject(forKey: "edgePilotActivationModifier")
+    private func configureActivationGate() {
+        activationGate.isPracticeMode = { [weak self] in self?.practiceModeEnabled ?? false }
+        activationGate.applyToMonitor = { [weak self] mode, modifier, practice in
+            guard let self else { return }
+            self.rawTouchMonitor.activationMode = mode.rawValue
+            self.rawTouchMonitor.activationModifierFlags = modifier.map { $0.rawValue } ?? 0
+            self.rawTouchMonitor.practiceMode = practice
         }
-        syncActivationGate()
+        activationGate.onRelease = { [weak self] in self?.releaseGatedGesture() }
+    }
+
+    private func persistActivationSettings() {
+        activationGate.persist()
     }
 
     private func loadActivationSettings() {
-        let defaults = UserDefaults.standard
-        if defaults.string(forKey: "edgePilotActivationKey") == "fn" {
-            activationMode = .fn
-        } else if defaults.string(forKey: "edgePilotActivationKey") == "modifier",
-                  let modifier = Self.modifier(named: defaults.string(forKey: "edgePilotActivationModifier")) {
-            activationMode = .modifier
-            activationModifier = modifier
-        } else {
-            activationMode = .always
-        }
-        syncActivationGate()
+        activationGate.load()
     }
 
     /// Keeps the contact-thread gate and the release watchdog in step with the
     /// chosen mode. Practice mode ignores the gate entirely.
     private func syncActivationGate() {
-        rawTouchMonitor.activationMode = activationMode.rawValue
-        rawTouchMonitor.activationModifierFlags = activationModifier.map { $0.rawValue } ?? 0
-        rawTouchMonitor.practiceMode = practiceModeEnabled
-        refreshActivationGateTimer()
-    }
-
-    private func refreshActivationGateTimer() {
-        guard activationMode != .always, !practiceModeEnabled else {
-            activationGateTimer?.invalidate()
-            activationGateTimer = nil
-            activationGateWasHeld = true
-            return
-        }
-        activationGateWasHeld = activationKeyHeld()
-        guard activationGateTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-            self?.pollActivationGate()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        activationGateTimer = timer
-    }
-
-    /// Releasing the key has to free the pointer even if no further contact
-    /// frame arrives, so this watchdog mirrors the raw monitor's own check.
-    private func pollActivationGate() {
-        let held = activationKeyHeld()
-        if activationGateWasHeld && !held { releaseGatedGesture() }
-        activationGateWasHeld = held
+        activationGate.sync()
     }
 
     private func releaseGatedGesture() {
@@ -3892,89 +3849,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     private func activationKeyHeld() -> Bool {
-        switch activationMode {
-        case .always:
-            return true
-        case .fn:
-            return CGEventSource.keyState(.combinedSessionState, key: 63)
-        case .modifier:
-            guard let modifier = activationModifier else { return true }
-            return UInt(CGEventSource.flagsState(.combinedSessionState).rawValue)
-                & modifier.rawValue != 0
-        }
+        activationGate.isHeld()
     }
 
-    private var activationGateText: String? {
-        switch activationMode {
-        case .always: return nil
-        case .fn: return "hold fn"
-        case .modifier: return activationModifier.map { "hold \(Shortcut.symbol(for: $0))" }
-        }
-    }
+    private var activationGateText: String? { activationGate.gateText }
 
-    private var activationKeyName: String? {
-        switch activationMode {
-        case .always: return nil
-        case .fn: return "fn"
-        case .modifier: return activationModifier.map { Shortcut.symbol(for: $0) }
-        }
-    }
+    private var activationKeyName: String? { activationGate.keyName }
 
-    private var activationDescription: String {
-        switch activationMode {
-        case .always: return "always"
-        case .fn: return "hold fn"
-        case .modifier: return "hold \(activationModifier.map { Shortcut.symbol(for: $0) } ?? "key")"
-        }
-    }
+    private var activationDescription: String { activationGate.description }
 
     private func activationDetailText() -> String {
-        switch activationMode {
-        case .always:
-            return "Edges and corners always respond"
-        case .fn:
-            return "Edges and corners work only while fn is held"
-        case .modifier:
-            guard let modifier = activationModifier else { return "Choose a key to hold" }
-            let symbol = Shortcut.symbol(for: modifier)
-            if modifier == .option {
-                return "Hold \(symbol) for edges · ⌥ also fires secondary actions"
-            }
-            if modifier == .shift {
-                return "Hold \(symbol) for edges · ⇧ also makes quarter steps"
-            }
-            return "Edges and corners work only while \(symbol) is held"
-        }
-    }
-
-    private static func modifierName(_ flag: NSEvent.ModifierFlags) -> String {
-        switch flag {
-        case .command: "command"
-        case .option: "option"
-        case .control: "control"
-        case .shift: "shift"
-        default: "command"
-        }
-    }
-
-    private static func modifier(named name: String?) -> NSEvent.ModifierFlags? {
-        switch name {
-        case "command": .command
-        case "option": .option
-        case "control": .control
-        case "shift": .shift
-        default: nil
-        }
+        activationGate.detailText()
     }
 
     private func refreshActivationButtons() {
-        let titles = ["Always", "Hold fn", activationModifier.map { "Hold \(Shortcut.symbol(for: $0))" } ?? "Hold key"]
+        let titles = ["Always", "Hold fn", activationGate.modifier.map { "Hold \(Shortcut.symbol(for: $0))" } ?? "Hold key"]
         for (index, button) in activationButtons.enumerated() {
             guard index < titles.count else { break }
             button.title = titles[index]
             button.setAccessibilityLabel("Activation key: \(titles[index])")
             let selected: Bool
-            switch activationMode {
+            switch activationGate.mode {
             case .always: selected = index == 0
             case .fn: selected = index == 1
             case .modifier: selected = index == 2
@@ -3982,7 +3877,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             button.layer?.backgroundColor = (selected ? Ink.accent : Ink.raised).cgColor
             button.contentTintColor = selected ? Ink.onAccent : Ink.primary
         }
-        activationKeyClearButton?.isHidden = activationMode != .modifier
+        activationKeyClearButton?.isHidden = activationGate.mode != .modifier
         let detail = activationDetailText()
         activationDetailLabel?.stringValue = detail
         activationDetailLabel?.toolTip = detail
