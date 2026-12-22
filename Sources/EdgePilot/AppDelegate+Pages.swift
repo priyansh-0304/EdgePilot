@@ -32,7 +32,7 @@ extension AppDelegate {
             ("display", "Displays and sound output",
              "Brightness follows the pointer: swipe a display’s edge and that display changes, including external monitors over DDC/CI, each remembering its own level. The volume popup shows a speaker symbol for the current output. The Devices page lists every display and output; choose Switch Audio Output as an Option-secondary on a volume edge to cycle outputs one swipe at a time."),
             ("fn", "Activation key and haptic ticks",
-             "On the Gestures page, choose Always, Hold fn, or Hold key (then pick ⌃, ⌥, ⌘ or ⇧). With a hold option, edges and corners respond only while that key is down; with the key up the cursor stays free and nothing fires. Practice never needs the key. Haptic ticks are off by default; turn them on for a small trackpad tick at each step while sliding."),
+             "On the Gestures page, choose Always, Hold fn, or Hold key (then pick ⌃, ⌥, ⌘ or ⇧). With a hold option, edges and corners respond only while that key is down; with the key up the cursor stays free and nothing fires. Practice never needs the key. Haptic ticks are on by default; turn them off in Settings if you prefer no trackpad feedback while sliding."),
             ("eye", "Practice safely first",
              "Turn on Gesture preview on the Gestures page to see touches live — the pointer freezes only while an edge or corner action is engaged — or Practice mode on Trackpad for a dedicated rehearsal where it stays parked the whole time (press Esc to exit and free it). Nothing changes on your Mac either way."),
             ("paintpalette.fill", "Presets and app profiles",
@@ -475,10 +475,6 @@ extension AppDelegate {
         let themeMode: ThemeMode = wallpaperThemeEnabled
             ? .auto : (AppTheme.current.isDark ? .dark : .light)
         let themeControl = ThemePicker()
-        if let previous = themePickerPreviousMode, previous != themeMode {
-            themeControl.animateFromMode = previous
-        }
-        themePickerPreviousMode = nil
         themeControl.mode = themeMode
         themeControl.target = self
         themeControl.action = #selector(changeTheme(_:))

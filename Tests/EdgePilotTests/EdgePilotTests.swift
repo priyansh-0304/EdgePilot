@@ -34,6 +34,48 @@ struct EdgePilotTests {
         #expect(EdgeAction.off.secondaryEquivalent == nil)
     }
 
+    @Test func secondaryDefaultsStayFixedWhenPrimaryChanges() {
+        var primary: [Edge: EdgeAction] = [.top: .keyboard]
+        var secondary = SecondaryEdgeAction.materializeDefaults(
+            for: primary,
+            existing: [:]
+        )
+
+        #expect(secondary[.top] == .keyboardToggle)
+        primary[.top] = .brightness
+        secondary = SecondaryEdgeAction.materializeDefaults(
+            for: primary,
+            existing: secondary
+        )
+
+        #expect(secondary[.top] == .keyboardToggle)
+    }
+
+    @Test func wallpaperAccentPreservesDistinctSunsetColor() {
+        let samples =
+            Array(repeating: WallpaperTheme.RGB(red: 0.04, green: 0.13, blue: 0.48), count: 60)
+            + Array(repeating: WallpaperTheme.RGB(red: 0.92, green: 0.16, blue: 0.24), count: 15)
+            + Array(repeating: WallpaperTheme.RGB(red: 0.96, green: 0.96, blue: 0.96), count: 25)
+
+        let seed = WallpaperTheme.seed(from: samples)
+
+        #expect(seed != nil)
+        #expect(seed!.surfaceHue > 0.55 && seed!.surfaceHue < 0.70)
+        #expect(seed!.accentHue > 0.90 || seed!.accentHue < 0.10)
+    }
+
+    @Test func hapticsDefaultToOnButRespectStoredChoice() {
+        let suiteName = "EdgePilotTests.haptics.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(HapticPreference.isEnabled(defaults: defaults))
+        defaults.set(false, forKey: HapticPreference.key)
+        #expect(!HapticPreference.isEnabled(defaults: defaults))
+        defaults.set(true, forKey: HapticPreference.key)
+        #expect(HapticPreference.isEnabled(defaults: defaults))
+    }
+
     @Test func discreteActions() {
         for action in [EdgeAction.nextWindow, .previousWindow, .snippet, .emoji, .dictation] {
             #expect(action.isDiscrete)

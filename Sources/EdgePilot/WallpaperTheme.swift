@@ -246,7 +246,7 @@ enum WallpaperTheme {
         }
     }
 
-    private struct RGB {
+    struct RGB {
         let red: Double
         let green: Double
         let blue: Double
@@ -284,7 +284,7 @@ enum WallpaperTheme {
     /// surface tint; the most saturated one becomes the accent. Saturations
     /// are normalised so muted photographs still read as coloured and neon
     /// pictures are toned down.
-    private static func seed(from values: [RGB]) -> WallpaperPaletteSeed? {
+    static func seed(from values: [RGB]) -> WallpaperPaletteSeed? {
         guard !values.isEmpty else { return nil }
         let binCount = 36
         var weight = [Double](repeating: 0, count: binCount)
@@ -333,11 +333,13 @@ enum WallpaperTheme {
         }
 
         let surfaceBin = strongestBin(weight)
+        let surfaceHue = meanHue(weight, around: surfaceBin)
         // Accent = the most saturated substantial bin, not the largest muted
         // area: a small vivid colour (e.g. orange light trails covering a
         // minority of the frame) gives the picture its character, while the
-        // larger pale area would otherwise win on weight alone. Bins need a
-        // minimum hit count so single-pixel noise cannot become the accent.
+        // larger pale area would otherwise win on weight alone. Prefer a
+        // substantial hue that is distinct from the surface, so a sunset can
+        // become the accent instead of the same blue being picked twice.
         var accentWeights = [Double](repeating: 0, count: binCount)
         for index in 0..<binCount where hits[index] > 0 {
             let mean = saturation[index] / hits[index]
@@ -346,18 +348,17 @@ enum WallpaperTheme {
         let totalHits = hits.reduce(0, +)
         let minimumAccentHits = max(10.0, Double(totalHits) * 0.02)
         var accentBin = surfaceBin
-        var bestAccentSaturation = -1.0
         var bestAccentWeight = -1.0
         for index in 0..<binCount where hits[index] >= minimumAccentHits {
-            let mean = saturation[index] / hits[index]
-            if mean > bestAccentSaturation + 0.02
-                || (abs(mean - bestAccentSaturation) <= 0.02 && weight[index] > bestAccentWeight) {
+            let candidateHue = meanHue(weight, around: index)
+            let directDistance = abs(candidateHue - surfaceHue)
+            let hueDistance = min(directDistance, 1 - directDistance)
+            guard hueDistance >= 0.10 else { continue }
+            if accentWeights[index] > bestAccentWeight {
                 accentBin = index
-                bestAccentSaturation = mean
-                bestAccentWeight = weight[index]
+                bestAccentWeight = accentWeights[index]
             }
         }
-        let surfaceHue = meanHue(weight, around: surfaceBin)
         var accentHue = meanHue(accentWeights, around: accentBin)
         let surfaceRaw = average(saturation, hits, around: surfaceBin)
         var accentRaw = average(saturation, hits, around: accentBin)

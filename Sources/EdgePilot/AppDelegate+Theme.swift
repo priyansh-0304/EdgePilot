@@ -85,7 +85,6 @@ extension AppDelegate {
     /// from resolved colours rather than dynamic system ones. Rebuilding also
     /// keeps every card, chip, and the sidebar on the same palette.
     @objc func changeTheme(_ sender: ThemePicker) {
-        themePickerPreviousMode = sender.previousMode
         switch sender.mode {
         case .auto:
             enableWallpaperTheme()
@@ -314,6 +313,15 @@ extension AppDelegate {
                     self.paletteSnapshotView?.removeFromSuperview()
                     self.paletteSnapshotView = nil
                 })
+            }
+            self.scrollRestoreGeneration += 1
+            let restoreGeneration = self.scrollRestoreGeneration
+            let restoredPage = self.selectedPage
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let self,
+                      self.scrollRestoreGeneration == restoreGeneration,
+                      self.selectedPage == restoredPage else { return }
+                self.restoreScroll(scrollOrigin)
             }
         }
     }

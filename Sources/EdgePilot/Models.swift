@@ -1,6 +1,14 @@
 import AppKit
 import CoreGraphics
 
+enum HapticPreference {
+    static let key = "edgePilotHaptics"
+
+    static func isEnabled(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+}
+
 enum Edge: String, CaseIterable {
     case left = "Left edge", top = "Top edge", right = "Right edge", bottom = "Bottom edge"
     var symbol: String {
@@ -107,6 +115,25 @@ enum SecondaryEdgeAction: String, CaseIterable {
     case pasteSnippet = "Paste Snippet"
     case emojiPicker = "Emoji Picker"
     case dictation = "Dictation"
+
+    /// Seeds the secondary action once for each edge. After these defaults
+    /// are stored, primary-action changes must not recalculate them.
+    static func materializeDefaults(
+        for primaryAssignments: [Edge: EdgeAction],
+        existing: [Edge: SecondaryEdgeAction]
+    ) -> [Edge: SecondaryEdgeAction] {
+        var result = existing
+        for edge in Edge.allCases where result[edge] == nil {
+            switch primaryAssignments[edge] {
+            case .volume: result[edge] = .mute
+            case .brightness: result[edge] = .darkMode
+            case .keyboard: result[edge] = .keyboardToggle
+            case .media: result[edge] = .playPause
+            default: result[edge] = .off
+            }
+        }
+        return result
+    }
 
     var symbol: String {
         switch self {

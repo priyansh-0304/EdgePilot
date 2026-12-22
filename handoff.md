@@ -930,6 +930,25 @@ Cohesive subsystems extracted so far:
 
 **Verified:** `swift test` passes (6 tests), `Scripts/build-beta.sh` produces an arm64 beta zip signed with the local identity and top-level `EdgePilot/`, `Scripts/build-app.sh` installs 1.0 with bundle ID `com.priyansh.edgepilot`, strict code-sign passes, and the app launches and logs under the new subsystem.
 
+## Theme animation, scroll retention, and independent edge actions
+
+- Theme picker selection now animates immediately on the existing picker before dispatching the palette change. Previously the picker was rebuilt under a full-page snapshot, so its highlight animation ran while invisible. Theme action dispatch follows the 0.28 s highlight animation; Reduce Motion still skips the slide.
+- Palette rebuild restores the previous scroll origin after the rebuilt page has had another layout pass (50 ms), guarding that deferred restore against page changes and newer restores.
+- Missing per-edge secondary assignments are now materialized once from their current primary action at launch and persisted. Later primary changes no longer change the secondary action; explicit secondary choices remain untouched. One-shot primary-action migration still seeds the corresponding secondary before this fill.
+- Added `secondaryDefaultsStayFixedWhenPrimaryChanges`; `swift test` passes (7 tests).
+
+**Verified:** `swift test` passes (7/7), `Scripts/build-app.sh` installs, and strict code-sign passes.
+
+## Wallpaper sunset accent
+
+- The wallpaper palette now keeps the dominant hue for surfaces but selects a substantial, clearly distinct hue for the accent. This lets the dark blue sea remain the base while the pink sunset gets an accent instead of blue being selected twice.
+- Bumped the persisted palette seed and wallpaper identity-cache keys so old single-hue accent results are re-sampled.
+- Added `wallpaperAccentPreservesDistinctSunsetColor`; full suite passes (8 tests).
+
+## Haptics default
+
+- Haptic ticks are now enabled by default only when there is no saved preference. An explicit user choice to turn them off remains respected. Updated the Gestures help text and added a preference-resolution test.
+
 ## Theme picker transition polish
 
 - `ThemePicker` (`Controls.swift`) now slides its accent highlight between Auto/Light/Dark with a 0.26 s ease-in-ease-out animation (skipped under Reduce Motion), and only snapshots/restyles after the old selection has been captured so the outgoing frame still shows the previous segment.

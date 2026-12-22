@@ -152,8 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// during flight queues as a single pending toggle.
     var darkModeToggleInFlight = false
     var pendingDarkModeToggle: Edge?
-    /// Haptic ticks stay off until the user turns them on (default off).
-    var hapticsEnabled = false
+    /// Haptic ticks are on for new installs; saved user preference wins.
+    var hapticsEnabled = true
     var lastHapticLevels: [EdgeAction: Double] = [:]
     var lastHapticAt: [EdgeAction: TimeInterval] = [:]
     let activationGate = ActivationGate()
@@ -198,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         var seed: WallpaperPaletteSeed
     }
     var wallpaperSeedCache: [CachedWallpaperSeed] = []
-    static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV2"
+    static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV3"
     static let wallpaperSeedCacheLimit = 24
     /// Space seen by the last identity-watcher tick. A Space switch shows a
     /// static picture, so it can skip the crossfade settle wait that an
@@ -214,9 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Coalesces rapid palette rebuilds; only the latest may cross-dissolve.
     var paletteGeneration = 0
     var paletteSnapshotView: NSImageView?
-    /// Selection the Theme picker changed from, so the picker rebuilt on the
-    /// new palette can slide its highlight from the old segment.
-    var themePickerPreviousMode: ThemeMode?
+    var scrollRestoreGeneration = 0
     /// When the current Space was entered. A palette applied just after a
     /// switch is snapped in rather than faded: the window has only just
     /// appeared, so a fade reads as the window vanishing for half a second.
@@ -362,6 +360,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             assignments[edge] = defaultPrimary[edge] ?? .off
             Log.lifecycle("Edge \(edge.rawValue): \(primary.rawValue) moved to Secondary (one-shot actions are secondary-only)")
         }
+        // Older installs may not have an explicit secondary for every edge.
+        // Capture the natural pairing once at load, then keep it independent
+        // from future primary edits.
+        secondaryAssignments = SecondaryEdgeAction.materializeDefaults(
+            for: assignments,
+            existing: secondaryAssignments
+        )
         persistSecondaryAssignments()
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgeAssignments")
         UserDefaults.standard.set(Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }), forKey: "edgePilotCornerActions")
@@ -383,7 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         startInputOn = UserDefaults.standard.bool(forKey: "edgePilotStartInputOn")
         autoOffMinutes = UserDefaults.standard.double(forKey: "edgePilotAutoOffMinutes")
         welcomeSeen = UserDefaults.standard.bool(forKey: "edgePilotSeenWelcome")
-        hapticsEnabled = UserDefaults.standard.bool(forKey: "edgePilotHaptics")
+        hapticsEnabled = HapticPreference.isEnabled()
         configureActivationGate()
         loadActivationSettings()
         if let saved = UserDefaults.standard.dictionary(forKey: "edgePilotDisplayBrightness") as? [String: Double] {

@@ -70,20 +70,13 @@ final class ThemePicker: NSControl {
     private let container = CALayer()
     private let highlight = CALayer()
     private var labels: [ThemeMode: NSTextField] = [:]
+    private var selectionGeneration = 0
 
-    private var suppressRestyle = false
-    private var lastRenderedMode: ThemeMode?
-    /// Mode the highlight should slide from on its first layout. Used after a
-    /// theme change rebuilds the window, so the fresh picker still animates
-    /// from the previous selection instead of appearing already moved.
-    var animateFromMode: ThemeMode?
     /// Selection before the current click, read by the theme handler so the
     /// rebuilt picker can animate from it.
     private(set) var previousMode: ThemeMode?
 
-    var mode: ThemeMode = .dark {
-        didSet { if !suppressRestyle { restyle(animated: true) } }
-    }
+    var mode: ThemeMode = .dark { didSet { restyle() } }
 
     override var intrinsicContentSize: NSSize { NSSize(width: 168, height: 26) }
 
@@ -116,7 +109,7 @@ final class ThemePicker: NSControl {
 
     override func layout() {
         super.layout()
-        restyle(animated: animateFromMode != nil)
+        restyle()
     }
 
     /// The labels would otherwise consume the click before it reaches the
@@ -126,44 +119,16 @@ final class ThemePicker: NSControl {
         return bounds.contains(local) ? self : nil
     }
 
-    private func restyle(animated: Bool = false) {
+    private func restyle() {
         guard bounds.width > 0, bounds.height > 0 else { return }
         let count = CGFloat(ThemeMode.allCases.count)
         let segment = bounds.width / count
         let targetIndex = ThemeMode.allCases.firstIndex(of: mode) ?? 0
         let targetFrame = CGRect(x: CGFloat(targetIndex) * segment, y: 0,
                                  width: segment, height: bounds.height)
-
-        let fromMode = animateFromMode ?? lastRenderedMode
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let shouldSlide = animated && !reduceMotion && fromMode != nil && fromMode != mode
-        if let fromMode, shouldSlide,
-           let fromIndex = ThemeMode.allCases.firstIndex(of: fromMode),
-           highlight.superlayer != nil {
-            let oldCenter = CGPoint(x: (CGFloat(fromIndex) + 0.5) * segment,
-                                    y: bounds.height / 2)
-            let newCenter = CGPoint(x: targetFrame.midX, y: targetFrame.midY)
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            highlight.frame = targetFrame
-            CATransaction.commit()
-            let slide = CABasicAnimation(keyPath: "position")
-            slide.fromValue = NSValue(point: oldCenter)
-            slide.toValue = NSValue(point: newCenter)
-            slide.duration = 0.26
-            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            highlight.add(slide, forKey: "edgePilotThemeHighlight")
-        } else {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            highlight.frame = targetFrame
-            CATransaction.commit()
-        }
-        animateFromMode = nil
-        lastRenderedMode = mode
-
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        highlight.frame = targetFrame
         container.frame = bounds
         container.cornerRadius = 7
         container.backgroundColor = Ink.raised.cgColor
@@ -185,6 +150,26 @@ final class ThemePicker: NSControl {
         setAccessibilityValue(mode.rawValue)
     }
 
+    /// Called after the palette crossfade is gone; animating underneath that
+    /// snapshot made the highlight motion invisible during theme changes.
+    func animateHighlight(from oldMode: ThemeMode) {
+        guard oldMode != mode,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              bounds.width > 0, bounds.height > 0,
+              let oldIndex = ThemeMode.allCases.firstIndex(of: oldMode)
+        else { return }
+        let segment = bounds.width / CGFloat(ThemeMode.allCases.count)
+        let oldCenter = CGPoint(x: (CGFloat(oldIndex) + 0.5) * segment,
+                                y: bounds.height / 2)
+        let newCenter = CGPoint(x: highlight.position.x, y: highlight.position.y)
+        let slide = CABasicAnimation(keyPath: "position")
+        slide.fromValue = NSValue(point: oldCenter)
+        slide.toValue = NSValue(point: newCenter)
+        slide.duration = 0.28
+        slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        highlight.add(slide, forKey: "edgePilotThemeHighlight")
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         let x = convert(event.locationInWindow, from: nil).x
@@ -193,16 +178,16 @@ final class ThemePicker: NSControl {
                         max(0, Int(floor(x / max(1, segment)))))
         let picked = ThemeMode.allCases[index]
         guard picked != mode else { return }
-        previousMode = mode
-        // The palette change snapshots the window content synchronously in
-        // sendAction; keep the old selection drawn until that snapshot is
-        // taken, then slide. If the window is not rebuilt after all (for
-        // example Auto is cancelled), the slide still plays in place.
-        suppressRestyle = true
+        let previous = mode
+        previousMode = previous
         mode = picked
-        suppressRestyle = false
-        sendAction(action, to: target)
-        restyle(animated: true)
+        animateHighlight(from: previous)
+        selectionGeneration += 1
+        let generation = selectionGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
+            guard let self, self.selectionGeneration == generation else { return }
+            self.sendAction(self.action, to: self.target)
+        }
     }
 }
 
