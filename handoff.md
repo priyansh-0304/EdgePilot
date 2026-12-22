@@ -890,6 +890,10 @@ Cohesive subsystems extracted so far:
 
 - `AppDelegate+Theme.swift` — theme and wallpaper palette system moved as an `AppDelegate` extension: appearance refresh, theme timing popover, theme picker handler, Auto/wallpaper enable flow, manual theme apply, palette apply and seed cache, window rebuild-for-palette with snapshot cross-dissolve, wallpaper sampling/tracking/identity watcher. The stored palette/window state stays in `AppDelegate`; needed members/callbacks were widened to internal (`CachedWallpaperSeed` and its fields included). `EdgePilotApp.swift` is now 5,931 lines.
 
-Remaining targets: `SettingsStore`, status menu/dropdown, page builders, profiles, remainder AppDelegate.
+
+- `AppDelegate+StatusMenu.swift` — menu-bar status item, dropdown panel presentation/animation, monitor wiring, status item refresh, menu actions (input, practice, page navigation, help), main-window opening.
+- `AppDelegate+Presets.swift` — settings persistence (`persistCurrentSettings`, `persistProfiles`, `loadDefaultSettings`), active-app profile switching, preset picker and app-profile picker menus/popovers, built-in preset application, preset/action map parsing helpers. `EdgePilotApp.swift` is now 5,200 lines.
+
+Remaining targets: edit sessions + export/import, page builders (trackpad/settings/devices/gestures/how-to/profiles), remainder AppDelegate.
 
 **Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot after both extractions.
