@@ -2,6 +2,10 @@
 
 An independent macOS edge-control prototype with original branding and code.
 
+![Looping EdgePilot welcome page preview](docs/assets/edgepilot-welcome.gif)
+
+[Download the original welcome-page recording (MP4)](https://github.com/priyansh-0304/EdgePilot/releases/download/v1.0.0-beta.1/EdgePilot-Welcome.mp4).
+
 ## Build and install
 
 Requires macOS 13 or later and the Swift command line tools. Xcode is not needed.
