@@ -887,6 +887,9 @@ Cohesive subsystems extracted so far:
 
 - `AppDelegate+Actions.swift` — gesture action execution: corner actions, tiling/screenshot/lock/sleep helpers, volume/mute/audio-output, brightness/keyboard/media application, momentum, Option-secondary, dark-mode toggling, discrete actions, dictation, snippets, practice previews, and haptics. Moved as an `AppDelegate` extension; the state it touches stays in `AppDelegate` and was widened from `private` to internal (52 members) so the extension can reach it. `EdgePilotApp.swift` is now 6,422 lines.
 
-Remaining targets: `ThemeCoordinator`, `SettingsStore`, status menu, page builders, remainder AppDelegate.
+
+- `AppDelegate+Theme.swift` — theme and wallpaper palette system moved as an `AppDelegate` extension: appearance refresh, theme timing popover, theme picker handler, Auto/wallpaper enable flow, manual theme apply, palette apply and seed cache, window rebuild-for-palette with snapshot cross-dissolve, wallpaper sampling/tracking/identity watcher. The stored palette/window state stays in `AppDelegate`; needed members/callbacks were widened to internal (`CachedWallpaperSeed` and its fields included). `EdgePilotApp.swift` is now 5,931 lines.
+
+Remaining targets: `SettingsStore`, status menu/dropdown, page builders, profiles, remainder AppDelegate.
 
 **Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot after both extractions.

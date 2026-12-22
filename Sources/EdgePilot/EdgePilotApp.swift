@@ -45,12 +45,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var cornerIconSizes: [TrackpadCorner: (NSLayoutConstraint, NSLayoutConstraint)] = [:]
     private var cornerLabels: [TrackpadCorner: NSTextField] = [:]
     private var cornerTapLabels: [TrackpadCorner: NSTextField] = [:]
-    private var activePopover: NSPopover?
+    var activePopover: NSPopover?
     private var activeChip: NSView?
     private var popoverEdge: Edge?
     private var popoverCorner: TrackpadCorner?
     private var pendingApplicationCorner: TrackpadCorner?
-    private var content: NSView!
+    var content: NSView!
     private var navButtons: [String: NSButton] = [:]
     private let pointerMonitor = PointerEdgeMonitor()
     let rawTouchMonitor = RawTouchMonitor()
@@ -164,72 +164,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Per-display brightness accumulators/persistence (external monitors).
     var displayLevels: [CGDirectDisplayID: Double] = [:]
     private var welcomeSeen = false
-    private var showingWelcome = false
+    var showingWelcome = false
     private var demoOverlay: DemoOverlayView?
     private var demoTimer: Timer?
     private var demoProgress: Double = 0
     var preZoomFrame: NSRect?
     var zoomedFrame: NSRect?
-    private var themedDialogPanel: NSPanel?
+    var themedDialogPanel: NSPanel?
     private var themedDialogResult = false
     /// Breathing room around dialog content. Kept tall so prompts feel like
     /// panels rather than thin system strips.
     private let themedDialogInset: CGFloat = 30
-    private var wallpaperThemeTimer: Timer?
-    private var wallpaperThemeCheckInFlight = false
-    private var lastWallpaperThemeCheck = Date.distantPast
-    private var wallpaperIdentityTimer: Timer?
+    var wallpaperThemeTimer: Timer?
+    var wallpaperThemeCheckInFlight = false
+    var lastWallpaperThemeCheck = Date.distantPast
+    var wallpaperIdentityTimer: Timer?
     /// Incremented per refresh; stale follow-up re-checks compare against it.
-    private var wallpaperRefreshGeneration = 0
+    var wallpaperRefreshGeneration = 0
     /// Picture-file identity last sampled per Space (Space ID → file
     /// identity). The file URL alone is Space-invariant, so keying by Space
     /// is what keeps the palette matched to the picture actually showing.
-    private var lastSampleFileBySpace: [UInt64: String] = [:]
+    var lastSampleFileBySpace: [UInt64: String] = [:]
     /// Palette seed last sampled for each Space. Returning to a Space whose
     /// picture is unchanged reapplies this instead of capturing again, so
     /// back-and-forth switches settle instantly. Memory only: a relaunch
     /// samples afresh.
-    private var wallpaperSeedBySpace: [UInt64: WallpaperPaletteSeed] = [:]
+    var wallpaperSeedBySpace: [UInt64: WallpaperPaletteSeed] = [:]
     /// Palette seeds keyed by wallpaper identity, not just the Desktop, so
     /// changing wallpaper and returning to an earlier picture restores that
     /// picture's previous palette even within the same Space.
-    private struct CachedWallpaperSeed: Codable {
+    struct CachedWallpaperSeed: Codable {
         var identity: String
         var seed: WallpaperPaletteSeed
     }
-    private var wallpaperSeedCache: [CachedWallpaperSeed] = []
-    private static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV2"
-    private static let wallpaperSeedCacheLimit = 24
+    var wallpaperSeedCache: [CachedWallpaperSeed] = []
+    static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV2"
+    static let wallpaperSeedCacheLimit = 24
     /// Space seen by the last identity-watcher tick. A Space switch shows a
     /// static picture, so it can skip the crossfade settle wait that an
     /// in-place picture edit needs.
-    private var lastWallpaperIdentitySpace: UInt64?
+    var lastWallpaperIdentitySpace: UInt64?
     /// The seed behind `Ink.wallpaper`, kept so a repeated sample does not
     /// rebuild the window for an invisible jitter.
-    private var lastWallpaperSeed: WallpaperPaletteSeed?
+    var lastWallpaperSeed: WallpaperPaletteSeed?
     /// Palette changed while EdgePilot was not the active app (or its window
     /// was on another Space). Rebuilding then made the window jump forward
     /// during a Space swipe, so the rebuild waits for activation.
-    private var windowPaletteStale = false
+    var windowPaletteStale = false
     /// Coalesces rapid palette rebuilds; only the latest may cross-dissolve.
-    private var paletteGeneration = 0
-    private var paletteSnapshotView: NSImageView?
+    var paletteGeneration = 0
+    var paletteSnapshotView: NSImageView?
     /// When the current Space was entered. A palette applied just after a
     /// switch is snapped in rather than faded: the window has only just
     /// appeared, so a fade reads as the window vanishing for half a second.
-    private var lastSpaceChange = Date.distantPast
+    var lastSpaceChange = Date.distantPast
     /// Picture identity behind the stored palette, so a launch with an
     /// unchanged wallpaper can reuse it without capturing the screen (the
     /// capture is what shows the purple Screen Recording dot at startup).
-    private static let wallpaperSampleIdentityKey = "edgePilotWallpaperSampleIdentity"
+    static let wallpaperSampleIdentityKey = "edgePilotWallpaperSampleIdentity"
     /// Screen Recording state at the last sample. Granting it while Auto is
     /// on changes what a sample can read, so it must not be treated as an
     /// unchanged picture.
-    private var lastWallpaperSamplePermission: Bool?
+    var lastWallpaperSamplePermission: Bool?
 
     /// The persisted Auto choice. The concrete palette stays in `AppTheme`
     /// so launch, export and import keep working unchanged.
-    private var wallpaperThemeEnabled: Bool {
+    var wallpaperThemeEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: "edgePilotThemeFollowsWallpaper") }
         set { UserDefaults.standard.set(newValue, forKey: "edgePilotThemeFollowsWallpaper") }
     }
@@ -239,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// notification here); with one picture everywhere, sampling on launch,
     /// activation, wake, and wallpaper change is enough and the periodic
     /// screenshots stop. Unset defaults to true (previous behaviour).
-    private var wallpapersPerSpace: Bool {
+    var wallpapersPerSpace: Bool {
         get { (UserDefaults.standard.object(forKey: "edgePilotWallpapersPerSpace") as? Bool) ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "edgePilotWallpapersPerSpace") }
     }
@@ -695,18 +695,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    /// Applies the current palette to every long-lived surface. Cheap enough
-    /// to call on focus changes; it does not rebuild the window.
-    private func refreshAppearanceNow() {
-        let appearance = NSAppearance(named: AppTheme.current.appearance)
-        // Assigning an equal appearance still invalidates every window, and
-        // this runs on every Space change; only write when it differs.
-        if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
-        if window?.appearance?.name != appearance?.name { window?.appearance = appearance }
-        levelHUD.applyTheme()
-        inputHUD.applyTheme()
-    }
-
     func applicationDidBecomeActive(_ notification: Notification) {
         // Leaving a full-screen app (or waking) can make AppKit re-read the
         // system appearance before the wallpaper sample resolves. Re-pin the
@@ -1014,7 +1002,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Tints the dropdown glass with the current palette accent. The tint
     /// sits under the content, so text contrast is unchanged; alpha is a
     /// touch stronger in dark mode. (The menu-bar icon itself is untinted.)
-    private func updateDropdownTint() {
+    func updateDropdownTint() {
         let alpha: CGFloat = AppTheme.current.isDark ? 0.12 : 0.10
         statusDropdownTintView?.layer?.backgroundColor =
             Ink.accent.withAlphaComponent(alpha).cgColor
@@ -1137,7 +1125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return frame
     }
 
-    private func buildWindow() {
+    func buildWindow() {
         let root = NSView()
         root.wantsLayer = true
         root.layer?.backgroundColor = Ink.background.cgColor
@@ -2265,63 +2253,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         activePopover = popover
         if highlightsAnchor { highlightChip(anchor) }
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: preferredEdge)
-    }
-
-    /// Small callout behind the ⓘ next to the Theme picker. Auto is
-    /// deliberately lazy (sampling timer plus the palette guard), so the
-    /// delay is worth stating plainly instead of leaving it a mystery.
-    /// Bubble copy follows the Spaces answer: periodic sampling (Yes) can
-    /// lag by seconds; event-only sampling (No) updates on the events below.
-    private var themeTimingMessage: String {
-        wallpapersPerSpace
-            ? "The Auto theme can take 5–10 seconds to apply."
-            : "One picture everywhere: Auto updates within seconds of a wallpaper change, and on launch or activation."
-    }
-
-    @objc private func showThemeTimingInfo(_ sender: NSButton) {
-        HoverButton.setTipsSuppressed(true)
-        activePopover?.performClose(nil)
-        activePopover = nil
-
-        let message = themeTimingMessage
-        let width: CGFloat = 212
-        let inset: CGFloat = 12
-        let textWidth = width - inset * 2
-        let font = Ink.type(11.5)
-        let attributed = NSAttributedString(
-            string: message,
-            attributes: [.font: font, .foregroundColor: Ink.primary])
-        let measured = attributed.boundingRect(
-            with: NSSize(width: textWidth, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading])
-        // Tight to the measured glyphs: the earlier +16/+24 padding left a
-        // visible empty band under the second line.
-        let textHeight = ceil(measured.height) + 2
-        let height = textHeight + 20
-
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        let text = NSTextField(frame: NSRect(x: inset, y: 10, width: textWidth, height: textHeight))
-        text.isEditable = false
-        text.isSelectable = false
-        text.isBordered = false
-        text.drawsBackground = false
-        text.attributedStringValue = attributed
-        text.lineBreakMode = .byWordWrapping
-        text.maximumNumberOfLines = 0
-        container.addSubview(text)
-
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.appearance = NSAppearance(named: AppTheme.current.appearance)
-        popover.delegate = self
-        popover.contentSize = NSSize(width: width, height: height)
-        let controller = NSViewController()
-        controller.view = container
-        popover.contentViewController = controller
-
-        activePopover = popover
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
     }
 
     private func highlightChip(_ chip: NSView?) {
@@ -3756,7 +3687,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     /// Collapsing/expanding rebuilds the Settings page; keep the reader's
     /// scroll position so the section they tapped stays on screen.
-    private func rebuildSettingsPreservingScroll() {
+    func rebuildSettingsPreservingScroll() {
         let origin = content.enclosingScrollView?.contentView.bounds.origin ?? .zero
         switch selectedPage {
         case "Gestures": showGesturesPage()
@@ -3990,7 +3921,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return button
     }
 
-    private func showThemedMessage(title: String, message: String) {
+    func showThemedMessage(title: String, message: String) {
         let (panel, stack) = makeThemedDialog(title: title, message: message)
         let ok = dialogAccentButton(title: "OK", action: #selector(themedDialogButton(_:)))
         ok.tag = 1
@@ -4000,7 +3931,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         _ = runThemedDialog(panel)
     }
 
-    private func confirmThemed(title: String, message: String, confirmTitle: String) -> Bool {
+    func confirmThemed(title: String, message: String, confirmTitle: String) -> Bool {
         let (panel, stack) = makeThemedDialog(title: title, message: message)
         let cancel = pillButton(title: "Cancel", action: #selector(themedDialogButton(_:)))
         cancel.tag = 0
@@ -5043,428 +4974,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Removed app profile \(removedProfile.applicationName) (\(bundleIdentifier))")
     }
 
-    /// One-line description under the Theme picker for the selected mode.
-    private func themeDescription(_ mode: ThemeMode) -> String {
-        switch mode {
-        case .auto: return "Auto — uses the colours of your Mac's wallpaper"
-        case .light: return "Light — pale sage surfaces with deep green accents"
-        case .dark: return "Dark — deep green surfaces with lime accents"
-        }
-    }
-
-    /// Palette changes rebuild the window because the custom surfaces draw
-    /// from resolved colours rather than dynamic system ones. Rebuilding also
-    /// keeps every card, chip, and the sidebar on the same palette.
-    @objc private func changeTheme(_ sender: ThemePicker) {
-        switch sender.mode {
-        case .auto:
-            enableWallpaperTheme()
-        case .light, .dark:
-            wallpaperThemeEnabled = false
-            stopWallpaperThemeTracking()
-            if let theme = sender.mode.theme {
-                applyTheme(theme, reason: "theme picker")
-            }
-        }
-    }
-
-    /// Turns Auto on. Ordinary wallpaper files can be measured without any
-    /// permission; a picture inside another app's container (wallpaper apps)
-    /// cannot be opened, so that case asks for Screen Recording once.
-    private func enableWallpaperTheme() {
-        if let seed = WallpaperTheme.readableSeed() {
-            wallpaperThemeEnabled = true
-            startWallpaperThemeTracking()
-            rememberWallpaperSeed(seed, for: WallpaperTheme.fileIdentity())
-            applyWallpaperPalette(seed, reason: "wallpaper file")
-            return
-        }
-        guard #available(macOS 14.0, *) else {
-            showThemedMessage(
-                title: "This wallpaper can't be sampled",
-                message: "The picture lives inside another app, and this version of macOS can't measure it. Choose Light or Dark instead.")
-            rebuildSettingsPreservingScroll()
-            return
-        }
-        guard !CGPreflightScreenCaptureAccess() else {
-            wallpaperThemeEnabled = true
-            startWallpaperThemeTracking()
-            refreshWallpaperTheme(force: true)
-            return
-        }
-        let accepted = confirmThemed(
-            title: "Match your wallpaper?",
-            message: "This wallpaper lives inside another app, so EdgePilot needs a small, low-resolution sample of the desktop picture to colour the app to match it. macOS asks for Screen Recording permission for that. The sample is only measured on this Mac. If the permission is off, EdgePilot opens the setting — turn on EdgePilot, then quit and reopen it.",
-            confirmTitle: "Continue")
-        guard accepted else {
-            // Put the picker back on the palette that is actually in use.
-            rebuildSettingsPreservingScroll()
-            return
-        }
-        wallpaperThemeEnabled = true
-        startWallpaperThemeTracking()
-        // The system alert's affirmative button opens System Settings instead
-        // of granting here, and after a denial the alert does not appear
-        // again. Open the exact pane so Auto always has a way forward; the
-        // sample resolves after the grant and a relaunch.
-        if CGRequestScreenCaptureAccess() {
-            refreshWallpaperTheme(force: true)
-        } else {
-            Log.lifecycle("Screen Recording off; opening the Screen Recording pane")
-            openScreenRecordingSettings()
-        }
-    }
-
-    /// The Appearance card's warning row and the Auto flow share this check:
-    /// Auto is on, the picture lives inside another app, and Screen Recording
-    /// has not been granted yet.
-    private func wallpaperPermissionNeeded() -> Bool {
-        guard wallpaperThemeEnabled else { return false }
-        if #available(macOS 14.0, *) {
-            return !CGPreflightScreenCaptureAccess() && !WallpaperTheme.hasReadableFile()
-        }
-        return false
-    }
-
-    @objc private func openWallpaperSettings() {
-        openScreenRecordingSettings()
-    }
-
-    private func openScreenRecordingSettings() {
-        guard let url = URL(
-            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-        else { return }
-        NSWorkspace.shared.open(url)
-    }
-
-    private func applyTheme(_ theme: AppTheme, reason: String) {
-        guard theme != AppTheme.current || Ink.wallpaper != nil else { return }
-        // Manual Light or Dark restores the fixed Sage palette.
-        Ink.wallpaper = nil
-        lastWallpaperSeed = nil
-        AppTheme.current = theme
-        rebuildWindowForPalette(
-            note: "Theme changed to \(theme.rawValue) (\(reason))")
-    }
-
-    /// Generates and applies the full palette from the sampled wallpaper.
-    private func applyWallpaperPalette(_ seed: WallpaperPaletteSeed, reason: String) {
-        if inkWallpaperMatches(seed) && !windowPaletteStale { return }
-        lastWallpaperSeed = seed
-        Ink.wallpaper = seed.palette
-        // Remember the seed so the first frame after a relaunch is already
-        // wallpaper-coloured, even before the picture is sampled again.
-        seed.save()
-        AppTheme.current = seed.isDark ? .dark : .light
-        rebuildWindowForPalette(
-            note: "Wallpaper palette h \(String(format: "%.2f/%.2f", seed.surfaceHue, seed.accentHue)) "
-                + "s \(String(format: "%.2f/%.2f", seed.surfaceSaturation, seed.accentSaturation)) "
-                + "\(seed.isDark ? "dark" : "light") (\(reason))")
-    }
-
-    private func inkWallpaperMatches(_ seed: WallpaperPaletteSeed) -> Bool {
-        Ink.wallpaper != nil
-            && lastWallpaperSeed?.matches(seed) == true
-            && AppTheme.current.isDark == seed.isDark
-    }
-
-    private func cachedWallpaperSeed(for identity: String) -> WallpaperPaletteSeed? {
-        if let exact = wallpaperSeedCache.first(where: { $0.identity == identity }) {
-            return exact.seed
-        }
-        return wallpaperSeedCache.first {
-            WallpaperTheme.identityMatches($0.identity, identity)
-        }?.seed
-    }
-
-    private func rememberWallpaperSeed(_ seed: WallpaperPaletteSeed, for identity: String?) {
-        guard let identity else { return }
-        wallpaperSeedCache.removeAll {
-            WallpaperTheme.identityMatches($0.identity, identity)
-        }
-        wallpaperSeedCache.insert(CachedWallpaperSeed(identity: identity, seed: seed), at: 0)
-        if wallpaperSeedCache.count > Self.wallpaperSeedCacheLimit {
-            wallpaperSeedCache.removeLast(wallpaperSeedCache.count - Self.wallpaperSeedCacheLimit)
-        }
-        if let data = try? JSONEncoder().encode(wallpaperSeedCache) {
-            UserDefaults.standard.set(data, forKey: Self.wallpaperSeedCacheKey)
-        }
-    }
-
-    private func rebuildWindowForPalette(note: String) {
-        // Activation can arrive (inside the crash-restore prompt) before
-        // applicationDidFinishLaunching has built the window; the launch
-        // path applies the palette again once the window exists.
-        guard window != nil, content != nil else { return }
-        // While Mission Control is presenting, rebuilding replaces the
-        // content view and WindowServer snaps the fresh surface straight
-        // to its final thumbnail slot instead of interpolating like every
-        // other window. Defer via the stale flag (applied on activation).
-        if missionControlPresenting() {
-            windowPaletteStale = true
-            return
-        }
-        let appearance = NSAppearance(named: AppTheme.current.appearance)
-        if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
-        if window.appearance?.name != appearance?.name { window.appearance = appearance }
-        levelHUD.applyTheme()
-        inputHUD.applyTheme()
-        AppIcon.apply()
-        updateDropdownTint()
-        Log.lifecycle(note)
-        // A window on another Space is not on screen; defer until its Space
-        // is active again. A window on the active Space keeps tracking the
-        // wallpaper even when another app is frontmost, so the theme is
-        // already right when the user looks at it.
-        guard window.isOnActiveSpace else {
-            windowPaletteStale = true
-            return
-        }
-        windowPaletteStale = false
-        // Use the full window frame, not contentLayoutRect: the latter excludes
-        // the titlebar, so restoring it shaved 28 pt off the bottom on every
-        // switch.
-        let frame = window.frame
-        // Rebuilding the window replaces the page's scroll view, which would
-        // otherwise jump back to the top. Keep the reader where they were.
-        let scrollOrigin = content.enclosingScrollView?.contentView.bounds.origin ?? .zero
-        // Snapshot cross-dissolve instead of fading through blank: capture
-        // the old content, rebuild underneath it, fade the snapshot out.
-        // Right after a Space switch the window has only just appeared, so
-        // cross-fading there looks like the window disappearing; snap in
-        // that case instead (and always under Reduce Motion).
-        let justSwitchedSpace = Date().timeIntervalSince(lastSpaceChange) < 0.8
-        let wasKey = window.isKeyWindow
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            || justSwitchedSpace
-        paletteGeneration += 1
-        let generation = paletteGeneration
-        paletteSnapshotView?.removeFromSuperview()
-        paletteSnapshotView = nil
-        var snapshotImage: NSImage?
-        if !reduceMotion,
-           let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
-            content.cacheDisplay(in: content.bounds, to: rep)
-            let image = NSImage(size: rep.size)
-            image.addRepresentation(rep)
-            snapshotImage = image
-        }
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.buildWindow()
-            // Replacing the content view can drop key status, which on an
-            // active app hands the front slot to another window. The window
-            // was frontmost before the rebuild; keep it there.
-            if wasKey, NSApp.isActive, !self.window.isKeyWindow {
-                self.window.makeKeyAndOrderFront(nil)
-            }
-            // Restoring the same frame is enough; only resize when the
-            // rebuild actually changed it. Touching the frame of a window
-            // that is behind another app can raise it mid-swipe.
-            if self.window.frame != frame {
-                self.window.setFrame(frame, display: true)
-            }
-            self.restoreScroll(scrollOrigin)
-            if !reduceMotion, let snapshotImage {
-                let overlay = NSImageView(image: snapshotImage)
-                overlay.imageScaling = .scaleNone
-                overlay.wantsLayer = true
-                overlay.frame = self.content.bounds
-                overlay.autoresizingMask = [.width, .height]
-                self.content.addSubview(overlay)
-                self.paletteSnapshotView = overlay
-                NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = 0.26
-                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    overlay.animator().alphaValue = 0
-                }, completionHandler: { [weak self] in
-                    guard let self, self.paletteGeneration == generation else { return }
-                    self.paletteSnapshotView?.removeFromSuperview()
-                    self.paletteSnapshotView = nil
-                })
-            }
-        }
-    }
-
-    /// Samples the desktop picture and applies the generated palette. Called
-    /// on launch, on wallpaper changes, after wake, and when EdgePilot becomes
-    /// active (which is also how the app picks up a Screen Recording grant).
-    private func refreshWallpaperTheme(force: Bool = false, onlyIfChanged: Bool = false, settleConfirm: Bool = false) {
-        guard wallpaperThemeEnabled, !showingWelcome, themedDialogPanel == nil else { return }
-        guard !wallpaperThemeCheckInFlight else { return }
-        // A full-screen app's Space has no wallpaper window for ScreenCaptureKit
-        // to see, so it returns the app itself. That is what repainted the UI
-        // black/white 1–2 s after the Input banner appeared (and after leaving
-        // full screen). Keep the last desktop palette and sample again when a
-        // normal desktop Space is active.
-        guard !WallpaperTheme.activeSpaceIsNotDesktop() else { return }
-        // Capturing/rebuilding during Mission Control stalls this window's
-        // thumbnail surface; defer (the stale path applies it afterwards).
-        guard !missionControlPresenting() else {
-            windowPaletteStale = true
-            return
-        }
-        // Event-only mode (one picture everywhere): activation/wake checks
-        // first compare this Space's sampled file identity, so bringing
-        // EdgePilot forward does not capture again for the same picture.
-        let sampleSpaceID = WallpaperTheme.activeSpaceID()
-        let sampleFileIdentity = WallpaperTheme.fileIdentity()
-        if onlyIfChanged, WallpaperTheme.identityMatches(
-            lastSampleFileBySpace[sampleSpaceID], sampleFileIdentity) {
-            return
-        }
-        if let identity = sampleFileIdentity,
-           let cached = cachedWallpaperSeed(for: identity) {
-            lastSampleFileBySpace[sampleSpaceID] = identity
-            wallpaperSeedBySpace[sampleSpaceID] = cached
-            lastWallpaperThemeCheck = Date()
-            applyWallpaperPalette(cached, reason: "cached wallpaper")
-            return
-        }
-        let now = Date()
-        // The per-Space sampler fires every 10 s; a 12 s throttle skipped
-        // every other tick, so "re-samples every 10 s" actually took 20 s.
-        if !force, now.timeIntervalSince(lastWallpaperThemeCheck) < 8 { return }
-        lastWallpaperThemeCheck = now
-        wallpaperThemeCheckInFlight = true
-        wallpaperRefreshGeneration += 1
-        let generation = wallpaperRefreshGeneration
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            var seed = await WallpaperTheme.sample()
-            // A picture change crossfades over ~1 s: a sample taken in the
-            // first moments blends old and new pictures (verified: a blend
-            // seed then stuck via identity gating). When the trigger knows
-            // the picture just changed, wait for it to settle and re-sample.
-            if settleConfirm {
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
-                // The guards were checked at entry, but a Space switch or
-                // Mission Control can begin during the wait; sampling
-                // then captures the transition (own window included).
-                // Abort instead: no identity is stored, so the watcher
-                // or next activation re-samples from a settled desktop.
-                if WallpaperTheme.activeSpaceIsNotDesktop() || self.missionControlPresenting() {
-                    seed = nil
-                } else if let confirmed = await WallpaperTheme.sample() {
-                    seed = confirmed
-                }
-            } else if force, let sample = seed,
-               sample.luminance < 0.08
-                   || ((lastWallpaperSeed?.surfaceSaturation ?? 0) > 0.10
-                       && sample.surfaceSaturation <= 0.06) {
-                try? await Task.sleep(nanoseconds: 900_000_000)
-                if !WallpaperTheme.activeSpaceIsNotDesktop(), !self.missionControlPresenting() {
-                    seed = await WallpaperTheme.sample()
-                }
-            }
-            self.wallpaperThemeCheckInFlight = false
-            guard self.wallpaperThemeEnabled,
-                  self.themedDialogPanel == nil, !self.showingWelcome else { return }
-            guard let seed else {
-                if force {
-                    let permission = CGPreflightScreenCaptureAccess() ? "on" : "off"
-                    Log.lifecycle("Wallpaper theme: no sample (Screen Recording \(permission))")
-                }
-                return
-            }
-            // A sample matching the palette already on screen is either
-            // the same picture re-sampled or EdgePilot's own window
-            // leaking into the capture mid-transition (its colours are
-            // by definition the current palette). Discard it: keep the
-            // current palette and saved seed, but remember the picture
-            // identity in memory so triggers do not capture in a loop.
-            // A genuine new picture with colours this close looks the
-            // same either way.
-            if let current = lastWallpaperSeed, seed.matches(current) {
-                if let sampleFileIdentity {
-                    lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
-                    rememberWallpaperSeed(current, for: sampleFileIdentity)
-                }
-                Log.lifecycle("Wallpaper theme: sample matches current palette, kept")
-                return
-            }
-            if let sampleFileIdentity {
-                lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
-                UserDefaults.standard.set(sampleFileIdentity,
-                                          forKey: Self.wallpaperSampleIdentityKey)
-                rememberWallpaperSeed(seed, for: sampleFileIdentity)
-            }
-            wallpaperSeedBySpace[sampleSpaceID] = seed
-            lastWallpaperSamplePermission = CGPreflightScreenCaptureAccess()
-            // A failed sample keeps the last generated palette on screen.
-            self.applyWallpaperPalette(seed, reason: "wallpaper")
-            if settleConfirm {
-                // A change noticed while Mission Control is open samples
-                // the overview (blurred desktop, window thumbnails), not
-                // the picture itself — and storing that identity would
-                // block correction until the next change. Re-check once
-                // more shortly after, unless a newer sample superseded us.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-                    guard let self, self.wallpaperRefreshGeneration == generation else { return }
-                    self.refreshWallpaperTheme(force: true)
-                }
-            }
-        }
-    }
-
-    private func startWallpaperThemeTracking() {
-        // Change detection is separate from sampling: a stat-only watcher
-        // (no capture, no Screen Recording dot) notices a new picture file
-        // within seconds and triggers one sample. The distributed
-        // notification above is not delivered on this macOS (verified by
-        // changing the picture and seeing no callback), so the watcher is
-        // what makes changes appear promptly in event-only mode.
-        startWallpaperIdentityWatcher()
-        // Single-picture setups sample only on events (launch, activation,
-        // wake, wallpaper change); the capture timer exists solely to catch
-        // per-Space wallpapers, which post no notification.
-        guard wallpapersPerSpace, wallpaperThemeTimer == nil else { return }
-        let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshWallpaperTheme() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        wallpaperThemeTimer = timer
-    }
-
-    private func stopWallpaperThemeTracking() {
-        stopWallpaperCaptureTimer()
-        wallpaperIdentityTimer?.invalidate()
-        wallpaperIdentityTimer = nil
-    }
-
-    /// Stops only the periodic capture timer; the stat-only identity
-    /// watcher keeps running so genuine changes still appear promptly.
-    private func stopWallpaperCaptureTimer() {
-        wallpaperThemeTimer?.invalidate()
-        wallpaperThemeTimer = nil
-    }
-
-    private func startWallpaperIdentityWatcher() {
-        guard wallpaperIdentityTimer == nil else { return }
-        let timer = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkWallpaperIdentityChanged() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        wallpaperIdentityTimer = timer
-    }
-
-    private func checkWallpaperIdentityChanged() {
-        // A sample already in flight will store this Space's identity; a
-        // second capture here would only race it.
-        guard wallpaperThemeEnabled, !wallpaperThemeCheckInFlight,
-              let fileIdentity = WallpaperTheme.fileIdentity() else { return }
-        let spaceID = WallpaperTheme.activeSpaceID()
-        // A Space switch presents a static picture, so only an in-place
-        // picture edit (same Space across ticks) needs the settle wait that
-        // avoids sampling a crossfade blend.
-        let spaceChanged = lastWallpaperIdentitySpace != spaceID
-        lastWallpaperIdentitySpace = spaceID
-        guard !WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], fileIdentity) else {
-            return
-        }
-        refreshWallpaperTheme(force: true, settleConfirm: !spaceChanged)
-    }
-
     @objc private func windowOcclusionChanged(_ notification: Notification) {
         guard window.occlusionState.contains(.visible) else {
             // Covered (full-screen app, Mission Control shield, leaving):
@@ -5536,11 +5045,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return CGSize(width: width, height: height)
     }
 
-    private func missionControlPresenting() -> Bool {
+    func missionControlPresenting() -> Bool {
         missionControlPresenting(listed: windowListSnapshot())
     }
 
-    private func missionControlPresenting(listed: [[String: Any]]) -> Bool {
+    func missionControlPresenting(listed: [[String: Any]]) -> Bool {
         if listed.contains(where: {
             ($0[kCGWindowOwnerName as String] as? String) == "WindowManager"
                 && ($0[kCGWindowName as String] as? String) == "ExposeShieldWindow"
@@ -5724,7 +5233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         refreshWallpaperTheme(force: true)
     }
 
-    private func restoreScroll(_ origin: NSPoint) {
+    func restoreScroll(_ origin: NSPoint) {
         guard let scroll = content.enclosingScrollView else { return }
         window.layoutIfNeeded()
         scroll.layoutSubtreeIfNeeded()
