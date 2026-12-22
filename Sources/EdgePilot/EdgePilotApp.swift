@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate, NSTextFieldDelegate {
-    private var window: NSWindow!
+    var window: NSWindow!
     private var statusItem: NSStatusItem?
     private var statusMenuTitleView: StatusMenuTitleView?
     private var statusMenuTilesView: StatusMenuTilesView?
@@ -26,11 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// warning for an unreadable wallpaper; used to refresh the row when the
     /// permission changes while the app is in the background.
     private var settingsWallpaperWarningShown = false
-    private var assignments: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
-    private var cornerAssignments: [TrackpadCorner: CornerAction] = [
+    var assignments: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
+    var cornerAssignments: [TrackpadCorner: CornerAction] = [
         .northWest: .showDesktop, .northEast: .off, .southWest: .volume, .southEast: .off
     ]
-    private var cornerApplications: [TrackpadCorner: String] = [:]
+    var cornerApplications: [TrackpadCorner: String] = [:]
     private var edgeButtons: [Edge: NSButton] = [:]
     private var edgeWells: [Edge: NSView] = [:]
     private var edgePrimaryIcons: [Edge: NSImageView] = [:]
@@ -53,39 +53,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var content: NSView!
     private var navButtons: [String: NSButton] = [:]
     private let pointerMonitor = PointerEdgeMonitor()
-    private let rawTouchMonitor = RawTouchMonitor()
-    private var usingPointerFallback = false
-    private var typingGuardEnabled = true
+    let rawTouchMonitor = RawTouchMonitor()
+    var usingPointerFallback = false
+    var typingGuardEnabled = true
     private var requiresInputMonitoring = false
     private var inputSettingsButton: NSButton!
     private var accessibilityButton: NSButton!
     private var accessibilityStatus: NSTextField?
     private var inputMonitoringStatus: NSTextField?
     private var launchAtLoginToggle: NSControl?
-    private var currentBrightness = 0.5
-    private var currentVolume = 0.5
-    private var currentKeyboard = 0.5
-    private var mediaAccumulator = 0.0
-    private var volumeBeforeMute = 0.5
-    private var sensitivity = 1.0
+    var currentBrightness = 0.5
+    var currentVolume = 0.5
+    var currentKeyboard = 0.5
+    var mediaAccumulator = 0.0
+    var volumeBeforeMute = 0.5
+    var sensitivity = 1.0
     private var sensitivityLabel: NSTextField?
-    private var practiceModeEnabled = false
+    var practiceModeEnabled = false
     // Accumulated practice levels, seeded from the real levels on first use
     // after toggling practice mode, so a preview swipe sweeps the full
     // range exactly like a real one (for judging sensitivity).
-    private var previewBrightness: Double?
-    private var previewVolume: Double?
-    private var previewKeyboard: Double?
-    private var previewPosition: Double?
-    private var previewMediaAccumulator = 0.0
-    private var invertedEdges: Set<Edge> = []
+    var previewBrightness: Double?
+    var previewVolume: Double?
+    var previewKeyboard: Double?
+    var previewPosition: Double?
+    var previewMediaAccumulator = 0.0
+    var invertedEdges: Set<Edge> = []
     private var cornerTapCounts: [TrackpadCorner: Int] = [:]
     private var gestureBlacklist: Set<String> = []
     private var customPresets: [CustomPreset] = []
     private var builtInPresets: [String: CustomPreset] = [:]
     private var editSession: EditSession?
-    private var inputSuspendedForBlacklist = false
-    private var edgeMultipliers: [Edge: Double] = [:]
+    var inputSuspendedForBlacklist = false
+    var edgeMultipliers: [Edge: Double] = [:]
     private var edgeSensReadouts: [Edge: NSTextField] = [:]
     private var edgeSensDetails: [Edge: NSTextField] = [:]
     private var invertStateLabels: [Edge: NSTextField] = [:]
@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var invertDetailLabel: NSTextField?
     private var startInputOn = false
     private var autoOffMinutes: Double = 0
-    private var lastGestureAt = Date()
+    var lastGestureAt = Date()
     private var autoOffTimer: Timer?
     private var autoOffButtons: [NSButton] = []
     private var zoneReadouts: [Int: NSTextField] = [:]
@@ -131,39 +131,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var cornerTapDoubleButton: NSButton?
     /// Per-edge configured payloads for the Open app / Paste Snippet actions.
     /// Global (like corner tap counts), not part of app profiles.
-    private var edgeApplications: [Edge: String] = [:]
-    private var edgeSnippets: [Edge: String] = [:]
+    var edgeApplications: [Edge: String] = [:]
+    var edgeSnippets: [Edge: String] = [:]
     private var secondaryAssignments: [Edge: SecondaryEdgeAction] = [:]
     private var multipleSpacesButtons: [NSButton] = []
     private var activationButtons: [NSButton] = []
     private var pendingApplicationEdge: Edge?
     /// Smoothed along-edge swipe velocity per edge, for fast-flick boost.
-    private var edgeVelocities: [Edge: Double] = [:]
-    private var edgeLastDeltaAt: [Edge: Date] = [:]
+    var edgeVelocities: [Edge: Double] = [:]
+    var edgeLastDeltaAt: [Edge: Date] = [:]
     /// One-shot actions and Option-secondary already fired for this touch.
-    private var discreteFiredEdges: Set<Edge> = []
-    private var secondaryFiredEdges: Set<Edge> = []
-    private var momentumVelocity: [Edge: Double] = [:]
-    private var momentumTimers: [Edge: Timer] = [:]
-    private let appSwitcher = AppSwitcherSession()
+    var discreteFiredEdges: Set<Edge> = []
+    var secondaryFiredEdges: Set<Edge> = []
+    var momentumVelocity: [Edge: Double] = [:]
+    var momentumTimers: [Edge: Timer] = [:]
+    let appSwitcher = AppSwitcherSession()
+    /// Dark-mode toggles are serialized: two processes launched ~0.5 s apart
+    /// can both read "not dark" and both set dark, losing one toggle (and
+    /// showing the wrong badge twice). One in flight at a time; a request
+    /// during flight queues as a single pending toggle.
+    var darkModeToggleInFlight = false
+    var pendingDarkModeToggle: Edge?
     /// Haptic ticks stay off until the user turns them on (default off).
-    private var hapticsEnabled = false
-    private var lastHapticLevels: [EdgeAction: Double] = [:]
-    private var lastHapticAt: [EdgeAction: TimeInterval] = [:]
+    var hapticsEnabled = false
+    var lastHapticLevels: [EdgeAction: Double] = [:]
+    var lastHapticAt: [EdgeAction: TimeInterval] = [:]
     private let activationGate = ActivationGate()
     private var activationDetailLabel: NSTextField?
     private var activationKeyClearButton: NSButton?
     private var currentOutputName: String?
-    private var currentOutputSymbol = "speaker.wave.2.fill"
+    var currentOutputSymbol = "speaker.wave.2.fill"
     /// Per-display brightness accumulators/persistence (external monitors).
-    private var displayLevels: [CGDirectDisplayID: Double] = [:]
+    var displayLevels: [CGDirectDisplayID: Double] = [:]
     private var welcomeSeen = false
     private var showingWelcome = false
     private var demoOverlay: DemoOverlayView?
     private var demoTimer: Timer?
     private var demoProgress: Double = 0
-    private var preZoomFrame: NSRect?
-    private var zoomedFrame: NSRect?
+    var preZoomFrame: NSRect?
+    var zoomedFrame: NSRect?
     private var themedDialogPanel: NSPanel?
     private var themedDialogResult = false
     /// Breathing room around dialog content. Kept tall so prompts feel like
@@ -241,12 +247,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var activeProfileBundleIdentifier: String?
     private var profileList: NSView?
     private let profilesStorageKey = "edgePilotAppProfiles"
-    private var lastActionFailure: String?
-    private var inputEnabled = false
+    var lastActionFailure: String?
+    var inputEnabled = false
     /// Practice can run its own monitoring while the user's input switch stays
     /// off, so rehearsing never turns real gestures on.
     private var practiceMonitoring = false
-    private var inputStatus: NSTextField!
+    var inputStatus: NSTextField!
     private var inputSwitch: ThemedSwitch?
     private var inputStatusDot: NSView?
     private var shortcutButton: NSButton!
@@ -254,11 +260,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var cornerTapsEnabled = true
     private let hotkey = HotkeyManager()
     private let shortcutRecorder = ShortcutRecorder()
-    private let levelHUD = LevelHUD()
-    private let inputHUD = InputHUD()
-    private let brightnessBlackout = BrightnessBlackout()
-    private let keyboardBrightness = KeyboardBrightness()
-    private let cursorGuard = CursorGuard()
+    let levelHUD = LevelHUD()
+    let inputHUD = InputHUD()
+    let brightnessBlackout = BrightnessBlackout()
+    let keyboardBrightness = KeyboardBrightness()
+    let cursorGuard = CursorGuard()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Keep regular policy so the app menu, window activation and Dock
@@ -2017,7 +2023,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Live levels for the chip rails. Assignment changes, swipes and app
     /// switcher steps all call this, so the rail under a chip never shows a
     /// stale value or a half-drawn bar.
-    private func refreshChipMeters() {
+    func refreshChipMeters() {
         for (edge, rail) in edgeRails {
             switch assignments[edge] ?? .off {
             case .brightness:
@@ -2638,14 +2644,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private static func applicationName(forBundleID bundleIdentifier: String) -> String {
+    static func applicationName(forBundleID bundleIdentifier: String) -> String {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
             return applicationName(for: url.path)
         }
         return bundleIdentifier
     }
 
-    private static func applicationName(for path: String) -> String {
+    static func applicationName(for path: String) -> String {
         let url = URL(fileURLWithPath: path)
         if let bundle = Bundle(url: url) {
             return (bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String)
@@ -3041,7 +3047,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return result
     }
 
-    private static func cornerApplications(from values: [String: String]?) -> [TrackpadCorner: String] {
+    static func cornerApplications(from values: [String: String]?) -> [TrackpadCorner: String] {
         guard let values else { return [:] }
         var result: [TrackpadCorner: String] = [:]
         for corner in TrackpadCorner.allCases {
@@ -3052,210 +3058,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return result
     }
 
-    private func runCornerAction(_ corner: TrackpadCorner) {
-        guard let action = cornerAssignments[corner] else { return }
-        lastGestureAt = Date()
-        if practiceModeEnabled {
-            inputStatus.stringValue = "Practice: \(action.title)"
-            inputHUD.showMessage(action.title, symbolName: action.symbol)
-            return
-        }
-        switch action {
-        case .showDesktop:
-            inputStatus.stringValue = postShowDesktopShortcut() ? "Show Desktop" : "Could not trigger Show Desktop"
-        case .application:
-            guard let path = cornerApplications[corner] else {
-                inputStatus.stringValue = "Choose an app for this corner"
-                return
-            }
-            let name = Self.applicationName(for: path)
-            if !FileManager.default.fileExists(atPath: path) {
-                inputStatus.stringValue = "\(name) could not be found"
-            } else if NSWorkspace.shared.open(URL(fileURLWithPath: path)) {
-                inputStatus.stringValue = "Opened \(name)"
-            } else {
-                inputStatus.stringValue = "Could not open \(name)"
-            }
-        case .missionControl:
-            if DockCommand.send("com.apple.expose.awake") {
-                inputStatus.stringValue = "Mission Control"
-            } else {
-                NSWorkspace.shared.openApplication(
-                    at: URL(fileURLWithPath: "/System/Applications/Mission Control.app"),
-                    configuration: NSWorkspace.OpenConfiguration())
-                inputStatus.stringValue = "Mission Control"
-            }
-        case .appExpose:
-            inputStatus.stringValue = postApplicationWindows() ? "App Exposé" : "Allow Accessibility for App Exposé"
-        case .lockScreen:
-            lockScreen()
-            inputStatus.stringValue = "Locked"
-        case .screenshot:
-            inputStatus.stringValue = takeScreenshot() ?? "Allow Accessibility for screenshots"
-        case .sleepDisplay:
-            sleepDisplay()
-            inputStatus.stringValue = "Display sleeping"
-        case .micMute:
-            if let muted = SystemActions.toggleInputMute() {
-                inputStatus.stringValue = muted ? "Microphone muted" : "Microphone on"
-            } else {
-                inputStatus.stringValue = "No microphone volume control"
-            }
-        case .volume:
-            toggleMute(position: volumeControlEdge)
-        case .previousTrack:
-            if MediaActions.skip(forward: false) {
-                inputStatus.stringValue = "Previous track"
-            } else {
-                reportFailure("Allow Accessibility for track keys",
-                              symbol: "backward.end.fill", position: .right)
-            }
-        case .nextTrack:
-            if MediaActions.skip(forward: true) {
-                inputStatus.stringValue = "Next track"
-            } else {
-                reportFailure("Allow Accessibility for track keys",
-                              symbol: "forward.end.fill", position: .right)
-            }
-        case .playPause:
-            if MediaActions.playPause() {
-                inputStatus.stringValue = "Play / pause"
-            } else {
-                reportFailure("Allow Accessibility for media keys",
-                              symbol: "playpause.fill", position: .right)
-            }
-        case .tileLeft:
-            runTiling(.leftHalf, success: "Tiled left", symbol: action.symbol)
-        case .tileRight:
-            runTiling(.rightHalf, success: "Tiled right", symbol: action.symbol)
-        case .maximize:
-            runTiling(.maximize, success: "Maximized", symbol: action.symbol)
-        case .restoreWindow:
-            runTiling(.restore, success: "Window restored", symbol: action.symbol)
-        case .off:
-            break
-        }
-    }
-
-    /// Window tiling needs Accessibility and a non-full-screen window; the
-    /// failure HUD names whichever is missing.
-    private func runTiling(_ target: WindowTiler.Target, success: String, symbol: String) {
-        // Tiling EdgePilot itself must keep the green button useful: the
-        // frame from before the tile becomes the zoom restore point, so one
-        // click returns exactly there instead of zooming from the half frame.
-        let tilesOwnWindow = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            == Bundle.main.bundleIdentifier
-        let previousFrame = tilesOwnWindow ? window.frame : nil
-        if WindowTiler.apply(target) {
-            if tilesOwnWindow {
-                if target == .restore {
-                    preZoomFrame = nil
-                    zoomedFrame = nil
-                } else if let previousFrame {
-                    preZoomFrame = previousFrame
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self else { return }
-                        self.zoomedFrame = self.window.frame
-                    }
-                }
-            }
-            inputStatus.stringValue = success
-        } else {
-            reportFailure("Allow Accessibility for window tiling",
-                          symbol: symbol, position: .right)
-        }
-    }
-
-    /// App Exposé is a Dock command; the Control-Down key equivalent only
-    /// works with Accessibility consent and is kept as a fallback.
-    private func postApplicationWindows() -> Bool {
-        if DockCommand.send("com.apple.expose.front.awake") { return true }
-        guard AXIsProcessTrusted(),
-              let down = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: 125, keyDown: false) else { return false }
-        down.flags = .maskControl
-        up.flags = .maskControl
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        return true
-    }
-
-    private func lockScreen() {
-        typealias Lock = @convention(c) () -> Int32
-        if let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_NOW),
-           let symbol = dlsym(handle, "SACLockScreenImmediate") {
-            _ = unsafeBitCast(symbol, to: Lock.self)()
-            return
-        }
-        sleepDisplay()
-    }
-
-    /// Post the system screenshot shortcut rather than running
-    /// `screencapture`: it follows the person's Screenshot settings (file or
-    /// clipboard), display choice, and filename scheme. The capture tool
-    /// silently writes nothing when the app lacks Screen Recording permission,
-    /// so success is reported only when the shortcut can actually be posted.
-    private func takeScreenshot() -> String? {
-        guard AXIsProcessTrusted(),
-              let down = CGEvent(keyboardEventSource: nil, virtualKey: 20, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: 20, keyDown: false) else {
-            Log.failure("Screenshot unavailable: Accessibility not granted")
-            return nil
-        }
-        down.flags = [.maskCommand, .maskShift]
-        up.flags = [.maskCommand, .maskShift]
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        let target = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "target")
-        Log.input("Screenshot shortcut posted, target \(target ?? "file")")
-        return target == "clipboard" ? "Screenshot copied" : "Screenshot saved"
-    }
-
-    private func sleepDisplay() {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        process.arguments = ["displaysleepnow"]
-        do {
-            try process.run()
-        } catch {
-            Log.failure("Sleep display failed: \(error.localizedDescription)")
-        }
-    }
-
-    private var volumeControlEdge: Edge {
-        Edge.allCases.first(where: { assignments[$0] == .volume }) ?? .right
-    }
-
-    private func toggleMute(position: Edge) {
-        if currentVolume > 0.001 {
-            volumeBeforeMute = currentVolume
-            guard SystemActions.setVolume(0) else {
-                reportFailure("Output device has no scalar volume control",
-                              symbol: "speaker.slash.fill", position: position)
-                return
-            }
-            currentVolume = 0
-            UserDefaults.standard.set(0.0, forKey: "edgePilotVolume")
-            levelHUD.show(symbol: "speaker.slash.fill", value: 0, position: position)
-            inputStatus.stringValue = "Muted"
-        } else {
-            let target = max(0.05, volumeBeforeMute)
-            guard SystemActions.setVolume(target) else {
-                reportFailure("Output device has no scalar volume control",
-                              symbol: currentOutputSymbol, position: position)
-                return
-            }
-            currentVolume = target
-            UserDefaults.standard.set(target, forKey: "edgePilotVolume")
-            levelHUD.show(symbol: currentOutputSymbol, value: target, position: position)
-            inputStatus.stringValue = "Unmuted"
-        }
-        refreshChipMeters()
-    }
-
-    // MARK: Audio output device
-
-    private func refreshOutputDeviceInfo() {
+    func refreshOutputDeviceInfo() {
         if let device = SystemActions.currentOutputDevice() {
             currentOutputName = device.name
             currentOutputSymbol = Self.outputSymbol(for: device)
@@ -3263,132 +3066,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if let volume = SystemActions.currentVolume() {
             currentVolume = volume
         }
-    }
-
-    private static func outputSymbol(for device: SystemActions.OutputDevice) -> String {
-        let name = device.name.lowercased()
-        if name.contains("airpod") { return "airpods" }
-        if name.contains("headphone") || name.contains("earphone") { return "headphones" }
-        if name.contains("display") || name.contains("hdmi") || name.contains("tv") { return "tv" }
-        // Bluetooth transport ('blue') with no better hint: headphones icon
-        // reads better than a speaker for wireless audio gear.
-        if device.transportType == 0x626c7565 { return "headphones" }
-        return "speaker.wave.2.fill"
-    }
-
-    /// Brightness glyph: a filled sun for the built-in panel, a monitor for
-    /// external displays. The symbol alone says which kind of screen is
-    /// changing; no display name is needed because the cursor is already
-    /// on that screen.
-    private static func brightnessSymbol(for id: CGDirectDisplayID) -> String {
-        CGDisplayIsBuiltin(id) != 0 ? "sun.max.fill" : "display"
-    }
-
-    /// Option-secondary on a volume edge: step to the next output device and
-    /// make it the system default, one device per swipe.
-    private func switchAudioOutput(position: Edge) {
-        let devices = SystemActions.outputDevices()
-        guard devices.count > 1 else {
-            reportFailure("Only one audio output is available",
-                          symbol: currentOutputSymbol, position: position)
-            return
-        }
-        let currentID = SystemActions.currentOutputDevice()?.id
-        let index = devices.firstIndex(where: { $0.id == currentID }) ?? -1
-        let next = devices[(index + 1) % devices.count]
-        guard SystemActions.setDefaultOutputDevice(next.id) else {
-            reportFailure("Could not switch audio output", symbol: "speaker.wave.3.fill",
-                          position: position)
-            return
-        }
-        refreshOutputDeviceInfo()
-        currentVolume = SystemActions.currentVolume() ?? currentVolume
-        levelHUD.show(symbol: currentOutputSymbol, value: currentVolume, position: position)
-        refreshChipMeters()
-        hapticGeneric()
-        Log.lifecycle("Switched audio output to \(next.name)")
-    }
-
-    // MARK: Haptics
-
-    private func hapticTick(action: EdgeAction, level: Double) {
-        // Practice uses the same ticks so sensitivity can be judged by feel;
-        // they still respect the Haptics switch.
-        guard hapticsEnabled else { return }
-        // 1% detents: 5% meant a very slow move changed the level but never
-        // crossed a detent, so low volume/brightness swipes felt silent.
-        let quantized = (level * 100).rounded() / 100
-        guard lastHapticLevels[action] != quantized else { return }
-        // A fast swipe changes more than 1% per frame; without a rate cap the
-        // trackpad buzzes continuously and the ticks feel much stronger than
-        // the old AppKit feedback. Slow drags still tick at every 1% step.
-        let now = ProcessInfo.processInfo.systemUptime
-        if let last = lastHapticAt[action], now - last < 0.03 { return }
-        lastHapticAt[action] = now
-        lastHapticLevels[action] = quantized
-        let atEdge = level <= 0.001 || level >= 0.999
-        // Pattern 1 is the lightest actuator click; use it for ordinary steps
-        // and reserve 2 for the ends of the range. MTActuator works from a
-        // background app, where the public performer was silent.
-        let pattern: Int32 = atEdge ? 2 : 1
-        guard !rawTouchMonitor.actuateHaptic(pattern) else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(
-            atEdge ? .generic : .levelChange, performanceTime: .now)
-    }
-
-    private func hapticStep() {
-        guard hapticsEnabled, !practiceModeEnabled else { return }
-        guard !rawTouchMonitor.actuateHaptic(1) else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-    }
-
-    private func hapticGeneric() {
-        guard hapticsEnabled, !practiceModeEnabled else { return }
-        guard !rawTouchMonitor.actuateHaptic(2) else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-    }
-
-    // MARK: Recently-used app order for the switcher correction
-
-    private func postShowDesktopShortcut() -> Bool {
-        // Use Dock's Show Desktop command directly. The keyboard shortcut can
-        // be disabled in Mission Control settings and posting key events also
-        // depends on Accessibility consent, so it is only a fallback.
-        if DockCommand.send("com.apple.showdesktop.awake") { return true }
-
-        guard MediaActions.canPostKeys else {
-            Log.input("Show Desktop unavailable: Dock command missing and Accessibility not granted")
-            return false
-        }
-
-        let hotKeys = UserDefaults(suiteName: "com.apple.symbolichotkeys")?
-            .dictionary(forKey: "AppleSymbolicHotKeys")
-        guard let shortcut = hotKeys?["36"] as? [String: Any],
-              (shortcut["enabled"] as? NSNumber)?.boolValue == true,
-              let value = shortcut["value"] as? [String: Any],
-              let parameters = value["parameters"] as? [NSNumber],
-              parameters.count >= 3,
-              parameters[1].uint32Value <= 127 else {
-            Log.input("Show Desktop unavailable: no enabled system shortcut and Dock command missing")
-            return false
-        }
-
-        let keyCode = CGKeyCode(parameters[1].uint32Value)
-        var flags = CGEventFlags(rawValue: UInt64(parameters[2].uintValue))
-
-        // On keyboards that use the top row for hardware controls, F11 needs
-        // the Fn modifier to reach the system shortcut.
-        if keyCode == 103 && !UserDefaults.standard.bool(forKey: "com.apple.keyboard.fnState") {
-            flags.insert(.maskSecondaryFn)
-        }
-        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) else { return false }
-        down.flags = flags
-        up.flags = flags
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        Log.input("Posted Show Desktop shortcut, keycode \(keyCode), flags \(flags.rawValue)")
-        return true
     }
 
     private func makeToggleRow() -> NSView {
@@ -3792,7 +3469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         updateInputStatus()
     }
 
-    private func activationKeyHeld() -> Bool {
+    func activationKeyHeld() -> Bool {
         activationGate.isHeld()
     }
 
@@ -4163,7 +3840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Explicit choice if set; otherwise the primary action's natural
     /// pairing (volume→mute, brightness→Dark Mode, keyboard→toggle,
     /// media→play/pause).
-    private func effectiveSecondary(for edge: Edge) -> SecondaryEdgeAction {
+    func effectiveSecondary(for edge: Edge) -> SecondaryEdgeAction {
         if let stored = secondaryAssignments[edge] { return stored }
         switch assignments[edge] {
         case .volume: return .mute
@@ -4941,531 +4618,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    private func applyInput(edge: Edge, delta: Double, isMomentum: Bool = false) {
-        // Practice previews run on their own monitor with input switched off.
-        guard inputEnabled || practiceModeEnabled,
-              !inputSuspendedForBlacklist, let action = assignments[edge] else { return }
-        // Second gate (the raw monitor already refuses gated contacts, and
-        // the pointer fallback needs its own check). Practice previews stay
-        // ungated so the gesture can be tried without holding a key.
-        if !practiceModeEnabled, !activationKeyHeld() { return }
-        // The app switcher's own synthetic Tabs count as typing; ignore the
-        // guard while its suppression window is active (see RawTouchMonitor).
-        if typingRecently(), Date() > rawTouchMonitor.suppressTypingUntil { return }
-        lastGestureAt = Date()
-        // Freeze on every applied delta as well as on edge presence, so a
-        // missed presence transition cannot let the pointer drift mid-swipe.
-        // Momentum is synthetic and runs after the finger lifts; freezing for
-        // it re-arms the guard after the presence release, leaving the cursor
-        // stuck until the watchdog (the 2–4 s freeze reported after flicks).
-        if !isMomentum, inputEnabled, !usingPointerFallback { cursorGuard.freeze() }
-        if !isMomentum { cancelMomentum(edge) }
-        let modifierFlags = CGEventSource.flagsState(.combinedSessionState)
-        // Option + swipe fires the edge's secondary action once per touch
-        // instead of the continuous adjustment.
-        if !isMomentum, modifierFlags.contains(.maskAlternate) {
-            guard !secondaryFiredEdges.contains(edge) else { return }
-            secondaryFiredEdges.insert(edge)
-            runSecondaryAction(edge: edge)
-            return
-        }
-        // App switcher is a live session rather than a one-shot: Command is
-        // held while the finger moves, so Tab steps update the system
-        // switcher in place and releasing on lift opens the highlighted app.
-        if action == .appSwitcher {
-            if practiceModeEnabled {
-                guard !discreteFiredEdges.contains(edge) else { return }
-                discreteFiredEdges.insert(edge)
-                previewInput(action: action, edge: edge, scaled: delta)
-            } else {
-                appSwitcher.step(edge: edge, delta: delta)
-            }
-            return
-        }
-        var scaled = delta * sensitivity * (edgeMultipliers[edge] ?? 1)
-        if !isMomentum { scaled *= velocityBoost(edge: edge, delta: delta) }
-        // Shift + swipe is the fine adjustment (quarter steps).
-        if modifierFlags.contains(.maskShift) { scaled *= 0.25 }
-        if invertedEdges.contains(edge) { scaled = -scaled }
-
-        // One-shot actions latch until the finger lifts.
-        if action.isDiscrete {
-            guard !discreteFiredEdges.contains(edge) else { return }
-            discreteFiredEdges.insert(edge)
-            if practiceModeEnabled {
-                previewInput(action: action, edge: edge, scaled: scaled)
-            } else {
-                runDiscreteEdgeAction(action, edge: edge)
-            }
-            return
-        }
-
-        if practiceModeEnabled {
-            previewInput(action: action, edge: edge, scaled: scaled)
-            return
-        }
-
-        switch action {
-        case .volume:
-            let level = min(1, max(0, currentVolume - scaled))
-            if SystemActions.setVolume(level) {
-                currentVolume = level
-                lastActionFailure = nil
-                UserDefaults.standard.set(level, forKey: "edgePilotVolume")
-                levelHUD.show(symbol: currentOutputSymbol, value: level, position: edge)
-                hapticTick(action: .volume, level: level)
-            } else {
-                reportFailure("Output device has no scalar volume control",
-                              symbol: currentOutputSymbol, position: edge)
-            }
-        case .brightness:
-            if let displayID = DisplayBrightness.displayUnderCursor() {
-                let seed = displayLevels[displayID]
-                    ?? DisplayBrightness.level(displayID)
-                    ?? currentBrightness
-                displayLevels[displayID] = seed
-                let level = min(1, max(0, seed - scaled))
-                if DisplayBrightness.set(displayID, level) {
-                    displayLevels[displayID] = level
-                    if CGDisplayIsBuiltin(displayID) != 0 {
-                        currentBrightness = level
-                        // The panel's own floor is still ~8 nits at 0. A
-                        // click-through black cover gives the true "off"
-                        // the brightness scale promises, and disappears with
-                        // the process if anything goes wrong.
-                        brightnessBlackout.setActive(level <= 0.001)
-                    }
-                    lastActionFailure = nil
-                    UserDefaults.standard.set(level, forKey: "edgePilotBrightness")
-                    UserDefaults.standard.set(
-                        Dictionary(uniqueKeysWithValues: displayLevels.map { (String($0.key), $0.value) }),
-                        forKey: "edgePilotDisplayBrightness")
-                    levelHUD.show(symbol: Self.brightnessSymbol(for: displayID), value: level, position: edge)
-                    hapticTick(action: .brightness, level: level)
-                } else {
-                    reportFailure("Display brightness control is unavailable",
-                                  symbol: Self.brightnessSymbol(for: displayID), position: edge)
-                }
-            } else {
-                reportFailure("Display brightness control is unavailable",
-                              symbol: "sun.max.fill", position: edge)
-            }
-        case .keyboard:
-            // Top-edge swipes run opposite to the horizontal edges so a
-            // rightward swipe raises the keyboard light. Left and right edges
-            // are swiped vertically, so their direction is reversed to keep a
-            // downward swipe as "darker".
-            let direction = (edge == .left || edge == .right) ? -scaled : scaled
-            let level = min(1, max(0, currentKeyboard + direction))
-            // Step the backlight immediately (fadeSpeed 0) like the secondary
-            // keyboard toggle: the default fade ramps slowly from off, which
-            // made the first upward swipe feel like it took a moment to light.
-            var applied = keyboardBrightness.setWithFade(level, speed: 0)
-            if !applied { applied = keyboardBrightness.set(level) }
-            guard applied else {
-                reportFailure("Keyboard light is unavailable",
-                              symbol: "light.max", position: edge)
-                return
-            }
-            // Hardware may clamp to a nonzero floor; show the real level so
-            // the bar never claims a darker keyboard than the device reports.
-            // Keep the *desired* level for accumulation though: below 1% the
-            // hardware is sent exact 0 (off), and readback there would pin
-            // the desired level at 0 so a slow swipe up could never relight.
-            let actual = keyboardBrightness.level() ?? level
-            currentKeyboard = level
-            UserDefaults.standard.set(level, forKey: "edgePilotKeyboard")
-            levelHUD.show(symbol: "light.max", value: actual, position: edge)
-            hapticTick(action: .keyboard, level: actual)
-        case .media:
-            mediaAccumulator += scaled
-            guard abs(mediaAccumulator) >= 0.05 else { return }
-            let forward = mediaAccumulator > 0
-            let steps = min(3, max(1, Int(abs(mediaAccumulator) / 0.05)))
-            for _ in 0..<steps {
-                guard MediaActions.scrub(forward: forward) else {
-                    reportFailure("Allow Accessibility for browser media or Automation for Music and Spotify",
-                                  symbol: "waveform", position: edge)
-                    return
-                }
-            }
-            mediaAccumulator = 0
-            if let timeText = MediaActions.cachedTimeText, let fraction = MediaActions.cachedFraction {
-                levelHUD.showScrub(valueText: timeText, fill: fraction, position: edge)
-            } else {
-                // Browsers report no position; the target icon plus the
-                // scrub direction is the feedback available.
-                levelHUD.showScrub(valueText: forward ? "»" : "«", fill: 0, position: edge)
-            }
-            inputStatus.stringValue = forward ? "Scrubbing forward" : "Scrubbing backward"
-        case .nextWindow, .previousWindow,
-             .snippet, .emoji, .dictation, .appSwitcher:
-            break // handled above (discrete latch or live switcher)
-        case .off: break
-        }
-        refreshChipMeters()
-    }
-
-    /// Fast flicks amplify: smoothed along-edge speed (fraction/sec) above
-    /// the threshold boosts up to 3x. Slow drags stay at 1x.
-    private func velocityBoost(edge: Edge, delta: Double) -> Double {
-        let now = Date()
-        defer { edgeLastDeltaAt[edge] = now }
-        guard let last = edgeLastDeltaAt[edge] else { return 1 }
-        let interval = now.timeIntervalSince(last)
-        guard interval > 0.001, interval < 1 else { return 1 }
-        let smoothed = (edgeVelocities[edge] ?? 0) * 0.65 + (delta / interval) * 0.35
-        edgeVelocities[edge] = smoothed
-        let speed = abs(smoothed)
-        return speed > 1.4 ? min(3, 1 + (speed - 1.4) * 0.9) : 1
-    }
-
-    private func cancelMomentum(_ edge: Edge) {
-        momentumTimers[edge]?.invalidate()
-        momentumTimers.removeValue(forKey: edge)
-        momentumVelocity.removeValue(forKey: edge)
-    }
-
-    /// After a flick lifts, keep applying the release velocity with decay
-    /// (~0.4 s) like page-scroll momentum. Synthetic deltas skip the
-    /// velocity boost and Option-secondary handling in `applyInput`.
-    private func startMomentum(edge: Edge, velocity: Double) {
-        cancelMomentum(edge)
-        guard abs(velocity) > 1.2 else { return }
-        momentumVelocity[edge] = velocity
-        let timer = Timer(timeInterval: 0.033, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, var current = self.momentumVelocity[edge] else { return }
-                self.applyInput(edge: edge, delta: current * 0.033, isMomentum: true)
-                current *= 0.80
-                self.momentumVelocity[edge] = current
-                if abs(current) < 0.3 { self.cancelMomentum(edge) }
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        momentumTimers[edge] = timer
-    }
-
-    /// Option-held swipe (or edge hold) runs this edge's chosen secondary
-    /// action instead of the primary continuous adjustment.
-    private func runSecondaryAction(edge: Edge) {
-        let secondary = effectiveSecondary(for: edge)
-        Log.lifecycle("Secondary \(secondary.rawValue) on \(edge.rawValue) (practice \(practiceModeEnabled))")
-        lastGestureAt = Date()
-        if practiceModeEnabled {
-            inputStatus.stringValue = secondary == .off
-                ? "Practice: No secondary action" : "Practice: \(secondary.rawValue)"
-            inputHUD.showMessage(secondary.rawValue, symbolName: secondary.symbol)
-            return
-        }
-        switch secondary {
-        case .off:
-            break
-        case .mute:
-            toggleMute(position: edge)
-        case .darkMode:
-            toggleDarkMode(edge: edge)
-        case .keyboardToggle:
-            // Trust the hardware, not the last value this app wrote. The
-            // system brightness keys, the keyboard's idle timeout and
-            // sleep/wake all change the backlight behind our back; a stale
-            // cached level made the first hold ask for the state the keyboard
-            // was already in, which read as "takes a few tries".
-            let actual = keyboardBrightness.level() ?? currentKeyboard
-            let target: Double = actual > 0.05 ? 0 : 1
-            // Step the backlight instead of fading it (fadeSpeed 0), and
-            // confirm immediately: HUD + haptic go out right after the
-            // first set, so the toggle feels instant even while the
-            // hardware catches up. The readback/retry below only guards
-            // against a refused set.
-            var applied = keyboardBrightness.setWithFade(target, speed: 0)
-            if !applied { applied = keyboardBrightness.set(target) }
-            currentKeyboard = target
-            UserDefaults.standard.set(target, forKey: "edgePilotKeyboard")
-            levelHUD.show(symbol: "light.max", value: target, position: edge)
-            hapticGeneric()
-            // confirmed from these logs.
-            var readback = keyboardBrightness.level() ?? target
-            // CoreBrightness can refuse a set that races the previous fade.
-            // Verify and retry once before reporting a failure.
-            if !applied || (target == 1 ? readback < 0.05 : readback > 0.05) {
-                Thread.sleep(forTimeInterval: 0.02)
-                applied = keyboardBrightness.setWithFade(target, speed: 0) || keyboardBrightness.set(target)
-                readback = keyboardBrightness.level() ?? target
-            }
-            let reached = target == 1 ? readback > 0.05 : readback <= 0.05
-            guard applied || reached else {
-                reportFailure("Keyboard light is unavailable", symbol: "light.max", position: edge)
-                return
-            }
-            inputStatus.stringValue = target > 0 ? "Keyboard light on" : "Keyboard light off"
-            refreshChipMeters()
-            Log.input("Keyboard light \(target > 0 ? "on" : "off") from \(String(format: "%.2f", actual)), readback \(String(format: "%.2f", readback))")
-        case .playPause:
-            if MediaActions.playPause() {
-                inputStatus.stringValue = "Play / pause"
-            } else {
-                reportFailure("Allow Accessibility for media keys", symbol: "playpause.fill", position: edge)
-            }
-        case .switchOutput:
-            switchAudioOutput(position: edge)
-        case .openApp:
-            openEdgeApplication(edge)
-        case .snapLeft:
-            runTiling(.leftHalf, success: "Window snapped left", symbol: secondary.symbol)
-        case .snapRight:
-            runTiling(.rightHalf, success: "Window snapped right", symbol: secondary.symbol)
-        case .nextWindow:
-            inputStatus.stringValue = postKeyCombo(keyCode: 50, flags: .maskCommand)
-                ? "Next window" : "Allow Accessibility for window shortcuts"
-        case .previousWindow:
-            inputStatus.stringValue = postKeyCombo(keyCode: 50, flags: [.maskCommand, .maskShift])
-                ? "Previous window" : "Allow Accessibility for window shortcuts"
-        case .pasteSnippet:
-            pasteEdgeSnippet(edge)
-        case .emojiPicker:
-            inputStatus.stringValue = postKeyCombo(keyCode: 49, flags: [.maskCommand, .maskControl])
-                ? "Emoji picker" : "Allow Accessibility for the Emoji picker"
-        case .dictation:
-            toggleDictation()
-        }
-    }
-
-    /// Toggles the *system* appearance via System Events, asynchronously:
-    /// the synchronous NSAppleScript version ran two round-trips on the
-    /// main thread and visibly froze the cursor (which the gesture guard
-    /// had frozen) for seconds on first use. EdgePilot's own window keeps
-    /// its chosen palette either way, because its appearance is forced.
-    /// Falls back to the defaults write if the script fails (e.g.
-    /// Automation consent denied).
-    ///
-    /// Toggles are serialized: two processes launched ~0.5 s apart can
-    /// both read "not dark" and both set dark, losing one toggle (and
-    /// showing the wrong badge twice). One in flight at a time; a
-    /// request during flight queues as a single pending toggle.
-    private var darkModeToggleInFlight = false
-    private var pendingDarkModeToggle: Edge?
-
-    private func finishDarkModeToggle() {
-        darkModeToggleInFlight = false
-        if let pending = pendingDarkModeToggle {
-            pendingDarkModeToggle = nil
-            toggleDarkMode(edge: pending)
-        }
-    }
-
-    private func toggleDarkMode(edge: Edge) {
-        if darkModeToggleInFlight {
-            pendingDarkModeToggle = edge
-            return
-        }
-        darkModeToggleInFlight = true
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = [
-            "-e", "tell application \"System Events\" to tell appearance preferences to set dark mode to (not dark mode)",
-            "-e", "tell application \"System Events\" to tell appearance preferences to return dark mode"
-        ]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { [weak self] running in
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let output = String(data: data, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if running.terminationStatus == 0, let output, output == "true" || output == "false" {
-                    let dark = output == "true"
-                    Log.lifecycle("Dark Mode toggled to \(dark ? "Dark" : "Light") (async script)")
-                    self.inputStatus.stringValue = dark ? "Dark Mode" : "Light Mode"
-                    self.levelHUD.showSymbol(dark ? "moon.fill" : "sun.max.fill", position: edge)
-                    self.hapticGeneric()
-                    self.finishDarkModeToggle()
-                } else {
-                    Log.failure("Dark Mode script failed (status \(running.terminationStatus)); falling back to defaults")
-                    self.toggleDarkModeFallback(edge: edge)
-                }
-            }
-        }
-        do {
-            try process.run()
-        } catch {
-            toggleDarkModeFallback(edge: edge)
-        }
-    }
-
-    private func toggleDarkModeFallback(edge: Edge) {
-        let currentlyDark = (CFPreferencesCopyAppValue("AppleInterfaceStyle" as CFString, kCFPreferencesAnyApplication) as? String) == "Dark"
-        let dark = !currentlyDark
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
-        process.arguments = dark
-            ? ["write", "-g", "AppleInterfaceStyle", "Dark"]
-            : ["delete", "-g", "AppleInterfaceStyle"]
-        process.terminationHandler = { [weak self] _ in
-            CFNotificationCenterPostNotification(
-                CFNotificationCenterGetDarwinNotifyCenter(),
-                CFNotificationName("AppleInterfaceStyleChangedNotification" as CFString),
-                nil, nil, true)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                Log.lifecycle("Dark Mode toggled to \(dark ? "Dark" : "Light") (defaults fallback)")
-                self.inputStatus.stringValue = dark ? "Dark Mode" : "Light Mode"
-                self.levelHUD.showSymbol(dark ? "moon.fill" : "sun.max.fill", position: edge)
-                self.hapticGeneric()
-                self.finishDarkModeToggle()
-            }
-        }
-        do {
-            try process.run()
-        } catch {
-            reportFailure("Could not toggle Dark Mode", symbol: "moon.fill", position: edge)
-            finishDarkModeToggle()
-        }
-    }
-
-    private func postKeyCombo(keyCode: CGKeyCode, flags: CGEventFlags) -> Bool {
-        guard MediaActions.canPostKeys,
-              let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) else { return false }
-        down.flags = flags
-        up.flags = flags
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        return true
-    }
-
-    private func runDiscreteEdgeAction(_ action: EdgeAction, edge: Edge) {
-        switch action {
-        case .nextWindow:
-            inputStatus.stringValue = postKeyCombo(keyCode: 50, flags: .maskCommand)
-                ? "Next window" : "Allow Accessibility for window shortcuts"
-        case .previousWindow:
-            inputStatus.stringValue = postKeyCombo(keyCode: 50, flags: [.maskCommand, .maskShift])
-                ? "Previous window" : "Allow Accessibility for window shortcuts"
-        case .emoji:
-            inputStatus.stringValue = postKeyCombo(keyCode: 49, flags: [.maskCommand, .maskControl])
-                ? "Emoji picker" : "Allow Accessibility for the Emoji picker"
-        case .dictation:
-            toggleDictation()
-        case .snippet:
-            pasteEdgeSnippet(edge)
-        default:
-            break
-        }
-    }
-
-    /// Posting the Fn key toggles Dictation when it is enabled in Keyboard
-    /// settings; without that system setting it does nothing, so the status
-    /// line says so rather than claiming success.
-    private func toggleDictation() {
-        guard let source = CGEventSource(stateID: .hidSystemState),
-              let down = CGEvent(keyboardEventSource: source, virtualKey: 63, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: 63, keyDown: false) else {
-            inputStatus.stringValue = "Dictation unavailable"
-            return
-        }
-        down.flags = .maskSecondaryFn
-        up.flags = .maskSecondaryFn
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-        inputStatus.stringValue = "Dictation toggled (if enabled in Keyboard settings)"
-    }
-
-    private func openEdgeApplication(_ edge: Edge) {
-        guard let path = edgeApplications[edge] else {
-            inputStatus.stringValue = "Choose an app for this edge"
-            return
-        }
-        let name = Self.applicationName(for: path)
-        if !FileManager.default.fileExists(atPath: path) {
-            inputStatus.stringValue = "\(name) could not be found"
-        } else if NSWorkspace.shared.open(URL(fileURLWithPath: path)) {
-            inputStatus.stringValue = "Opened \(name)"
-        } else {
-            inputStatus.stringValue = "Could not open \(name)"
-        }
-    }
-
-    private func pasteEdgeSnippet(_ edge: Edge) {
-        guard let text = edgeSnippets[edge], !text.isEmpty else {
-            inputStatus.stringValue = "Set a snippet for this edge"
-            return
-        }
-        let pasteboard = NSPasteboard.general
-        let previous = pasteboard.string(forType: .string)
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        guard postKeyCombo(keyCode: 9, flags: .maskCommand) else {
-            if let previous {
-                pasteboard.clearContents()
-                pasteboard.setString(previous, forType: .string)
-            }
-            inputStatus.stringValue = "Allow Accessibility to paste snippets"
-            return
-        }
-        inputStatus.stringValue = "Pasted snippet"
-        if let previous {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                pasteboard.clearContents()
-                pasteboard.setString(previous, forType: .string)
-            }
-        }
-    }
-
-    /// Practice mode: run the same level maths and HUD so a gesture can be
-    /// calibrated, but never touch the device, player, or scroll position.
-    private func previewInput(action: EdgeAction, edge: Edge, scaled: Double) {
-        switch action {
-        case .volume:
-            let level = min(1, max(0, (previewVolume ?? currentVolume) - scaled))
-            previewVolume = level
-            levelHUD.show(symbol: currentOutputSymbol, value: level, position: edge)
-            hapticTick(action: .volume, level: level)
-        case .brightness:
-            let level = min(1, max(0, (previewBrightness ?? currentBrightness) - scaled))
-            previewBrightness = level
-            let symbol = DisplayBrightness.displayUnderCursor()
-                .map { Self.brightnessSymbol(for: $0) } ?? "sun.max.fill"
-            levelHUD.show(symbol: symbol, value: level, position: edge)
-            hapticTick(action: .brightness, level: level)
-        case .keyboard:
-            let direction = (edge == .left || edge == .right) ? -scaled : scaled
-            let level = min(1, max(0, (previewKeyboard ?? currentKeyboard) + direction))
-            previewKeyboard = level
-            levelHUD.show(symbol: "light.max", value: level, position: edge)
-            hapticTick(action: .keyboard, level: level)
-        case .media:
-            // Practice scrubbing runs against a fixed five-minute demo
-            // timeline, starting at 0:00, using the same accumulator
-            // thresholds as real scrubbing so the bar and timer move
-            // exactly as they would for a real track. Nothing is sought.
-            if previewPosition == nil { previewPosition = 0 }
-            previewMediaAccumulator += scaled
-            if abs(previewMediaAccumulator) >= 0.05 {
-                let steps = min(3, max(1, Int(abs(previewMediaAccumulator) / 0.05)))
-                if var position = previewPosition {
-                    position += (previewMediaAccumulator > 0 ? 15.0 : -15.0) * Double(steps)
-                    previewPosition = min(300, max(0, position))
-                }
-                previewMediaAccumulator = 0
-            }
-            let position = previewPosition ?? 0
-            let demoText = "\(MediaActions.formatTime(position)) / \(MediaActions.formatTime(300))"
-            levelHUD.showText(symbol: "waveform", valueText: demoText,
-                              fill: position / 300, position: edge)
-            inputStatus.stringValue = scaled > 0 ? "Practice: scrub forward" : "Practice: scrub backward"
-        case .nextWindow, .previousWindow,
-             .snippet, .emoji, .dictation, .appSwitcher:
-            levelHUD.showText(symbol: action.symbol, valueText: "Practice", fill: 1, position: edge)
-            inputStatus.stringValue = "Practice: \(action.rawValue)"
-        case .off:
-            break
-        }
-        refreshChipMeters()
-    }
-
     @objc private func changeSensitivity(_ sender: NSSlider) {
         sensitivity = sender.doubleValue
         persistCurrentSettings()
@@ -5476,22 +4628,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// needs no event tap and no Input Monitoring grant, so the guard keeps
     /// working after every rebuild (the tap version silently stopped when the
     /// ad-hoc signature changed).
-    private func typingRecently() -> Bool {
-        guard typingGuardEnabled else { return false }
-        let since = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
-        return since >= 0 && since < 1.0
-    }
-
-    /// A rejected system write used to be invisible: no HUD, only a sidebar
-    /// line. Surface it in the same place a successful adjustment appears.
-    private func reportFailure(_ message: String, symbol: String, position: Edge) {
-        inputStatus.stringValue = message
-        levelHUD.showUnavailable(symbol: symbol, position: position)
-        guard lastActionFailure != message else { return }
-        lastActionFailure = message
-        Log.failure(message)
-    }
-
     @objc private func navigate(_ sender: NSButton) {
         guard let page = sender.identifier?.rawValue else { return }
         openPage(page)

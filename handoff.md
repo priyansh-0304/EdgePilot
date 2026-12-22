@@ -883,6 +883,10 @@ Cohesive subsystems extracted so far:
 - `ActivationGate.swift` — owns activation mode/modifier, UserDefaults persistence, key-state check, gate text, and the release watchdog timer. AppDelegate keeps the monitor mirror (`configureActivationGate`), the buttons/popover, and the release action; all public behaviour and `UserDefaults` keys unchanged.
 - `AppSwitcherSession.swift` — owns the live app-switcher state (Command hold, Tab steps, watchdog), MRU observers/ordering, and dropped-commit correction. AppDelegate wires status text, chip refresh, haptics, typing-guard suppression, key posting, and main-window reopen through callbacks; `configureAppSwitcher()` runs before the MRU observers are installed.
 
-`EdgePilotApp.swift` is now 7,286 lines (from 10,207). Remaining targets: `ActionPerformer`, `ThemeCoordinator`, `SettingsStore`, page builders, remainder AppDelegate.
+`EdgePilotApp.swift` was 7,286 lines after those two.
+
+- `AppDelegate+Actions.swift` — gesture action execution: corner actions, tiling/screenshot/lock/sleep helpers, volume/mute/audio-output, brightness/keyboard/media application, momentum, Option-secondary, dark-mode toggling, discrete actions, dictation, snippets, practice previews, and haptics. Moved as an `AppDelegate` extension; the state it touches stays in `AppDelegate` and was widened from `private` to internal (52 members) so the extension can reach it. `EdgePilotApp.swift` is now 6,422 lines.
+
+Remaining targets: `ThemeCoordinator`, `SettingsStore`, status menu, page builders, remainder AppDelegate.
 
 **Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot after both extractions.
