@@ -27,7 +27,7 @@ enum DisplayBrightness {
     nonisolated(unsafe) private static var levels: [CGDirectDisplayID: Double] = [:]
     nonisolated(unsafe) private static var pending: [CGDirectDisplayID: Int] = [:]
     nonisolated(unsafe) private static var workers: Set<CGDirectDisplayID> = []
-    private static let ioQueue = DispatchQueue(label: "com.edgepilot.local.ddc-io")
+    private static let ioQueue = DispatchQueue(label: "com.priyansh.edgepilot.ddc-io")
 
     private static func loadFunctions() -> (create: CreateService?, write: WriteI2C?, read: ReadI2C?, info: DisplayInfoDictionary?)? {
         guard let graphics = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_NOW),

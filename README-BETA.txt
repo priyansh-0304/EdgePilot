@@ -5,14 +5,14 @@ Thanks for trying EdgePilot! It's a macOS trackpad app: swipe along the
 edges of your trackpad to change brightness, volume, keyboard light, scrub
 media, switch apps/windows, and more. Everything is editable in the app.
 
-This is an unsigned (locally signed, not notarized) beta build, so macOS
-will block it on first launch. That's expected — do the steps below once.
+Unless your copy is notarized, it is only locally signed, so macOS will block
+it on first launch. That's expected — do the steps below once.
 
 INSTALL
 -------
 1. Unzip EdgePilot-beta.zip.
 2. Drag EdgePilot.app into your Applications folder.
-3. Open Terminal and run ONE of these:
+3. Open Terminal and run ONE of these (skip this step if your copy is notarized):
      xattr -dr com.apple.quarantine /Applications/EdgePilot.app
    (or: right-click EdgePilot.app -> Open, and if macOS still refuses,
     go to System Settings -> Privacy & Security -> "Open Anyway".)
@@ -65,13 +65,13 @@ SENDING FEEDBACK
 Note what you did, what happened, and what you expected. If it crashed or
 misbehaved, also run this in Terminal and include the output:
 
-  /usr/bin/log show --last 10m --info --predicate 'subsystem == "com.edgepilot.local"' --style compact
+  /usr/bin/log show --last 10m --info --predicate 'subsystem == "com.priyansh.edgepilot"' --style compact
 
 UNINSTALL
 ---------
 Quit EdgePilot (menu-bar icon -> Quit EdgePilot), delete the app, then:
-  defaults delete com.edgepilot.local
-  tccutil reset Accessibility com.edgepilot.local
-  tccutil reset ScreenCapture com.edgepilot.local
+  defaults delete com.priyansh.edgepilot
+  tccutil reset Accessibility com.priyansh.edgepilot
+  tccutil reset ScreenCapture com.priyansh.edgepilot
 
-Requires a Mac with Apple silicon or Intel, macOS 13 or later.
+Requires a Mac with Apple silicon, macOS 13 or later.

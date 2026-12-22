@@ -317,7 +317,7 @@ There is no test target or test source in the repository. `EDGEPILOT_SIGN_IDENTI
 Read app diagnostics:
 
 ```sh
-/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.edgepilot.local"' --style compact
+/usr/bin/log show --last 5m --info --predicate 'subsystem == "com.priyansh.edgepilot"' --style compact
 ```
 
 Check signing identity:
@@ -918,3 +918,14 @@ Cohesive subsystems extracted so far:
 `EdgePilotApp.swift` is now **763 lines** (from 10,207): stored state, `applicationDidFinishLaunching`, app/window delegate callbacks, `toggleHaptics`, and `applicationWillTerminate`.
 
 **Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot after both extractions.
+
+## Release / distribution prep
+
+- Bundle identity changed from `com.edgepilot.local` to `com.priyansh.edgepilot`; version is now `1.0` (build 3). Diagnostics subsystem, dispatch queues, log predicates, and docs use the new identifier. On this Mac the new identity needs Accessibility/Screen Recording granted again, and saved settings under the old domain are not migrated.
+- `Scripts/build-beta.sh` builds Apple silicon only (arm64), stages into `build/EdgePilot` so the zip has an `EdgePilot/` top-level folder, and supports Developer ID + notarization: set `EDGEPILOT_SIGN_IDENTITY` to a `Developer ID Application:` identity for hardened runtime + timestamp + `Resources/EdgePilot.entitlements` (Apple Events); add `EDGEPILOT_NOTARY_PROFILE` to submit, wait, staple, validate, and Gatekeeper-check. Local signing remains the default and has no notarization.
+- Notarization has not been run: no Apple Developer ID certificate or notary profile is installed on this machine.
+- Removed the stale `EdgePilot.xcodeproj`; `Package.swift` is the single build definition (Xcode can open it directly). README updated.
+- Added `Tests/EdgePilotTests/EdgePilotTests.swift` using Swift Testing (`swift test`, 6 tests: edge actions, secondary mapping, discrete actions, corner actions, settings archive round-trip, shortcut helpers).
+- Added MIT `LICENSE` (© 2026 Priyansh). `graphify-out/` is ignored.
+
+**Verified:** `swift test` passes (6 tests), `Scripts/build-beta.sh` produces an arm64 beta zip signed with the local identity and top-level `EdgePilot/`, `Scripts/build-app.sh` installs 1.0 with bundle ID `com.priyansh.edgepilot`, strict code-sign passes, and the app launches and logs under the new subsystem.

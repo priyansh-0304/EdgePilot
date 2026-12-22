@@ -170,7 +170,7 @@ final class RawTouchMonitor {
     /// One actuation costs ~3.6 ms, so it must never run on the main thread
     /// during a swipe. A single-slot queue collapses bursts to the newest
     /// pattern instead of replaying stale ticks late.
-    private let hapticQueue = DispatchQueue(label: "com.edgepilot.local.haptic",
+    private let hapticQueue = DispatchQueue(label: "com.priyansh.edgepilot.haptic",
                                             qos: .userInteractive)
     private var actuator: CFTypeRef?
     private var actuatorOpen: ActuatorOpen?

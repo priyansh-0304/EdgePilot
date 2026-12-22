@@ -57,7 +57,7 @@ enum SystemActions {
     nonisolated(unsafe) private static var volumeControls: [AudioDeviceID: VolumeControl] = [:]
     nonisolated(unsafe) private static var pendingVolume: (device: AudioDeviceID, value: Float)?
     nonisolated(unsafe) private static var volumeDraining = false
-    private static let volumeQueue = DispatchQueue(label: "com.edgepilot.local.volume",
+    private static let volumeQueue = DispatchQueue(label: "com.priyansh.edgepilot.volume",
                                                    qos: .userInitiated)
 
     /// Applies the level on a background queue, keeping only the newest

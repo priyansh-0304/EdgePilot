@@ -14,7 +14,38 @@ open /Applications/EdgePilot.app
 The script assembles a temporary `build/EdgePilot.app`, signs it with the local
 `EdgePilot Local` identity, and installs it to `/Applications/EdgePilot.app`.
 It removes the temporary bundle after a successful install to avoid duplicate
-app entries. An Xcode project is also included.
+app entries. Open `Package.swift` directly in Xcode if you want to browse the
+project. Run the unit tests with `swift test`.
+
+## Beta and notarized releases
+
+Build a shareable Apple silicon beta zip (arm64, macOS 13+):
+
+```sh
+bash Scripts/build-beta.sh                      # -> ~/Desktop/EdgePilot-beta.zip
+bash Scripts/build-beta.sh /path/to/output.zip
+```
+
+By default it is signed with the local `EdgePilot Local` identity and is not
+notarized, so recipients follow the quarantine steps in `README-BETA.txt`.
+
+With an Apple Developer Program membership and a **Developer ID Application**
+certificate in the login keychain, the same script produces a hardened-runtime
+build and (when a notary profile is supplied) submits it to Apple, staples the
+ticket, and verifies it with Gatekeeper:
+
+```sh
+# Once: store notary credentials in the keychain.
+xcrun notarytool store-credentials "edgepilot-notary" \
+  --apple-id "you@example.com" --team-id "TEAMID" --password "app-specific-password"
+
+EDGEPILOT_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+EDGEPILOT_NOTARY_PROFILE="edgepilot-notary" \
+bash Scripts/build-beta.sh ~/Desktop/EdgePilot-beta.zip
+```
+
+A Developer ID identity signs with `Resources/EdgePilot.entitlements` (Apple
+Events for media control), `--options runtime`, and `--timestamp`.
 
 ## Controls
 
@@ -274,7 +305,7 @@ framework and may break on future macOS releases.
 
 ```sh
 /usr/bin/log show --last 5m --info \
-  --predicate 'subsystem == "com.edgepilot.local"' --style compact
+  --predicate 'subsystem == "com.priyansh.edgepilot"' --style compact
 ```
 
 ## Limits
