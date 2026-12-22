@@ -862,3 +862,21 @@ User noted the coral chips/selection did not exist in the pink-dusk mountain wal
 User found the softened light theme worse — paler than before on the vivid coral sunset-harbour wallpaper. Cause: lowering the light branch’s saturation multipliers and scaling accent saturation by 0.55 halved chroma at the same high brightness (background 0.94, panel 0.99), pushing surfaces toward white; on a vivid wallpaper that reads washed out. Reverted all three tuning changes (`WallpaperTheme.swift`, `WallpaperPalette.swift`, `EdgePilotApp.swift`) to the pre-tune backup; source now matches the Downloads ZIP `/Users/Priyansh/Downloads/EdgePilot-beta-2026-12-20.zip` again. Deleted V6/V7 palette seeds, V2/V3 seed caches and the sample identity so the reverted build sampled fresh.
 
 **Verified:** built/installed, strict code-sign passed. On the current sunset-harbour wallpaper the reverted build logs `Wallpaper palette h 0.00/0.48 s 0.52/0.78 dark (wallpaper)` — the original dark/light threshold (0.55) and original saturation multipliers restored.
+
+## 73. 2026-12-22 AppDelegate cleanup started (mechanical file splits)
+
+Backup save point before cleanup: commit `5f1efa7`, tag `pre-cleanup-savepoint`, branch `cleanup/split-appdelegate`; app copies in `~/Backups/EdgePilot-pre-cleanup.app` and `~/Backups/EdgePilot-beta-pre-cleanup.zip`. Cleanup happens on `cleanup/split-appdelegate`; `main` stays at the save point.
+
+First mechanical extractions from the 10,207-line `EdgePilotApp.swift` (no behaviour change, call sites untouched):
+- `Theme.swift` — `AppTheme`, `ThemeMode`, `Ink`, `DockCommand`.
+- `Models.swift` — `Edge`, `EdgeAction`, `SecondaryEdgeAction`, `CornerAction`, `CustomPreset`, `EditTarget`, `EditSession`, `SettingsArchive`, `AppProfile`.
+- `Controls.swift` — `ThemedSwitch`, `ThemePicker`, `SidebarButton`, `HoverButton`, `ThemedDialogPanel`.
+- `StatusMenuViews.swift` — status menu title/tile/row/dropdown views, `WelcomeBoxView`.
+- `HUDViews.swift` — `HUDCardView`, `FlippedView`, `GradientSurface`, `LevelHUD`, `BrightnessBlackout`, `InputHUD`, `ContactOverlayView`, `DemoOverlayView`, `ChipRailView`.
+- `PointerEdgeMonitor.swift` — `PointerEdgeMonitor`.
+- `AppDelegate+ViewHelpers.swift` — `pillButton`, `menuPillButton`, `sectionChevronButton`, `addSettingsRow`, `card`, `label`, `eyebrow`, `symbol`, `vertical`, `horizontal`, `spacer`, `add` (now internal extension methods).
+- `EdgePilotMain.swift` — `@main` entry point.
+
+Moved types changed from `private` to internal so they can cross files; `AppDelegate` itself is unchanged. `EdgePilotApp.swift` is now 7,622 lines (from 10,207). Next: extract cohesive subsystems (`ActivationGate`, `ActionPerformer`, `AppSwitcherSession`, `ThemeCoordinator`, then `SettingsStore`).
+
+**Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot.
