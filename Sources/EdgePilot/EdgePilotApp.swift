@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var previewPosition: Double?
     var previewMediaAccumulator = 0.0
     var invertedEdges: Set<Edge> = []
-    private var cornerTapCounts: [TrackpadCorner: Int] = [:]
+    var cornerTapCounts: [TrackpadCorner: Int] = [:]
     var gestureBlacklist: Set<String> = []
     var customPresets: [CustomPreset] = []
     var builtInPresets: [String: CustomPreset] = [:]
@@ -92,8 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var invertExpanded = false
     private var actionSensExpanded = false
     private var invertDetailLabel: NSTextField?
-    private var startInputOn = false
-    private var autoOffMinutes: Double = 0
+    var startInputOn = false
+    var autoOffMinutes: Double = 0
     var lastGestureAt = Date()
     private var autoOffTimer: Timer?
     private var autoOffButtons: [NSButton] = []
@@ -109,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// True only in a Practice mode session (Trackpad pill / menu bar):
     /// the whole-session parking and Esc exit belong to that surface.
     /// Gesture preview (Gestures-page switch) freezes per action only.
-    private var practiceSessionActive: Bool {
+    var practiceSessionActive: Bool {
         practiceModeEnabled && practiceSourceName == "Practice mode"
     }
 
@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Global (like corner tap counts), not part of app profiles.
     var edgeApplications: [Edge: String] = [:]
     var edgeSnippets: [Edge: String] = [:]
-    private var secondaryAssignments: [Edge: SecondaryEdgeAction] = [:]
+    var secondaryAssignments: [Edge: SecondaryEdgeAction] = [:]
     private var multipleSpacesButtons: [NSButton] = []
     private var activationButtons: [NSButton] = []
     private var pendingApplicationEdge: Edge?
@@ -171,10 +171,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var preZoomFrame: NSRect?
     var zoomedFrame: NSRect?
     var themedDialogPanel: NSPanel?
-    private var themedDialogResult = false
+    var themedDialogResult = false
     /// Breathing room around dialog content. Kept tall so prompts feel like
     /// panels rather than thin system strips.
-    private let themedDialogInset: CGFloat = 30
+    let themedDialogInset: CGFloat = 30
     var wallpaperThemeTimer: Timer?
     var wallpaperThemeCheckInFlight = false
     var lastWallpaperThemeCheck = Date.distantPast
@@ -245,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
     var appProfiles: [String: AppProfile] = [:]
     var activeProfileBundleIdentifier: String?
-    private var profileList: NSView?
+    var profileList: NSView?
     let profilesStorageKey = "edgePilotAppProfiles"
     var lastActionFailure: String?
     var inputEnabled = false
@@ -256,9 +256,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var inputSwitch: ThemedSwitch?
     private var inputStatusDot: NSView?
     private var shortcutButton: NSButton!
-    private var shortcutState = HotkeyManager.Registration.registered
-    private var cornerTapsEnabled = true
-    private let hotkey = HotkeyManager()
+    var shortcutState = HotkeyManager.Registration.registered
+    var cornerTapsEnabled = true
+    let hotkey = HotkeyManager()
     private let shortcutRecorder = ShortcutRecorder()
     let levelHUD = LevelHUD()
     let inputHUD = InputHUD()
@@ -2437,7 +2437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// and never steals Escape from dialogs, popovers or the dropdown,
     /// which have their own Escape handling (the key-window guard also
     /// excludes sheets/panels, where the main window is not key).
-    private func setPracticeEscapeMonitorEnabled(_ enabled: Bool) {
+    func setPracticeEscapeMonitorEnabled(_ enabled: Bool) {
         if enabled {
             guard practiceEscapeMonitor == nil else { return }
             practiceEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -2652,7 +2652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     /// Keeps the contact-thread gate and the release watchdog in step with the
     /// chosen mode. Practice mode ignores the gate entirely.
-    private func syncActivationGate() {
+    func syncActivationGate() {
         activationGate.sync()
     }
 
@@ -2996,7 +2996,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             forKey: "edgePilotEdgeSensitivity")
     }
 
-    private func persistCustomPresets() {
+    func persistCustomPresets() {
         guard let data = try? JSONEncoder().encode(customPresets) else { return }
         UserDefaults.standard.set(data, forKey: "edgePilotCustomPresets")
     }
@@ -3017,12 +3017,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         ]
     }
 
-    private func persistBuiltInPresets() {
+    func persistBuiltInPresets() {
         guard let data = try? JSONEncoder().encode(builtInPresets) else { return }
         UserDefaults.standard.set(data, forKey: "edgePilotBuiltInPresets")
     }
 
-    private func persistEdgeExtras() {
+    func persistEdgeExtras() {
         UserDefaults.standard.set(
             Dictionary(uniqueKeysWithValues: edgeApplications.map { ($0.key.rawValue, $0.value) }),
             forKey: "edgePilotEdgeApps")
@@ -3031,7 +3031,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             forKey: "edgePilotEdgeSnippets")
     }
 
-    private func persistSecondaryAssignments() {
+    func persistSecondaryAssignments() {
         UserDefaults.standard.set(
             Dictionary(uniqueKeysWithValues: secondaryAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
             forKey: "edgePilotEdgeSecondary")
@@ -3080,647 +3080,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     /// Shared builder for themed dialogs: Ink panel, radius, hairline
     /// border and shadow, so prompts match the app instead of system gray.
-    private func makeThemedDialog(title: String, message: String) -> (panel: NSPanel, stack: NSStackView) {
-        let width: CGFloat = 360
-        let inset = themedDialogInset
-        let panel = ThemedDialogPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 120),
-                            styleMask: [.borderless], backing: .buffered, defer: false)
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.isReleasedWhenClosed = false
-        panel.isMovableByWindowBackground = true
-
-        let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = Ink.panel.cgColor
-        root.layer?.cornerRadius = 16
-        root.layer?.cornerCurve = .continuous
-        // No outline: the dark card and its shadow are the whole frame, the
-        // same way the shortcut sheet sits on the window.
-        root.layer?.borderWidth = 0
-        panel.contentView = root
-
-        let titleLabel = label(title, size: 15, color: Ink.primary, weight: .semibold)
-        let messageLabel = NSTextField(labelWithString: message)
-        messageLabel.font = Ink.type(12.5)
-        messageLabel.textColor = Ink.muted
-        messageLabel.lineBreakMode = .byWordWrapping
-        messageLabel.maximumNumberOfLines = 0
-        messageLabel.preferredMaxLayoutWidth = width - inset * 2
-
-        let stack = NSStackView(views: [titleLabel, messageLabel])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: inset),
-            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset)
-        ])
-        return (panel, stack)
-    }
-
-    private func fitThemedDialog(_ panel: NSPanel, stack: NSStackView) {
-        panel.contentView?.layoutSubtreeIfNeeded()
-        let height = max(130, stack.fittingSize.height + themedDialogInset * 2)
-        // Centre on the visible page column, not the whole window: the
-        // sidebar is not part of what the warning is about, and window-centre
-        // left every dialog about half a sidebar too far left.
-        let center: NSPoint
-        if let page = content?.enclosingScrollView?.contentView {
-            let mid = page.convert(NSPoint(x: page.bounds.midX, y: page.bounds.midY), to: nil)
-            center = window.convertPoint(toScreen: mid)
-        } else {
-            center = NSPoint(x: window.frame.midX, y: window.frame.midY)
-        }
-        panel.setFrame(NSRect(x: center.x - panel.frame.width / 2,
-                              y: center.y - height / 2,
-                              width: panel.frame.width, height: height), display: true)
-    }
-
-    @objc private func themedDialogButton(_ sender: NSButton) {
-        themedDialogResult = sender.tag == 1
-        NSApp.stopModal(withCode: .cancel)
-    }
-
-    private func runThemedDialog(_ panel: NSPanel) -> Bool {
-        themedDialogResult = false
-        themedDialogPanel = panel
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            if event.keyCode == 36 || event.keyCode == 76 {
-                self.themedDialogResult = true
-                NSApp.stopModal(withCode: .cancel)
-                return nil
-            }
-            if event.keyCode == 53 {
-                self.themedDialogResult = false
-                NSApp.stopModal(withCode: .cancel)
-                return nil
-            }
-            return event
-        }
-        NSApp.runModal(for: panel)
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        if let parent = panel.sheetParent {
-            parent.endSheet(panel)
-        } else {
-            panel.orderOut(nil)
-        }
-        themedDialogPanel = nil
-        // A wallpaper change that arrived while the prompt was up was held
-        // back so the dialog could keep one palette; catch up now.
-        if wallpaperThemeEnabled {
-            lastWallpaperThemeCheck = .distantPast
-            refreshWallpaperTheme(force: true)
-        }
-        return themedDialogResult
-    }
-
-    /// Accent action inside themed dialogs. Uses the theme's accent (the same
-    /// sage/forest as the Dark/Light picker) instead of the brighter fill,
-    /// which read too luminous against the dark panel.
-    private func dialogAccentButton(title: String, action: Selector) -> NSButton {
-        let button = pillButton(title: title, action: action)
-        button.layer?.backgroundColor = Ink.accent.cgColor
-        button.contentTintColor = Ink.onAccent
-        return button
-    }
-
-    func showThemedMessage(title: String, message: String) {
-        let (panel, stack) = makeThemedDialog(title: title, message: message)
-        let ok = dialogAccentButton(title: "OK", action: #selector(themedDialogButton(_:)))
-        ok.tag = 1
-        let buttons = horizontal([spacer(), ok], spacing: 8)
-        stack.addArrangedSubview(buttons)
-        fitThemedDialog(panel, stack: stack)
-        _ = runThemedDialog(panel)
-    }
-
-    func confirmThemed(title: String, message: String, confirmTitle: String) -> Bool {
-        let (panel, stack) = makeThemedDialog(title: title, message: message)
-        let cancel = pillButton(title: "Cancel", action: #selector(themedDialogButton(_:)))
-        cancel.tag = 0
-        let confirm = dialogAccentButton(title: confirmTitle, action: #selector(themedDialogButton(_:)))
-        confirm.tag = 1
-        let buttons = horizontal([spacer(), cancel, confirm], spacing: 8)
-        stack.addArrangedSubview(buttons)
-        fitThemedDialog(panel, stack: stack)
-        return runThemedDialog(panel)
-    }
-
-    private func promptThemedText(title: String, message: String, placeholder: String) -> String? {
-        // Same sheet language as the shortcut recorder: a titled sheet with
-        // its title bar hidden, a dark card, one inset field card, and the
-        // actions along the bottom. No outline around the window.
-        let width: CGFloat = 420
-        let inset: CGFloat = 24
-        let panel = ThemedDialogPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 220),
-                                      styleMask: [.titled, .fullSizeContentView],
-                                      backing: .buffered, defer: false)
-        panel.title = title
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isReleasedWhenClosed = false
-        panel.backgroundColor = Ink.panel
-        panel.appearance = NSAppearance(named: Ink.isDark ? .darkAqua : .aqua)
-
-        let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = Ink.panel.cgColor
-        panel.contentView = root
-
-        let titleLabel = NSTextField(labelWithString: title)
-        titleLabel.font = Ink.type(17, .semibold)
-        titleLabel.textColor = Ink.primary
-        let hint = NSTextField(labelWithString: message)
-        hint.font = Ink.type(11.5)
-        hint.textColor = Ink.muted
-        hint.lineBreakMode = .byWordWrapping
-        hint.maximumNumberOfLines = 0
-        hint.preferredMaxLayoutWidth = width - inset * 2
-
-        // One inset card holds the field, like the Current/New card in the
-        // shortcut sheet. The field itself is borderless and short enough for
-        // the field editor to centre its text.
-        let card = NSView()
-        card.wantsLayer = true
-        card.layer?.backgroundColor = Ink.inset.cgColor
-        card.layer?.cornerRadius = 10
-        card.layer?.cornerCurve = .continuous
-        card.layer?.borderWidth = 1
-        card.layer?.borderColor = Ink.stroke.cgColor
-
-        let field = NSTextField(frame: .zero)
-        field.stringValue = ""
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.font = Ink.type(13)
-        field.textColor = Ink.primary
-        field.focusRingType = .none
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.placeholderAttributedString = NSAttributedString(
-            string: placeholder,
-            attributes: [.font: Ink.type(13), .foregroundColor: Ink.faint])
-        // Return inside the field submits via the field's own action; the
-        // modal monitor covers Esc and buttons elsewhere.
-        field.delegate = self
-        field.target = self
-        field.action = #selector(themedDialogButton(_:))
-        field.tag = 1
-        card.addSubview(field)
-        NSLayoutConstraint.activate([
-            card.heightAnchor.constraint(equalToConstant: 44),
-            field.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
-            field.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
-            field.centerYAnchor.constraint(equalTo: card.centerYAnchor)
-        ])
-
-        let cancel = pillButton(title: "Cancel", action: #selector(themedDialogButton(_:)))
-        cancel.tag = 0
-        let save = dialogAccentButton(title: "Save", action: #selector(themedDialogButton(_:)))
-        save.tag = 1
-        let buttons = horizontal([spacer(), cancel, save], spacing: 8)
-
-        let stack = NSStackView(views: [titleLabel, hint, card, buttons])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.setCustomSpacing(4, after: titleLabel)
-        stack.setCustomSpacing(14, after: hint)
-        stack.setCustomSpacing(14, after: card)
-        root.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 28),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -20),
-            card.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            buttons.widthAnchor.constraint(equalTo: stack.widthAnchor)
-        ])
-        root.layoutSubtreeIfNeeded()
-        panel.setContentSize(NSSize(width: width,
-                                    height: max(190, stack.fittingSize.height + 48)))
-
-        window.beginSheet(panel)
-        // Defer focus into the modal loop: becoming first responder before
-        // runModal starts gets reset when the modal session begins.
-        DispatchQueue.main.async { field.becomeFirstResponder() }
-        let accepted = runThemedDialog(panel)
-        guard accepted else { return nil }
-        return field.stringValue.trimmingCharacters(in: .whitespaces)
-    }
-
-    // Accent border only while the prompt field is being edited; the
-    // delegate callbacks carry the field itself (unlike the editing
-    // notifications, whose object is the shared field editor).
-    func controlTextDidBeginEditing(_ obj: Notification) {
-        guard let field = obj.object as? NSTextField else { return }
-        field.superview?.layer?.borderColor = Ink.accent.cgColor
-        field.superview?.layer?.borderWidth = 1.5
-    }
-
-    func controlTextDidEndEditing(_ obj: Notification) {
-        guard let field = obj.object as? NSTextField else { return }
-        field.superview?.layer?.borderColor = Ink.strokeStrong.cgColor
-        field.superview?.layer?.borderWidth = 1
-    }
-
-    @objc private func addCustomPreset() {
-        guard customPresets.count < 6 else {
-            showThemedMessage(title: "Preset limit reached",
-                              message: "Delete a preset first — up to six can be saved.")
-            return
-        }
-        guard let typed = promptThemedText(title: "Name this preset",
-                                           message: "You'll set it up on the Trackpad page, then tap Save preset. Cancelling discards it.",
-                                           placeholder: "e.g. Editing") else { return }
-        let name = String(typed.prefix(24))
-        guard !name.isEmpty else { return }
-        let taken = customPresets.contains { $0.name.lowercased() == name.lowercased() }
-            || builtInPresets.values.contains { $0.name.lowercased() == name.lowercased() }
-        guard !taken else {
-            showThemedMessage(title: "That name is taken",
-                              message: "A preset named “\(name)” already exists.")
-            return
-        }
-        // Draft only: nothing is added to the preset list until Save on the
-        // Trackpad page; Cancel leaves the list untouched.
-        beginPresetEdit(name: name, edges: assignments, sensitivity: sensitivity,
-                        target: .customDraft(name: name))
-    }
-
-    @objc private func applyCustomPreset(_ sender: NSButton) {
-        guard customPresets.indices.contains(sender.tag) else { return }
-        let preset = customPresets[sender.tag]
-        beginPresetEdit(name: preset.name, edges: Self.edgeActions(from: preset.edges),
-                        sensitivity: preset.sensitivity, target: .custom(name: preset.name))
-    }
-
-    @objc private func deleteCustomPreset(_ sender: NSButton) {
-        guard customPresets.indices.contains(sender.tag) else { return }
-        let removed = customPresets.remove(at: sender.tag)
-        if case .custom(let editedName) = editSession?.target, editedName == removed.name {
-            editSession = nil
-        }
-        persistCustomPresets()
-        Log.lifecycle("Deleted custom preset \(removed.name)")
-        rebuildSettingsPreservingScroll()
-    }
-
-    @objc private func applyPresetDefault() { beginBuiltInPreset(id: "default") }
-
-    @objc private func applyPresetMedia() { beginBuiltInPreset(id: "media") }
-
-    @objc private func applyPresetPresentation() { beginBuiltInPreset(id: "presentation") }
-
-    private func beginBuiltInPreset(id: String) {
-        let preset = builtInPresets[id] ?? Self.seedBuiltInPresets()[id]
-        guard let preset else { return }
-        beginPresetEdit(name: preset.name, edges: Self.edgeActions(from: preset.edges),
-                        sensitivity: preset.sensitivity, target: .builtIn(id: id, name: preset.name))
-    }
-
-    /// Presets change edges and sensitivity only; corner actions are left as
-    /// the person set them, and the scheme edits the slot currently loaded
-    /// (the active profile, or Default). Applying a preset opens a Trackpad
-    /// editing session: changes stay in memory until Save commits them to
-    /// both the preset and the current slot, while Cancel restores the
-    /// snapshot taken here.
-    private func beginPresetEdit(name: String, edges: [Edge: EdgeAction],
-                                 sensitivity newSensitivity: Double, target: EditTarget) {
-        discardActiveEditSession()
-        editSession = EditSession(
-            target: target, previousActiveProfile: activeProfileBundleIdentifier,
-            assignments: assignments, cornerAssignments: cornerAssignments,
-            cornerApplications: cornerApplications,
-            edgeApplications: edgeApplications, edgeSnippets: edgeSnippets,
-            secondaryAssignments: secondaryAssignments,
-            sensitivity: sensitivity)
-        assignments = edges
-        sensitivity = newSensitivity
-        sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
-        Log.lifecycle("Editing \(name) preset")
-        inputHUD.showMessage("Editing \(name)", symbolName: "rectangle.split.2x2.fill")
-        openPage("Trackpad")
-    }
-
-    /// Same session shape for one app's controls: an existing profile loads
-    /// its saved values, a new one seeds from the currently loaded settings.
-    /// Nothing reaches the profile store until Save.
-    func beginAppEdit(bundleIdentifier: String, name: String, isNew: Bool) {
-        discardActiveEditSession()
-        editSession = EditSession(
-            target: .appProfile(bundleIdentifier: bundleIdentifier, name: name, isNew: isNew),
-            previousActiveProfile: activeProfileBundleIdentifier,
-            assignments: assignments, cornerAssignments: cornerAssignments,
-            cornerApplications: cornerApplications,
-            edgeApplications: edgeApplications, edgeSnippets: edgeSnippets,
-            secondaryAssignments: secondaryAssignments,
-            sensitivity: sensitivity)
-        activeProfileBundleIdentifier = bundleIdentifier
-        if let profile = appProfiles[bundleIdentifier] {
-            assignments = Self.edgeActions(from: profile.edgeAssignments)
-            cornerAssignments = Self.cornerActions(from: profile.cornerAssignments)
-            cornerApplications = Self.cornerApplications(from: profile.cornerApplications)
-            sensitivity = profile.sensitivity
-            sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
-        }
-        Log.lifecycle(isNew ? "Creating app controls for \(name)" : "Editing app controls for \(name)")
-        inputHUD.showMessage("Editing \(name)", symbolName: "square.stack.3d.up")
-        openPage("Trackpad")
-    }
-
-    private func restoreEditSnapshot(_ session: EditSession) {
-        activeProfileBundleIdentifier = session.previousActiveProfile
-        assignments = session.assignments
-        cornerAssignments = session.cornerAssignments
-        cornerApplications = session.cornerApplications
-        edgeApplications = session.edgeApplications
-        edgeSnippets = session.edgeSnippets
-        secondaryAssignments = session.secondaryAssignments
-        persistEdgeExtras()
-        persistSecondaryAssignments()
-        sensitivity = session.sensitivity
-        sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
-    }
-
-    /// Drops any open session by restoring its snapshot (used when a new
-    /// session starts or the person selects Default mid-edit).
-    func discardActiveEditSession() {
-        guard let session = editSession else { return }
-        restoreEditSnapshot(session)
-        editSession = nil
-    }
-
-    private func currentEditBar() -> (heading: String, saveTitle: String)? {
-        guard let session = editSession else { return nil }
-        switch session.target {
-        case .builtIn(_, let name), .custom(let name), .customDraft(let name):
-            return ("Editing preset \(name)", "Save preset")
-        case .appProfile(_, let name, _):
-            return ("Editing \(name) controls", "Save controls")
-        }
-    }
-
-    @objc private func saveEditSession() {
-        guard let session = editSession else { return }
-        let edgeValues = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) })
-        let cornerValues = Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) })
-        let cornerAppValues = Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) })
-        switch session.target {
-        case .builtIn(let id, let name):
-            builtInPresets[id] = CustomPreset(name: name, edges: edgeValues, sensitivity: sensitivity)
-            persistBuiltInPresets()
-            Log.lifecycle("Saved \(name) preset")
-        case .custom(let name):
-            if let index = customPresets.firstIndex(where: { $0.name == name }) {
-                customPresets[index].edges = edgeValues
-                customPresets[index].sensitivity = sensitivity
-                persistCustomPresets()
-            }
-            Log.lifecycle("Saved \(name) preset")
-        case .customDraft(let name):
-            customPresets.append(CustomPreset(name: name, edges: edgeValues, sensitivity: sensitivity))
-            persistCustomPresets()
-            Log.lifecycle("Saved custom preset \(name)")
-        case .appProfile(let bundleIdentifier, let name, _):
-            var profile = appProfiles[bundleIdentifier] ?? AppProfile(
-                bundleIdentifier: bundleIdentifier, applicationName: name,
-                edgeAssignments: edgeValues, cornerAssignments: cornerValues,
-                sensitivity: sensitivity, cornerApplications: cornerAppValues)
-            profile.edgeAssignments = edgeValues
-            profile.cornerAssignments = cornerValues
-            profile.cornerApplications = cornerAppValues
-            profile.sensitivity = sensitivity
-            appProfiles[bundleIdentifier] = profile
-            persistProfiles()
-            Log.lifecycle("Saved app controls for \(name) (\(bundleIdentifier))")
-        }
-        switch session.target {
-        case .builtIn(_, let name), .custom(let name), .customDraft(let name):
-            rememberSelectedPreset(name)
-        case .appProfile:
-            break
-        }
-        editSession = nil
-        // Commit the edited values to the loaded slot as well, exactly as
-        // applying a preset/profile did before editing sessions existed.
-        persistCurrentSettings()
-        updateStatusItem()
-        inputHUD.showMessage("Saved", symbolName: "checkmark.circle.fill")
-        showTrackpadPage()
-    }
-
-    @objc private func cancelEditSession() {
-        guard let session = editSession else { return }
-        restoreEditSnapshot(session)
-        editSession = nil
-        persistCurrentSettings()
-        updateStatusItem()
-        Log.lifecycle("Cancelled editing session")
-        inputHUD.showMessage("Cancelled", symbolName: "xmark.circle.fill")
-        showTrackpadPage()
-    }
-
-    private func currentArchive() -> SettingsArchive {
-        SettingsArchive(
-            edges: Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }),
-            corners: Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
-            cornerApps: Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) }),
-            sensitivity: sensitivity,
-            cornerTaps: cornerTapsEnabled,
-            typingGuard: typingGuardEnabled,
-            theme: AppTheme.current.rawValue,
-            shortcut: UserDefaults.standard.string(forKey: "edgePilotShortcut"),
-            profiles: appProfiles.isEmpty ? nil : appProfiles,
-            startInputOn: startInputOn,
-            practiceMode: practiceModeEnabled,
-            autoOffMinutes: autoOffMinutes,
-            edgeBand: rawTouchMonitor.edgeBand,
-            cornerZone: rawTouchMonitor.cornerZone,
-            activationTravel: rawTouchMonitor.activationTravel,
-            invertEdges: Dictionary(uniqueKeysWithValues: Edge.allCases.map { ($0.rawValue, invertedEdges.contains($0)) }),
-            edgeSensitivity: Dictionary(uniqueKeysWithValues: edgeMultipliers.map { ($0.key.rawValue, $0.value) }),
-            cornerTapCounts: Dictionary(uniqueKeysWithValues: cornerTapCounts.map { ($0.key.rawValue, $0.value) }),
-            gestureBlacklist: gestureBlacklist.sorted(),
-            customPresets: customPresets.isEmpty ? nil : customPresets,
-            builtInPresets: builtInPresets.isEmpty ? nil : builtInPresets,
-            edgeApplications: edgeApplications.isEmpty ? nil
-                : Dictionary(uniqueKeysWithValues: edgeApplications.map { ($0.key.rawValue, $0.value) }),
-            edgeSnippets: edgeSnippets.isEmpty ? nil
-                : Dictionary(uniqueKeysWithValues: edgeSnippets.map { ($0.key.rawValue, $0.value) }),
-            edgeSecondaryAssignments: secondaryAssignments.isEmpty ? nil
-                : Dictionary(uniqueKeysWithValues: secondaryAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
-            wallpapersPerSpace: wallpapersPerSpace,
-            followsWallpaper: wallpaperThemeEnabled
-        )
-    }
-
-    @objc private func exportSettings() {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "EdgePilot-settings.json"
-        panel.allowedContentTypes = [.json]
-        guard NSApp.runModal(for: panel) == .OK, let url = panel.url else { return }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            try encoder.encode(currentArchive()).write(to: url)
-            Log.lifecycle("Settings exported to \(url.lastPathComponent)")
-            inputStatus.stringValue = "Settings exported"
-            showThemedMessage(title: "Settings exported",
-                              message: "Saved to \(url.lastPathComponent). It contains your edge/corner assignments, presets, app profiles and preferences.")
-        } catch {
-            Log.failure("Settings export failed: \(error.localizedDescription)")
-            inputStatus.stringValue = "Export failed"
-            showThemedMessage(title: "Export failed",
-                              message: "The settings file could not be written. \(error.localizedDescription)")
-        }
-    }
-
-    @objc private func importSettings() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        guard NSApp.runModal(for: panel) == .OK, let url = panel.url,
-              let data = try? Data(contentsOf: url),
-              let archive = try? JSONDecoder().decode(SettingsArchive.self, from: data) else {
-            Log.failure("Settings import failed: unreadable file")
-            inputStatus.stringValue = "Import failed"
-            showThemedMessage(title: "Import failed",
-                              message: "That file isn't a readable EdgePilot settings file, so nothing was changed.")
-            return
-        }
-        let defaults = UserDefaults.standard
-        // An imported snapshot replaces everything, including any unsaved
-        // editing-session draft.
-        editSession = nil
-        defaults.set(archive.edges, forKey: "edgeAssignments")
-        defaults.set(archive.corners, forKey: "edgePilotCornerActions")
-        defaults.set(archive.cornerApps, forKey: "edgePilotCornerApps")
-        defaults.set(archive.sensitivity, forKey: "edgePilotSensitivity")
-        defaults.set(archive.cornerTaps, forKey: "edgePilotCornerTaps")
-        defaults.set(archive.startInputOn, forKey: "edgePilotStartInputOn")
-        defaults.removeObject(forKey: "edgePilotHideFromDock")
-        defaults.set(archive.practiceMode, forKey: "edgePilotPracticeMode")
-        defaults.set(archive.autoOffMinutes, forKey: "edgePilotAutoOffMinutes")
-        defaults.set(archive.edgeBand, forKey: "edgePilotEdgeBand")
-        defaults.set(archive.cornerZone, forKey: "edgePilotCornerZone")
-        defaults.set(archive.activationTravel, forKey: "edgePilotActivationTravel")
-        if let theme = AppTheme(rawValue: archive.theme) { AppTheme.current = theme }
-        wallpaperThemeEnabled = archive.followsWallpaper ?? false
-        if wallpaperThemeEnabled {
-            lastWallpaperSeed = WallpaperPaletteSeed.load()
-            Ink.wallpaper = lastWallpaperSeed?.palette
-            if let seed = lastWallpaperSeed {
-                AppTheme.current = seed.isDark ? .dark : .light
-            }
-            startWallpaperThemeTracking()
-        } else {
-            Ink.wallpaper = nil
-            lastWallpaperSeed = nil
-            stopWallpaperThemeTracking()
-        }
-
-        appProfiles = archive.profiles ?? [:]
-        persistProfiles()
-        activeProfileBundleIdentifier = nil
-        loadDefaultSettings()
-        persistCurrentSettings()
-
-        cornerTapsEnabled = archive.cornerTaps
-        typingGuardEnabled = archive.typingGuard
-        startInputOn = archive.startInputOn
-        practiceModeEnabled = archive.practiceMode
-        setPracticeEscapeMonitorEnabled(practiceSessionActive)
-        syncActivationGate()
-        autoOffMinutes = archive.autoOffMinutes
-        rawTouchMonitor.edgeBand = archive.edgeBand
-        rawTouchMonitor.cornerZone = archive.cornerZone
-        rawTouchMonitor.activationTravel = archive.activationTravel
-        if let invert = archive.invertEdges {
-            invertedEdges = Set(Edge.allCases.filter { invert[$0.rawValue] == true })
-            defaults.set(invert, forKey: "edgePilotInvertEdges")
-        }
-        if let sens = archive.edgeSensitivity {
-            edgeMultipliers = [:]
-            for (raw, value) in sens {
-                if let edge = Edge(rawValue: raw) { edgeMultipliers[edge] = value }
-            }
-            defaults.set(sens, forKey: "edgePilotEdgeSensitivity")
-        }
-        if let taps = archive.cornerTapCounts {
-            cornerTapCounts = [:]
-            for (raw, value) in taps {
-                if let corner = TrackpadCorner(rawValue: raw) { cornerTapCounts[corner] = min(2, max(1, value)) }
-            }
-            rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
-            defaults.set(taps, forKey: "edgePilotCornerTapCounts")
-        }
-        if let blocked = archive.gestureBlacklist {
-            gestureBlacklist = Set(blocked)
-            defaults.set(blocked, forKey: "edgePilotGestureBlacklist")
-            updateBlacklistState(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
-        }
-        if let presets = archive.customPresets {
-            customPresets = presets
-            persistCustomPresets()
-        }
-        if let builtIns = archive.builtInPresets {
-            builtInPresets = Self.seedBuiltInPresets()
-            for (id, preset) in builtIns { builtInPresets[id] = preset }
-            persistBuiltInPresets()
-        }
-        if let apps = archive.edgeApplications {
-            edgeApplications = [:]
-            for (raw, path) in apps {
-                if let edge = Edge(rawValue: raw) { edgeApplications[edge] = path }
-            }
-        }
-        if let snippets = archive.edgeSnippets {
-            edgeSnippets = [:]
-            for (raw, text) in snippets {
-                if let edge = Edge(rawValue: raw) { edgeSnippets[edge] = text }
-            }
-        }
-        persistEdgeExtras()
-        if let secondaries = archive.edgeSecondaryAssignments {
-            secondaryAssignments = [:]
-            for (raw, value) in secondaries {
-                if let edge = Edge(rawValue: raw), let secondary = SecondaryEdgeAction(rawValue: value) {
-                    secondaryAssignments[edge] = secondary
-                }
-            }
-            persistSecondaryAssignments()
-        }
-        if let perSpace = archive.wallpapersPerSpace {
-            wallpapersPerSpace = perSpace
-        }
-
-        if let rawShortcut = archive.shortcut {
-            defaults.set(rawShortcut, forKey: "edgePilotShortcut")
-            shortcutState = hotkey.apply(Shortcut.load())
-        }
-
-        let appearance = NSAppearance(named: AppTheme.current.appearance)
-        NSApp.appearance = appearance
-        window.appearance = appearance
-        levelHUD.applyTheme()
-        let frame = window.frame
-        let scrollOrigin = content.enclosingScrollView?.contentView.bounds.origin ?? .zero
-        buildWindow()
-        window.setFrame(frame, display: true)
-        restoreScroll(scrollOrigin)
-        Log.lifecycle("Settings imported from \(url.lastPathComponent)")
-        if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
-        showThemedMessage(title: "Settings imported",
-                          message: "Loaded \(url.lastPathComponent). Edge/corner assignments, presets, app profiles and preferences now match the file.")
-    }
-
     @objc private func editShortcut() {
         shortcutRecorder.begin(
             attachedTo: window,
@@ -3915,332 +3274,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Let the new page settle, then undo any width the fitting pass added
         // without moving the left edge.
         DispatchQueue.main.async { [weak self] in self?.normalizeWindowWidth() }
-    }
-
-    func showProfilesPage() {
-        clearContent()
-        let title = label("App controls", size: 32, color: Ink.primary, weight: .bold)
-        let subtitle = label("Use different edge and corner actions in different apps.", size: 13, color: Ink.muted)
-        let header = vertical([title, subtitle], spacing: 4)
-        add(header, to: content, constraints: [
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 40)
-        ])
-
-        let appSelector = makeAppSelectionCard()
-        add(appSelector, to: content, constraints: [
-            appSelector.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            appSelector.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            appSelector.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
-            appSelector.heightAnchor.constraint(equalToConstant: 54)
-        ])
-
-        let addCard = card(radius: 14)
-        let addIcon = symbol("plus.app", color: Ink.accent, size: 15)
-        addIcon.imageAlignment = .alignCenter
-        addIcon.wantsLayer = true
-        addIcon.layer?.backgroundColor = Ink.accent.withAlphaComponent(0.12).cgColor
-        addIcon.layer?.cornerRadius = 8
-        addIcon.widthAnchor.constraint(equalToConstant: 34).isActive = true
-        addIcon.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        let addTitle = label("Add app controls", size: 12, color: Ink.primary, weight: .semibold)
-        let addNote = label("Starts from current settings; finish with Save or Cancel on Trackpad.", size: 11, color: Ink.muted)
-        let copy = vertical([addTitle, addNote], spacing: 2)
-        let chooseButton = NSButton(title: "Choose app…", target: self, action: #selector(chooseAppProfile))
-        chooseButton.isBordered = false
-        chooseButton.font = Ink.type(11.5, .semibold)
-        chooseButton.contentTintColor = Ink.onAccent
-        chooseButton.wantsLayer = true
-        chooseButton.layer?.backgroundColor = Ink.fill.cgColor
-        chooseButton.layer?.cornerRadius = 7
-        chooseButton.layer?.cornerCurve = .continuous
-        chooseButton.focusRingType = .exterior
-        chooseButton.widthAnchor.constraint(equalToConstant: 118).isActive = true
-        chooseButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        let addLine = horizontal([addIcon, copy, spacer(), chooseButton], spacing: 12)
-        add(addLine, to: addCard, constraints: [
-            addLine.leadingAnchor.constraint(equalTo: addCard.leadingAnchor, constant: 16),
-            addLine.trailingAnchor.constraint(equalTo: addCard.trailingAnchor, constant: -16),
-            addLine.centerYAnchor.constraint(equalTo: addCard.centerYAnchor)
-        ])
-        add(addCard, to: content, constraints: [
-            addCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            addCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            addCard.topAnchor.constraint(equalTo: appSelector.bottomAnchor, constant: 16),
-            addCard.heightAnchor.constraint(equalToConstant: 68)
-        ])
-
-        let listTitle = eyebrow("SAVED APP CONTROLS")
-        add(listTitle, to: content, constraints: [
-            listTitle.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 35),
-            listTitle.topAnchor.constraint(equalTo: addCard.bottomAnchor, constant: 22)
-        ])
-        // A plain container with explicit row constraints keeps every row the
-        // full content width; a stack view sizes rows to their intrinsic width.
-        let list = NSView()
-        profileList = list
-        var lastRow: NSView?
-        if appProfiles.isEmpty {
-            let empty = card(radius: 12)
-            let emptyIcon = symbol("square.stack.3d.up", color: Ink.faint, size: 16)
-            let emptyText = label("No app controls yet. Add one to override the defaults for a specific app.", size: 11, color: Ink.muted)
-            emptyText.maximumNumberOfLines = 2
-            let emptyLine = horizontal([emptyIcon, emptyText], spacing: 10)
-            add(emptyLine, to: empty, constraints: [
-                emptyLine.leadingAnchor.constraint(equalTo: empty.leadingAnchor, constant: 16),
-                emptyLine.trailingAnchor.constraint(equalTo: empty.trailingAnchor, constant: -16),
-                emptyLine.centerYAnchor.constraint(equalTo: empty.centerYAnchor)
-            ])
-            add(empty, to: list, constraints: [
-                empty.leadingAnchor.constraint(equalTo: list.leadingAnchor),
-                empty.trailingAnchor.constraint(equalTo: list.trailingAnchor),
-                empty.topAnchor.constraint(equalTo: list.topAnchor),
-                empty.heightAnchor.constraint(equalToConstant: 54)
-            ])
-            lastRow = empty
-        } else {
-            for profile in appProfiles.values.sorted(by: { $0.applicationName.localizedCaseInsensitiveCompare($1.applicationName) == .orderedAscending }) {
-                let row = card(radius: 12)
-                let icon = NSImageView()
-                icon.image = appIcon(for: profile.bundleIdentifier)
-                icon.imageScaling = .scaleProportionallyUpOrDown
-                icon.widthAnchor.constraint(equalToConstant: 30).isActive = true
-                icon.heightAnchor.constraint(equalToConstant: 30).isActive = true
-                let name = label(profile.applicationName, size: 12, color: Ink.primary, weight: .medium)
-                let gesturesDisabled = gestureBlacklist.contains(profile.bundleIdentifier)
-                if gesturesDisabled {
-                    name.toolTip = "Gestures are disabled in \(profile.applicationName) — these controls won't run while it's in front"
-                }
-                let nameLine: NSView = gesturesDisabled
-                    ? horizontal([name, symbol("exclamationmark.circle.fill", color: .systemOrange, size: 12)], spacing: 5)
-                    : name
-                let identifier = label(profile.bundleIdentifier, size: 10, color: Ink.faint)
-                let details = vertical([nameLine, identifier], spacing: 2)
-                let isActive = activeProfileBundleIdentifier == profile.bundleIdentifier
-                let activeBadge = badge(isActive ? "Active" : "Auto", tinted: isActive)
-                activeBadge.toolTip = isActive ? "These app controls are loaded in EdgePilot." : "These controls load when this app becomes active."
-                let removeButton = NSButton(title: "Remove", target: self, action: #selector(removeAppProfile(_:)))
-                removeButton.identifier = NSUserInterfaceItemIdentifier(profile.bundleIdentifier)
-                removeButton.isBordered = false
-                removeButton.font = Ink.type(11, .medium)
-                removeButton.contentTintColor = .systemRed
-                removeButton.toolTip = "Remove the app controls for \(profile.applicationName)"
-                removeButton.setAccessibilityLabel("Remove \(profile.applicationName) controls")
-                let rowLine = horizontal([icon, details, spacer(), activeBadge, removeButton], spacing: 12)
-                add(rowLine, to: row, constraints: [
-                    rowLine.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
-                    rowLine.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
-                    rowLine.centerYAnchor.constraint(equalTo: row.centerYAnchor)
-                ])
-                add(row, to: list, constraints: [
-                    row.leadingAnchor.constraint(equalTo: list.leadingAnchor),
-                    row.trailingAnchor.constraint(equalTo: list.trailingAnchor),
-                    row.topAnchor.constraint(equalTo: lastRow?.bottomAnchor ?? list.topAnchor, constant: lastRow == nil ? 0 : 8),
-                    row.heightAnchor.constraint(equalToConstant: 58)
-                ])
-                lastRow = row
-            }
-        }
-        add(list, to: content, constraints: [
-            list.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            list.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            list.topAnchor.constraint(equalTo: listTitle.bottomAnchor, constant: 12)
-        ])
-        if let lastRow {
-            list.bottomAnchor.constraint(equalTo: lastRow.bottomAnchor).isActive = true
-        } else {
-            list.heightAnchor.constraint(equalToConstant: 0).isActive = true
-        }
-        let footer = label("App controls switch when their app becomes active. Edit them from Trackpad while EdgePilot is in front.", size: 11, color: Ink.faint)
-        footer.maximumNumberOfLines = 2
-        add(footer, to: content, constraints: [
-            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 35),
-            footer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -35),
-            footer.topAnchor.constraint(equalTo: list.bottomAnchor, constant: 16)
-        ])
-
-        let blockedTitle = eyebrow("GESTURES DISABLED IN")
-        let addBlockedButton = NSButton(title: "Add app…", target: self, action: #selector(chooseBlockedApp))
-        addBlockedButton.isBordered = false
-        addBlockedButton.font = Ink.type(11.5, .semibold)
-        addBlockedButton.contentTintColor = Ink.accent
-        addBlockedButton.toolTip = "Stop all gestures while this app is in front"
-        let blockedHeader = horizontal([blockedTitle, spacer(), addBlockedButton], spacing: 12)
-        add(blockedHeader, to: content, constraints: [
-            blockedHeader.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 35),
-            blockedHeader.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -35),
-            blockedHeader.topAnchor.constraint(equalTo: footer.bottomAnchor, constant: 24)
-        ])
-
-        let blockedList = NSView()
-        var blockedLastRow: NSView?
-        if gestureBlacklist.isEmpty {
-            let empty = label("No apps blocked. Gestures work in every app.", size: 11, color: Ink.muted)
-            add(empty, to: blockedList, constraints: [
-                empty.leadingAnchor.constraint(equalTo: blockedList.leadingAnchor, constant: 2),
-                empty.topAnchor.constraint(equalTo: blockedList.topAnchor),
-                empty.bottomAnchor.constraint(equalTo: blockedList.bottomAnchor)
-            ])
-            blockedLastRow = empty
-        } else {
-            for bundleIdentifier in gestureBlacklist.sorted() {
-                let row = card(radius: 12)
-                let icon = NSImageView()
-                icon.image = appIcon(for: bundleIdentifier)
-                icon.imageScaling = .scaleProportionallyUpOrDown
-                icon.widthAnchor.constraint(equalToConstant: 30).isActive = true
-                icon.heightAnchor.constraint(equalToConstant: 30).isActive = true
-                let name = label(Self.applicationName(forBundleID: bundleIdentifier), size: 12, color: Ink.primary, weight: .medium)
-                let identifier = label(bundleIdentifier, size: 10, color: Ink.faint)
-                let details = vertical([name, identifier], spacing: 2)
-                let removeButton = NSButton(title: "Remove", target: self, action: #selector(removeBlockedApp(_:)))
-                removeButton.identifier = NSUserInterfaceItemIdentifier(bundleIdentifier)
-                removeButton.isBordered = false
-                removeButton.font = Ink.type(11, .medium)
-                removeButton.contentTintColor = .systemRed
-                removeButton.toolTip = "Re-enable gestures in this app"
-                removeButton.setAccessibilityLabel("Remove \(bundleIdentifier) from the blocked list")
-                let rowLine = horizontal([icon, details, spacer(), removeButton], spacing: 12)
-                add(rowLine, to: row, constraints: [
-                    rowLine.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
-                    rowLine.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
-                    rowLine.centerYAnchor.constraint(equalTo: row.centerYAnchor)
-                ])
-                add(row, to: blockedList, constraints: [
-                    row.leadingAnchor.constraint(equalTo: blockedList.leadingAnchor),
-                    row.trailingAnchor.constraint(equalTo: blockedList.trailingAnchor),
-                    row.topAnchor.constraint(equalTo: blockedLastRow?.bottomAnchor ?? blockedList.topAnchor, constant: blockedLastRow == nil ? 0 : 8),
-                    row.heightAnchor.constraint(equalToConstant: 58)
-                ])
-                blockedLastRow = row
-            }
-        }
-        add(blockedList, to: content, constraints: [
-            blockedList.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            blockedList.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            blockedList.topAnchor.constraint(equalTo: blockedHeader.bottomAnchor, constant: 12)
-        ])
-        if let blockedLastRow {
-            blockedList.bottomAnchor.constraint(equalTo: blockedLastRow.bottomAnchor).isActive = true
-        }
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: blockedList.bottomAnchor, constant: 28).isActive = true
-    }
-
-    private func appIcon(for bundleIdentifier: String) -> NSImage? {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else { return nil }
-        return NSWorkspace.shared.icon(forFile: url.path)
-    }
-
-    /// Small state pill used in the app list. Non-tinted pills read as neutral
-    /// metadata; tinted pills mark the profile currently being edited.
-    private func badge(_ text: String, tinted: Bool) -> NSView {
-        let wrap = NSView()
-        wrap.wantsLayer = true
-        wrap.layer?.cornerRadius = 6
-        wrap.layer?.cornerCurve = .continuous
-        wrap.layer?.backgroundColor = tinted
-            ? Ink.accent.withAlphaComponent(0.16).cgColor
-            : Ink.badgeFill.cgColor
-        let field = NSTextField(labelWithString: text)
-        field.attributedStringValue = NSAttributedString(string: text, attributes: [
-            .font: Ink.type(10, .semibold),
-            .foregroundColor: tinted ? Ink.accent : Ink.muted
-        ])
-        add(field, to: wrap, constraints: [
-            field.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 7),
-            field.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -7),
-            field.centerYAnchor.constraint(equalTo: wrap.centerYAnchor)
-        ])
-        wrap.heightAnchor.constraint(equalToConstant: 20).isActive = true
-        return wrap
-    }
-
-    @objc private func chooseBlockedApp() {
-        let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsOtherFileTypes = false
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Disable Gestures"
-        panel.message = "Gestures will be suspended while this app is in front."
-        guard NSApp.runModal(for: panel) == .OK, let url = panel.url,
-              let bundle = Bundle(url: url),
-              let bundleIdentifier = bundle.bundleIdentifier else { return }
-        gestureBlacklist.insert(bundleIdentifier)
-        persistBlacklist()
-        Log.lifecycle("Blocked gestures in \(Self.applicationName(for: url.path)) (\(bundleIdentifier))")
-        updateBlacklistState(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
-        showProfilesPage()
-    }
-
-    @objc private func removeBlockedApp(_ sender: NSButton) {
-        guard let bundleIdentifier = sender.identifier?.rawValue else { return }
-        gestureBlacklist.remove(bundleIdentifier)
-        persistBlacklist()
-        Log.lifecycle("Unblocked gestures in \(bundleIdentifier)")
-        updateBlacklistState(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
-        showProfilesPage()
-    }
-
-    private func persistBlacklist() {
-        UserDefaults.standard.set(gestureBlacklist.sorted(), forKey: "edgePilotGestureBlacklist")
-    }
-
-    @objc private func chooseAppProfile() {
-        let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsOtherFileTypes = false
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose App"
-        panel.message = "Choose an app from /Applications to create a profile."
-        guard NSApp.runModal(for: panel) == .OK, let url = panel.url,
-              let bundle = Bundle(url: url),
-              let bundleIdentifier = bundle.bundleIdentifier else { return }
-
-        if let existing = appProfiles[bundleIdentifier] {
-            beginAppEdit(bundleIdentifier: bundleIdentifier,
-                         name: existing.applicationName, isNew: false)
-            return
-        }
-
-        let applicationName = (bundle.infoDictionary?["CFBundleDisplayName"] as? String)
-            ?? (bundle.infoDictionary?["CFBundleName"] as? String)
-            ?? url.deletingPathExtension().lastPathComponent
-        // Draft only: the profile is created on Save (Trackpad page) and
-        // never reaches the store if the person cancels.
-        beginAppEdit(bundleIdentifier: bundleIdentifier, name: applicationName, isNew: true)
-    }
-
-    @objc private func removeAppProfile(_ sender: NSButton) {
-        guard let bundleIdentifier = sender.identifier?.rawValue,
-              let profile = appProfiles[bundleIdentifier] else { return }
-        if confirmThemed(title: "Remove \(profile.applicationName) controls?",
-                         message: "This deletes only this app's edge and corner assignments. Default settings and other apps are unaffected.",
-                         confirmTitle: "Remove") {
-            deleteAppProfile(bundleIdentifier)
-        }
-    }
-
-    private func deleteAppProfile(_ bundleIdentifier: String) {
-        if case .appProfile(let editedBundle, _, _) = editSession?.target,
-           editedBundle == bundleIdentifier {
-            editSession = nil
-        }
-        guard let removedProfile = appProfiles.removeValue(forKey: bundleIdentifier) else { return }
-        persistProfiles()
-        if activeProfileBundleIdentifier == bundleIdentifier {
-            activeProfileBundleIdentifier = nil
-            loadDefaultSettings()
-            refreshForActiveProfile()
-        } else {
-            showProfilesPage()
-        }
-        Log.lifecycle("Removed app profile \(removedProfile.applicationName) (\(bundleIdentifier))")
     }
 
     @objc private func windowOcclusionChanged(_ notification: Notification) {
@@ -5159,7 +4192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         content.bottomAnchor.constraint(greaterThanOrEqualTo: note.bottomAnchor, constant: 28).isActive = true
     }
 
-    private func clearContent() {
+    func clearContent() {
         activePopover?.performClose(nil)
         activePopover = nil
         activeChip = nil

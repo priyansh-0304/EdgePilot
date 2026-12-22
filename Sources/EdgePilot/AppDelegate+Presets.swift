@@ -386,4 +386,395 @@ extension AppDelegate {
         }
         return result
     }
+
+    @objc func addCustomPreset() {
+        guard customPresets.count < 6 else {
+            showThemedMessage(title: "Preset limit reached",
+                              message: "Delete a preset first — up to six can be saved.")
+            return
+        }
+        guard let typed = promptThemedText(title: "Name this preset",
+                                           message: "You'll set it up on the Trackpad page, then tap Save preset. Cancelling discards it.",
+                                           placeholder: "e.g. Editing") else { return }
+        let name = String(typed.prefix(24))
+        guard !name.isEmpty else { return }
+        let taken = customPresets.contains { $0.name.lowercased() == name.lowercased() }
+            || builtInPresets.values.contains { $0.name.lowercased() == name.lowercased() }
+        guard !taken else {
+            showThemedMessage(title: "That name is taken",
+                              message: "A preset named “\(name)” already exists.")
+            return
+        }
+        // Draft only: nothing is added to the preset list until Save on the
+        // Trackpad page; Cancel leaves the list untouched.
+        beginPresetEdit(name: name, edges: assignments, sensitivity: sensitivity,
+                        target: .customDraft(name: name))
+    }
+
+    @objc func applyCustomPreset(_ sender: NSButton) {
+        guard customPresets.indices.contains(sender.tag) else { return }
+        let preset = customPresets[sender.tag]
+        beginPresetEdit(name: preset.name, edges: Self.edgeActions(from: preset.edges),
+                        sensitivity: preset.sensitivity, target: .custom(name: preset.name))
+    }
+
+    @objc func deleteCustomPreset(_ sender: NSButton) {
+        guard customPresets.indices.contains(sender.tag) else { return }
+        let removed = customPresets.remove(at: sender.tag)
+        if case .custom(let editedName) = editSession?.target, editedName == removed.name {
+            editSession = nil
+        }
+        persistCustomPresets()
+        Log.lifecycle("Deleted custom preset \(removed.name)")
+        rebuildSettingsPreservingScroll()
+    }
+
+    @objc func applyPresetDefault() { beginBuiltInPreset(id: "default") }
+
+    @objc func applyPresetMedia() { beginBuiltInPreset(id: "media") }
+
+    @objc func applyPresetPresentation() { beginBuiltInPreset(id: "presentation") }
+
+    func beginBuiltInPreset(id: String) {
+        let preset = builtInPresets[id] ?? Self.seedBuiltInPresets()[id]
+        guard let preset else { return }
+        beginPresetEdit(name: preset.name, edges: Self.edgeActions(from: preset.edges),
+                        sensitivity: preset.sensitivity, target: .builtIn(id: id, name: preset.name))
+    }
+
+    /// Presets change edges and sensitivity only; corner actions are left as
+    /// the person set them, and the scheme edits the slot currently loaded
+    /// (the active profile, or Default). Applying a preset opens a Trackpad
+    /// editing session: changes stay in memory until Save commits them to
+    /// both the preset and the current slot, while Cancel restores the
+    /// snapshot taken here.
+    func beginPresetEdit(name: String, edges: [Edge: EdgeAction],
+                                 sensitivity newSensitivity: Double, target: EditTarget) {
+        discardActiveEditSession()
+        editSession = EditSession(
+            target: target, previousActiveProfile: activeProfileBundleIdentifier,
+            assignments: assignments, cornerAssignments: cornerAssignments,
+            cornerApplications: cornerApplications,
+            edgeApplications: edgeApplications, edgeSnippets: edgeSnippets,
+            secondaryAssignments: secondaryAssignments,
+            sensitivity: sensitivity)
+        assignments = edges
+        sensitivity = newSensitivity
+        sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
+        Log.lifecycle("Editing \(name) preset")
+        inputHUD.showMessage("Editing \(name)", symbolName: "rectangle.split.2x2.fill")
+        openPage("Trackpad")
+    }
+
+    /// Same session shape for one app's controls: an existing profile loads
+    /// its saved values, a new one seeds from the currently loaded settings.
+    /// Nothing reaches the profile store until Save.
+    func beginAppEdit(bundleIdentifier: String, name: String, isNew: Bool) {
+        discardActiveEditSession()
+        editSession = EditSession(
+            target: .appProfile(bundleIdentifier: bundleIdentifier, name: name, isNew: isNew),
+            previousActiveProfile: activeProfileBundleIdentifier,
+            assignments: assignments, cornerAssignments: cornerAssignments,
+            cornerApplications: cornerApplications,
+            edgeApplications: edgeApplications, edgeSnippets: edgeSnippets,
+            secondaryAssignments: secondaryAssignments,
+            sensitivity: sensitivity)
+        activeProfileBundleIdentifier = bundleIdentifier
+        if let profile = appProfiles[bundleIdentifier] {
+            assignments = Self.edgeActions(from: profile.edgeAssignments)
+            cornerAssignments = Self.cornerActions(from: profile.cornerAssignments)
+            cornerApplications = Self.cornerApplications(from: profile.cornerApplications)
+            sensitivity = profile.sensitivity
+            sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
+        }
+        Log.lifecycle(isNew ? "Creating app controls for \(name)" : "Editing app controls for \(name)")
+        inputHUD.showMessage("Editing \(name)", symbolName: "square.stack.3d.up")
+        openPage("Trackpad")
+    }
+
+    func restoreEditSnapshot(_ session: EditSession) {
+        activeProfileBundleIdentifier = session.previousActiveProfile
+        assignments = session.assignments
+        cornerAssignments = session.cornerAssignments
+        cornerApplications = session.cornerApplications
+        edgeApplications = session.edgeApplications
+        edgeSnippets = session.edgeSnippets
+        secondaryAssignments = session.secondaryAssignments
+        persistEdgeExtras()
+        persistSecondaryAssignments()
+        sensitivity = session.sensitivity
+        sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
+    }
+
+    /// Drops any open session by restoring its snapshot (used when a new
+    /// session starts or the person selects Default mid-edit).
+    func discardActiveEditSession() {
+        guard let session = editSession else { return }
+        restoreEditSnapshot(session)
+        editSession = nil
+    }
+
+    func currentEditBar() -> (heading: String, saveTitle: String)? {
+        guard let session = editSession else { return nil }
+        switch session.target {
+        case .builtIn(_, let name), .custom(let name), .customDraft(let name):
+            return ("Editing preset \(name)", "Save preset")
+        case .appProfile(_, let name, _):
+            return ("Editing \(name) controls", "Save controls")
+        }
+    }
+
+    @objc func saveEditSession() {
+        guard let session = editSession else { return }
+        let edgeValues = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) })
+        let cornerValues = Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) })
+        let cornerAppValues = Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) })
+        switch session.target {
+        case .builtIn(let id, let name):
+            builtInPresets[id] = CustomPreset(name: name, edges: edgeValues, sensitivity: sensitivity)
+            persistBuiltInPresets()
+            Log.lifecycle("Saved \(name) preset")
+        case .custom(let name):
+            if let index = customPresets.firstIndex(where: { $0.name == name }) {
+                customPresets[index].edges = edgeValues
+                customPresets[index].sensitivity = sensitivity
+                persistCustomPresets()
+            }
+            Log.lifecycle("Saved \(name) preset")
+        case .customDraft(let name):
+            customPresets.append(CustomPreset(name: name, edges: edgeValues, sensitivity: sensitivity))
+            persistCustomPresets()
+            Log.lifecycle("Saved custom preset \(name)")
+        case .appProfile(let bundleIdentifier, let name, _):
+            var profile = appProfiles[bundleIdentifier] ?? AppProfile(
+                bundleIdentifier: bundleIdentifier, applicationName: name,
+                edgeAssignments: edgeValues, cornerAssignments: cornerValues,
+                sensitivity: sensitivity, cornerApplications: cornerAppValues)
+            profile.edgeAssignments = edgeValues
+            profile.cornerAssignments = cornerValues
+            profile.cornerApplications = cornerAppValues
+            profile.sensitivity = sensitivity
+            appProfiles[bundleIdentifier] = profile
+            persistProfiles()
+            Log.lifecycle("Saved app controls for \(name) (\(bundleIdentifier))")
+        }
+        switch session.target {
+        case .builtIn(_, let name), .custom(let name), .customDraft(let name):
+            rememberSelectedPreset(name)
+        case .appProfile:
+            break
+        }
+        editSession = nil
+        // Commit the edited values to the loaded slot as well, exactly as
+        // applying a preset/profile did before editing sessions existed.
+        persistCurrentSettings()
+        updateStatusItem()
+        inputHUD.showMessage("Saved", symbolName: "checkmark.circle.fill")
+        showTrackpadPage()
+    }
+
+    @objc func cancelEditSession() {
+        guard let session = editSession else { return }
+        restoreEditSnapshot(session)
+        editSession = nil
+        persistCurrentSettings()
+        updateStatusItem()
+        Log.lifecycle("Cancelled editing session")
+        inputHUD.showMessage("Cancelled", symbolName: "xmark.circle.fill")
+        showTrackpadPage()
+    }
+
+    func currentArchive() -> SettingsArchive {
+        SettingsArchive(
+            edges: Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) }),
+            corners: Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
+            cornerApps: Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) }),
+            sensitivity: sensitivity,
+            cornerTaps: cornerTapsEnabled,
+            typingGuard: typingGuardEnabled,
+            theme: AppTheme.current.rawValue,
+            shortcut: UserDefaults.standard.string(forKey: "edgePilotShortcut"),
+            profiles: appProfiles.isEmpty ? nil : appProfiles,
+            startInputOn: startInputOn,
+            practiceMode: practiceModeEnabled,
+            autoOffMinutes: autoOffMinutes,
+            edgeBand: rawTouchMonitor.edgeBand,
+            cornerZone: rawTouchMonitor.cornerZone,
+            activationTravel: rawTouchMonitor.activationTravel,
+            invertEdges: Dictionary(uniqueKeysWithValues: Edge.allCases.map { ($0.rawValue, invertedEdges.contains($0)) }),
+            edgeSensitivity: Dictionary(uniqueKeysWithValues: edgeMultipliers.map { ($0.key.rawValue, $0.value) }),
+            cornerTapCounts: Dictionary(uniqueKeysWithValues: cornerTapCounts.map { ($0.key.rawValue, $0.value) }),
+            gestureBlacklist: gestureBlacklist.sorted(),
+            customPresets: customPresets.isEmpty ? nil : customPresets,
+            builtInPresets: builtInPresets.isEmpty ? nil : builtInPresets,
+            edgeApplications: edgeApplications.isEmpty ? nil
+                : Dictionary(uniqueKeysWithValues: edgeApplications.map { ($0.key.rawValue, $0.value) }),
+            edgeSnippets: edgeSnippets.isEmpty ? nil
+                : Dictionary(uniqueKeysWithValues: edgeSnippets.map { ($0.key.rawValue, $0.value) }),
+            edgeSecondaryAssignments: secondaryAssignments.isEmpty ? nil
+                : Dictionary(uniqueKeysWithValues: secondaryAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
+            wallpapersPerSpace: wallpapersPerSpace,
+            followsWallpaper: wallpaperThemeEnabled
+        )
+    }
+
+    @objc func exportSettings() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "EdgePilot-settings.json"
+        panel.allowedContentTypes = [.json]
+        guard NSApp.runModal(for: panel) == .OK, let url = panel.url else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        do {
+            try encoder.encode(currentArchive()).write(to: url)
+            Log.lifecycle("Settings exported to \(url.lastPathComponent)")
+            inputStatus.stringValue = "Settings exported"
+            showThemedMessage(title: "Settings exported",
+                              message: "Saved to \(url.lastPathComponent). It contains your edge/corner assignments, presets, app profiles and preferences.")
+        } catch {
+            Log.failure("Settings export failed: \(error.localizedDescription)")
+            inputStatus.stringValue = "Export failed"
+            showThemedMessage(title: "Export failed",
+                              message: "The settings file could not be written. \(error.localizedDescription)")
+        }
+    }
+
+    @objc func importSettings() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        guard NSApp.runModal(for: panel) == .OK, let url = panel.url,
+              let data = try? Data(contentsOf: url),
+              let archive = try? JSONDecoder().decode(SettingsArchive.self, from: data) else {
+            Log.failure("Settings import failed: unreadable file")
+            inputStatus.stringValue = "Import failed"
+            showThemedMessage(title: "Import failed",
+                              message: "That file isn't a readable EdgePilot settings file, so nothing was changed.")
+            return
+        }
+        let defaults = UserDefaults.standard
+        // An imported snapshot replaces everything, including any unsaved
+        // editing-session draft.
+        editSession = nil
+        defaults.set(archive.edges, forKey: "edgeAssignments")
+        defaults.set(archive.corners, forKey: "edgePilotCornerActions")
+        defaults.set(archive.cornerApps, forKey: "edgePilotCornerApps")
+        defaults.set(archive.sensitivity, forKey: "edgePilotSensitivity")
+        defaults.set(archive.cornerTaps, forKey: "edgePilotCornerTaps")
+        defaults.set(archive.startInputOn, forKey: "edgePilotStartInputOn")
+        defaults.removeObject(forKey: "edgePilotHideFromDock")
+        defaults.set(archive.practiceMode, forKey: "edgePilotPracticeMode")
+        defaults.set(archive.autoOffMinutes, forKey: "edgePilotAutoOffMinutes")
+        defaults.set(archive.edgeBand, forKey: "edgePilotEdgeBand")
+        defaults.set(archive.cornerZone, forKey: "edgePilotCornerZone")
+        defaults.set(archive.activationTravel, forKey: "edgePilotActivationTravel")
+        if let theme = AppTheme(rawValue: archive.theme) { AppTheme.current = theme }
+        wallpaperThemeEnabled = archive.followsWallpaper ?? false
+        if wallpaperThemeEnabled {
+            lastWallpaperSeed = WallpaperPaletteSeed.load()
+            Ink.wallpaper = lastWallpaperSeed?.palette
+            if let seed = lastWallpaperSeed {
+                AppTheme.current = seed.isDark ? .dark : .light
+            }
+            startWallpaperThemeTracking()
+        } else {
+            Ink.wallpaper = nil
+            lastWallpaperSeed = nil
+            stopWallpaperThemeTracking()
+        }
+
+        appProfiles = archive.profiles ?? [:]
+        persistProfiles()
+        activeProfileBundleIdentifier = nil
+        loadDefaultSettings()
+        persistCurrentSettings()
+
+        cornerTapsEnabled = archive.cornerTaps
+        typingGuardEnabled = archive.typingGuard
+        startInputOn = archive.startInputOn
+        practiceModeEnabled = archive.practiceMode
+        setPracticeEscapeMonitorEnabled(practiceSessionActive)
+        syncActivationGate()
+        autoOffMinutes = archive.autoOffMinutes
+        rawTouchMonitor.edgeBand = archive.edgeBand
+        rawTouchMonitor.cornerZone = archive.cornerZone
+        rawTouchMonitor.activationTravel = archive.activationTravel
+        if let invert = archive.invertEdges {
+            invertedEdges = Set(Edge.allCases.filter { invert[$0.rawValue] == true })
+            defaults.set(invert, forKey: "edgePilotInvertEdges")
+        }
+        if let sens = archive.edgeSensitivity {
+            edgeMultipliers = [:]
+            for (raw, value) in sens {
+                if let edge = Edge(rawValue: raw) { edgeMultipliers[edge] = value }
+            }
+            defaults.set(sens, forKey: "edgePilotEdgeSensitivity")
+        }
+        if let taps = archive.cornerTapCounts {
+            cornerTapCounts = [:]
+            for (raw, value) in taps {
+                if let corner = TrackpadCorner(rawValue: raw) { cornerTapCounts[corner] = min(2, max(1, value)) }
+            }
+            rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
+            defaults.set(taps, forKey: "edgePilotCornerTapCounts")
+        }
+        if let blocked = archive.gestureBlacklist {
+            gestureBlacklist = Set(blocked)
+            defaults.set(blocked, forKey: "edgePilotGestureBlacklist")
+            updateBlacklistState(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        }
+        if let presets = archive.customPresets {
+            customPresets = presets
+            persistCustomPresets()
+        }
+        if let builtIns = archive.builtInPresets {
+            builtInPresets = Self.seedBuiltInPresets()
+            for (id, preset) in builtIns { builtInPresets[id] = preset }
+            persistBuiltInPresets()
+        }
+        if let apps = archive.edgeApplications {
+            edgeApplications = [:]
+            for (raw, path) in apps {
+                if let edge = Edge(rawValue: raw) { edgeApplications[edge] = path }
+            }
+        }
+        if let snippets = archive.edgeSnippets {
+            edgeSnippets = [:]
+            for (raw, text) in snippets {
+                if let edge = Edge(rawValue: raw) { edgeSnippets[edge] = text }
+            }
+        }
+        persistEdgeExtras()
+        if let secondaries = archive.edgeSecondaryAssignments {
+            secondaryAssignments = [:]
+            for (raw, value) in secondaries {
+                if let edge = Edge(rawValue: raw), let secondary = SecondaryEdgeAction(rawValue: value) {
+                    secondaryAssignments[edge] = secondary
+                }
+            }
+            persistSecondaryAssignments()
+        }
+        if let perSpace = archive.wallpapersPerSpace {
+            wallpapersPerSpace = perSpace
+        }
+
+        if let rawShortcut = archive.shortcut {
+            defaults.set(rawShortcut, forKey: "edgePilotShortcut")
+            shortcutState = hotkey.apply(Shortcut.load())
+        }
+
+        let appearance = NSAppearance(named: AppTheme.current.appearance)
+        NSApp.appearance = appearance
+        window.appearance = appearance
+        levelHUD.applyTheme()
+        let frame = window.frame
+        let scrollOrigin = content.enclosingScrollView?.contentView.bounds.origin ?? .zero
+        buildWindow()
+        window.setFrame(frame, display: true)
+        restoreScroll(scrollOrigin)
+        Log.lifecycle("Settings imported from \(url.lastPathComponent)")
+        if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
+        showThemedMessage(title: "Settings imported",
+                          message: "Loaded \(url.lastPathComponent). Edge/corner assignments, presets, app profiles and preferences now match the file.")
+    }
 }

@@ -894,6 +894,11 @@ Cohesive subsystems extracted so far:
 - `AppDelegate+StatusMenu.swift` — menu-bar status item, dropdown panel presentation/animation, monitor wiring, status item refresh, menu actions (input, practice, page navigation, help), main-window opening.
 - `AppDelegate+Presets.swift` — settings persistence (`persistCurrentSettings`, `persistProfiles`, `loadDefaultSettings`), active-app profile switching, preset picker and app-profile picker menus/popovers, built-in preset application, preset/action map parsing helpers. `EdgePilotApp.swift` is now 5,200 lines.
 
-Remaining targets: edit sessions + export/import, page builders (trackpad/settings/devices/gestures/how-to/profiles), remainder AppDelegate.
+
+- `AppDelegate+Dialogs.swift` — themed message/confirm/text-prompt dialogs and the prompt text-field editing delegate callbacks.
+- `AppDelegate+Presets.swift` (extended) — custom/built-in preset creation, edit sessions (begin/save/cancel/restore), settings archive export/import.
+- `AppDelegate+Profiles.swift` — Apps page: blocked apps and app profiles UI/actions. `EdgePilotApp.swift` is now 4,233 lines.
+
+Remaining targets: page builders (trackpad/settings/devices/gestures/how-to/welcome), action popovers, window occlusion/demote polling, remainder AppDelegate.
 
 **Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot after both extractions.
