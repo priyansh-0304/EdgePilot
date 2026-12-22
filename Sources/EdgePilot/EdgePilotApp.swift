@@ -214,6 +214,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Coalesces rapid palette rebuilds; only the latest may cross-dissolve.
     var paletteGeneration = 0
     var paletteSnapshotView: NSImageView?
+    /// Selection the Theme picker changed from, so the picker rebuilt on the
+    /// new palette can slide its highlight from the old segment.
+    var themePickerPreviousMode: ThemeMode?
     /// When the current Space was entered. A palette applied just after a
     /// switch is snapped in rather than faded: the window has only just
     /// appeared, so a fade reads as the window vanishing for half a second.

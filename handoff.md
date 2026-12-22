@@ -929,3 +929,11 @@ Cohesive subsystems extracted so far:
 - Added MIT `LICENSE` (© 2026 Priyansh). `graphify-out/` is ignored.
 
 **Verified:** `swift test` passes (6 tests), `Scripts/build-beta.sh` produces an arm64 beta zip signed with the local identity and top-level `EdgePilot/`, `Scripts/build-app.sh` installs 1.0 with bundle ID `com.priyansh.edgepilot`, strict code-sign passes, and the app launches and logs under the new subsystem.
+
+## Theme picker transition polish
+
+- `ThemePicker` (`Controls.swift`) now slides its accent highlight between Auto/Light/Dark with a 0.26 s ease-in-ease-out animation (skipped under Reduce Motion), and only snapshots/restyles after the old selection has been captured so the outgoing frame still shows the previous segment.
+- After a palette rebuild, `showSettingsPage` hands the previous selection to the new picker via `animateFromMode` (stored on `AppDelegate` as `themePickerPreviousMode`) so the slide continues on the rebuilt view.
+- `rebuildWindowForPalette` now snapshots the old page content before changing `NSApp`/window appearance, so system-drawn controls don't repaint ahead of the cross-dissolve.
+
+**Verified:** `swift test` passes (6 tests), `Scripts/build-app.sh` installed and strict code-sign passed.

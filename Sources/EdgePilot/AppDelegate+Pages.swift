@@ -475,6 +475,10 @@ extension AppDelegate {
         let themeMode: ThemeMode = wallpaperThemeEnabled
             ? .auto : (AppTheme.current.isDark ? .dark : .light)
         let themeControl = ThemePicker()
+        if let previous = themePickerPreviousMode, previous != themeMode {
+            themeControl.animateFromMode = previous
+        }
+        themePickerPreviousMode = nil
         themeControl.mode = themeMode
         themeControl.target = self
         themeControl.action = #selector(changeTheme(_:))

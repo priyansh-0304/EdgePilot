@@ -85,6 +85,7 @@ extension AppDelegate {
     /// from resolved colours rather than dynamic system ones. Rebuilding also
     /// keeps every card, chip, and the sidebar on the same palette.
     @objc func changeTheme(_ sender: ThemePicker) {
+        themePickerPreviousMode = sender.previousMode
         switch sender.mode {
         case .auto:
             enableWallpaperTheme()
@@ -233,14 +234,6 @@ extension AppDelegate {
             windowPaletteStale = true
             return
         }
-        let appearance = NSAppearance(named: AppTheme.current.appearance)
-        if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
-        if window.appearance?.name != appearance?.name { window.appearance = appearance }
-        levelHUD.applyTheme()
-        inputHUD.applyTheme()
-        AppIcon.apply()
-        updateDropdownTint()
-        Log.lifecycle(note)
         // A window on another Space is not on screen; defer until its Space
         // is active again. A window on the active Space keeps tracking the
         // wallpaper even when another app is frontmost, so the theme is
@@ -261,7 +254,9 @@ extension AppDelegate {
         // the old content, rebuild underneath it, fade the snapshot out.
         // Right after a Space switch the window has only just appeared, so
         // cross-fading there looks like the window disappearing; snap in
-        // that case instead (and always under Reduce Motion).
+        // that case instead (and always under Reduce Motion). Capture before
+        // touching appearances: changing NSApp/window appearance can restyle
+        // system-drawn parts of the old content immediately.
         let justSwitchedSpace = Date().timeIntervalSince(lastSpaceChange) < 0.8
         let wasKey = window.isKeyWindow
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -278,6 +273,14 @@ extension AppDelegate {
             image.addRepresentation(rep)
             snapshotImage = image
         }
+        let appearance = NSAppearance(named: AppTheme.current.appearance)
+        if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
+        if window.appearance?.name != appearance?.name { window.appearance = appearance }
+        levelHUD.applyTheme()
+        inputHUD.applyTheme()
+        AppIcon.apply()
+        updateDropdownTint()
+        Log.lifecycle(note)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.buildWindow()
