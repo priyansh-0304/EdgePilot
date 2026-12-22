@@ -669,4 +669,93 @@ extension AppDelegate {
         demoTimer = nil
         demoOverlay = nil
     }
+
+    @objc func navigate(_ sender: NSButton) {
+        guard let page = sender.identifier?.rawValue else { return }
+        openPage(page)
+    }
+
+    func openPage(_ page: String) {
+        if showingWelcome {
+            // Navigating away counts as dismissing the welcome.
+            markWelcomeSeen()
+            showingWelcome = false
+        }
+        let pageOrder = ["Trackpad", "Apps", "Gestures", "Devices", "Settings", "How to Use"]
+        let previousIndex = pageOrder.firstIndex(of: selectedPage) ?? 0
+        selectedPage = switch page {
+        case "Edges", "Corners": "Trackpad"
+        default: page
+        }
+        let nextIndex = pageOrder.firstIndex(of: selectedPage) ?? previousIndex
+        let direction: CGFloat = nextIndex > previousIndex ? 1
+            : (nextIndex < previousIndex ? -1 : 0)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animateNavigation = direction != 0 && !reduceMotion
+        for (name, button) in navButtons {
+            if let sidebarButton = button as? SidebarButton {
+                sidebarButton.setSelected(name == selectedPage, animated: animateNavigation)
+            } else {
+                button.contentTintColor = name == selectedPage ? Ink.accent : Ink.muted
+                button.layer?.backgroundColor = name == selectedPage ? Ink.raised.cgColor : NSColor.clear.cgColor
+            }
+        }
+        switch selectedPage {
+        case "Trackpad": showTrackpadPage()
+        case "Apps": showProfilesPage()
+        case "Gestures": showGesturesPage()
+        case "Devices": showDevicesPage()
+        case "Settings": showSettingsPage()
+        case "How to Use": showHowToUsePage()
+        default: showTrackpadPage()
+        }
+        // Slide + fade in the direction of travel instead of a hard cut.
+        // Same-page rebuilds (for example a palette change, which fades on
+        // its own) and Reduce Motion stay instant.
+        // Animate the page's top-level subviews (header, cards, notes)
+        // individually: the scroll document's own layer does not reliably
+        // composite animations, whereas subview layers (the cards already
+        // draw borders/shadows in theirs) present every frame.
+        let timing = CAMediaTimingFunction(name: .easeOut)
+        func pageFade() -> CABasicAnimation {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.3
+            fade.timingFunction = timing
+            return fade
+        }
+        func pageSlide() -> CABasicAnimation {
+            let slide = CABasicAnimation(keyPath: "transform.translation.x")
+            slide.fromValue = direction * 16
+            slide.toValue = 0
+            slide.duration = 0.3
+            slide.timingFunction = timing
+            return slide
+        }
+        for subview in content.subviews {
+            subview.wantsLayer = true
+            guard let layer = subview.layer else { continue }
+            if animateNavigation {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.opacity = 1
+                layer.transform = CATransform3DIdentity
+                CATransaction.commit()
+                layer.add(pageFade(), forKey: "edgePilotPageFade")
+                layer.add(pageSlide(), forKey: "edgePilotPageSlide")
+            } else {
+                layer.removeAnimation(forKey: "edgePilotPageFade")
+                layer.removeAnimation(forKey: "edgePilotPageSlide")
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.opacity = 1
+                layer.transform = CATransform3DIdentity
+                CATransaction.commit()
+            }
+        }
+        // Let the new page settle, then undo any width the fitting pass added
+        // without moving the left edge.
+        DispatchQueue.main.async { [weak self] in self?.normalizeWindowWidth() }
+    }
 }

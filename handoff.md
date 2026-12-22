@@ -905,6 +905,16 @@ Cohesive subsystems extracted so far:
 - `AppDelegate+ActionPickers.swift` — edge/corner action pickers, secondary-action popovers, app chooser menus, installed-app scan, popover helpers, `popoverDidClose`.
 - `AppDelegate+Pages.swift` — How to Use, Gestures, Devices, Settings pages and `clearContent`.
 
-`EdgePilotApp.swift` is now **2,310 lines** (from 10,207). Remaining in it: app launch/init, application/window lifecycle, window building and sidebar, input monitoring/practice, activation UI controls, device/output status, window occlusion/demote polling, and shared state properties.
+
+- `AppDelegate+Window.swift` — window sizing/resize, standard-frame handling, `buildWindow`, sidebar builder, `presentMainWindow`, `restoreScroll`.
+- `AppDelegate+Input.swift` — input toggle row, input/practice monitoring start/stop, practice cursor freeze/overlay helpers, blacklist state, input status, launch-at-login/typing-guard/corner-tap toggles, accessibility/automation/input-monitoring settings links, shortcut recorder handler.
+- `AppDelegate+Activation.swift` — activation key buttons/popover/modifier setup, gate wiring and persistence hooks, `refreshActivationButtons`, release gating.
+- `AppDelegate+Devices.swift` — output device info, devices page refresh, audio output switching and transport labels.
+- `AppDelegate+Settings.swift` — auto-off, per-Space, zone, invert/action-sensitivity controls, settings rebuild helper, sensitivity sliders.
+- `AppDelegate+SystemEvents.swift` — auto-off timer check, window occlusion/demote polling, Mission Control detection, wallpaper/wake/Space notifications.
+- `AppDelegate+Presets.swift` (extended) — custom/built-in preset persistence helpers, effective secondary, current preset name, remembered preset.
+- `AppDelegate+Pages.swift` (extended) — `navigate` and `openPage`.
+
+`EdgePilotApp.swift` is now **763 lines** (from 10,207): stored state, `applicationDidFinishLaunching`, app/window delegate callbacks, `toggleHaptics`, and `applicationWillTerminate`.
 
 **Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot after both extractions.

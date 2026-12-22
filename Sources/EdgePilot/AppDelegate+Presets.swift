@@ -777,4 +777,89 @@ extension AppDelegate {
         showThemedMessage(title: "Settings imported",
                           message: "Loaded \(url.lastPathComponent). Edge/corner assignments, presets, app profiles and preferences now match the file.")
     }
+
+    func persistCustomPresets() {
+        guard let data = try? JSONEncoder().encode(customPresets) else { return }
+        UserDefaults.standard.set(data, forKey: "edgePilotCustomPresets")
+    }
+
+    /// Factory schemes for the three built-in presets. Bottom edges were
+    /// Scroll before that action was removed, so Media/Presentation now end
+    /// at Off.
+    static func seedBuiltInPresets() -> [String: CustomPreset] {
+        func scheme(_ name: String, _ edges: [Edge: EdgeAction], _ sensitivity: Double) -> CustomPreset {
+            CustomPreset(name: name,
+                         edges: Dictionary(uniqueKeysWithValues: edges.map { ($0.key.rawValue, $0.value.rawValue) }),
+                         sensitivity: sensitivity)
+        }
+        return [
+            "default": scheme("Default", [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media], 1.0),
+            "media": scheme("Media", [.left: .volume, .top: .media, .right: .brightness, .bottom: .off], 1.0),
+            "presentation": scheme("Presentation", [.left: .off, .top: .media, .right: .off, .bottom: .off], 0.8)
+        ]
+    }
+
+    func persistBuiltInPresets() {
+        guard let data = try? JSONEncoder().encode(builtInPresets) else { return }
+        UserDefaults.standard.set(data, forKey: "edgePilotBuiltInPresets")
+    }
+
+    func persistEdgeExtras() {
+        UserDefaults.standard.set(
+            Dictionary(uniqueKeysWithValues: edgeApplications.map { ($0.key.rawValue, $0.value) }),
+            forKey: "edgePilotEdgeApps")
+        UserDefaults.standard.set(
+            Dictionary(uniqueKeysWithValues: edgeSnippets.map { ($0.key.rawValue, $0.value) }),
+            forKey: "edgePilotEdgeSnippets")
+    }
+
+    func persistSecondaryAssignments() {
+        UserDefaults.standard.set(
+            Dictionary(uniqueKeysWithValues: secondaryAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
+            forKey: "edgePilotEdgeSecondary")
+    }
+
+    /// Explicit choice if set; otherwise the primary action's natural
+    /// pairing (volume→mute, brightness→Dark Mode, keyboard→toggle,
+    /// media→play/pause).
+    func effectiveSecondary(for edge: Edge) -> SecondaryEdgeAction {
+        if let stored = secondaryAssignments[edge] { return stored }
+        switch assignments[edge] {
+        case .volume: return .mute
+        case .brightness: return .darkMode
+        case .keyboard: return .keyboardToggle
+        case .media: return .playPause
+        default: return .off
+        }
+    }
+
+    /// Name shown in the Trackpad “Preset:” button. Derived from the loaded
+    /// edges + sensitivity so manual tweaks read as “Custom”; the last
+    /// applied preset wins ties when two schemes are identical.
+    func currentPresetName() -> String {
+        let currentEdges = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) })
+        func matches(_ preset: CustomPreset) -> Bool {
+            preset.edges == currentEdges && abs(preset.sensitivity - sensitivity) < 0.001
+        }
+        let candidates = ["default", "media", "presentation"].compactMap { builtInPresets[$0] } + customPresets
+        if let stored = UserDefaults.standard.string(forKey: "edgePilotSelectedPreset"),
+           let preferred = candidates.first(where: { $0.name == stored }), matches(preferred) {
+            return preferred.name
+        }
+        if let match = candidates.first(where: matches) { return match.name }
+        // The chip names the last preset the person chose, even after a manual
+        // tweak. "Custom" was misleading: it forgot which scheme was loaded.
+        if let stored = UserDefaults.standard.string(forKey: "edgePilotSelectedPreset"),
+           !stored.isEmpty {
+            return stored
+        }
+        return "Default"
+    }
+
+    func rememberSelectedPreset(_ name: String) {
+        UserDefaults.standard.set(name, forKey: "edgePilotSelectedPreset")
+    }
+
+    /// Shared builder for themed dialogs: Ink panel, radius, hairline
+    /// border and shadow, so prompts match the app instead of system gray.
 }
