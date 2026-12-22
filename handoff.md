@@ -899,6 +899,12 @@ Cohesive subsystems extracted so far:
 - `AppDelegate+Presets.swift` (extended) — custom/built-in preset creation, edit sessions (begin/save/cancel/restore), settings archive export/import.
 - `AppDelegate+Profiles.swift` — Apps page: blocked apps and app profiles UI/actions. `EdgePilotApp.swift` is now 4,233 lines.
 
-Remaining targets: page builders (trackpad/settings/devices/gestures/how-to/welcome), action popovers, window occlusion/demote polling, remainder AppDelegate.
+
+- `AppDelegate+Welcome.swift` — first-run welcome page.
+- `AppDelegate+TrackpadPage.swift` — Trackpad page, map builder, chips, `refreshTrackpad`, `refreshChipMeters`.
+- `AppDelegate+ActionPickers.swift` — edge/corner action pickers, secondary-action popovers, app chooser menus, installed-app scan, popover helpers, `popoverDidClose`.
+- `AppDelegate+Pages.swift` — How to Use, Gestures, Devices, Settings pages and `clearContent`.
+
+`EdgePilotApp.swift` is now **2,310 lines** (from 10,207). Remaining in it: app launch/init, application/window lifecycle, window building and sidebar, input monitoring/practice, activation UI controls, device/output status, window occlusion/demote polling, and shared state properties.
 
 **Verified:** `swift build` passes, `Scripts/build-app.sh` installed, strict code-sign passed, app launched and Trackpad page rendered correctly in a screenshot after both extractions.

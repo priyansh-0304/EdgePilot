@@ -25,31 +25,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Whether the Settings Appearance card is showing the Screen Recording
     /// warning for an unreadable wallpaper; used to refresh the row when the
     /// permission changes while the app is in the background.
-    private var settingsWallpaperWarningShown = false
+    var settingsWallpaperWarningShown = false
     var assignments: [Edge: EdgeAction] = [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media]
     var cornerAssignments: [TrackpadCorner: CornerAction] = [
         .northWest: .showDesktop, .northEast: .off, .southWest: .volume, .southEast: .off
     ]
     var cornerApplications: [TrackpadCorner: String] = [:]
-    private var edgeButtons: [Edge: NSButton] = [:]
-    private var edgeWells: [Edge: NSView] = [:]
-    private var edgePrimaryIcons: [Edge: NSImageView] = [:]
-    private var edgePrimaryLabels: [Edge: NSTextField] = [:]
-    private var edgeSecondaryIcons: [Edge: NSImageView] = [:]
-    private var edgeSecondaryLabels: [Edge: NSTextField] = [:]
-    private var edgeSecondaryIconSizes: [Edge: (NSLayoutConstraint, NSLayoutConstraint)] = [:]
-    private var edgeRails: [Edge: ChipRailView] = [:]
-    private var cornerButtons: [TrackpadCorner: NSButton] = [:]
-    private var cornerWells: [TrackpadCorner: NSView] = [:]
-    private var cornerIcons: [TrackpadCorner: NSImageView] = [:]
-    private var cornerIconSizes: [TrackpadCorner: (NSLayoutConstraint, NSLayoutConstraint)] = [:]
-    private var cornerLabels: [TrackpadCorner: NSTextField] = [:]
-    private var cornerTapLabels: [TrackpadCorner: NSTextField] = [:]
+    var edgeButtons: [Edge: NSButton] = [:]
+    var edgeWells: [Edge: NSView] = [:]
+    var edgePrimaryIcons: [Edge: NSImageView] = [:]
+    var edgePrimaryLabels: [Edge: NSTextField] = [:]
+    var edgeSecondaryIcons: [Edge: NSImageView] = [:]
+    var edgeSecondaryLabels: [Edge: NSTextField] = [:]
+    var edgeSecondaryIconSizes: [Edge: (NSLayoutConstraint, NSLayoutConstraint)] = [:]
+    var edgeRails: [Edge: ChipRailView] = [:]
+    var cornerButtons: [TrackpadCorner: NSButton] = [:]
+    var cornerWells: [TrackpadCorner: NSView] = [:]
+    var cornerIcons: [TrackpadCorner: NSImageView] = [:]
+    var cornerIconSizes: [TrackpadCorner: (NSLayoutConstraint, NSLayoutConstraint)] = [:]
+    var cornerLabels: [TrackpadCorner: NSTextField] = [:]
+    var cornerTapLabels: [TrackpadCorner: NSTextField] = [:]
     var activePopover: NSPopover?
-    private var activeChip: NSView?
-    private var popoverEdge: Edge?
-    private var popoverCorner: TrackpadCorner?
-    private var pendingApplicationCorner: TrackpadCorner?
+    var activeChip: NSView?
+    var popoverEdge: Edge?
+    var popoverCorner: TrackpadCorner?
+    var pendingApplicationCorner: TrackpadCorner?
     var content: NSView!
     private var navButtons: [String: NSButton] = [:]
     private let pointerMonitor = PointerEdgeMonitor()
@@ -57,11 +57,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var usingPointerFallback = false
     var typingGuardEnabled = true
     private var requiresInputMonitoring = false
-    private var inputSettingsButton: NSButton!
-    private var accessibilityButton: NSButton!
-    private var accessibilityStatus: NSTextField?
-    private var inputMonitoringStatus: NSTextField?
-    private var launchAtLoginToggle: NSControl?
+    var inputSettingsButton: NSButton!
+    var accessibilityButton: NSButton!
+    var accessibilityStatus: NSTextField?
+    var inputMonitoringStatus: NSTextField?
+    var launchAtLoginToggle: NSControl?
     var currentBrightness = 0.5
     var currentVolume = 0.5
     var currentKeyboard = 0.5
@@ -86,19 +86,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var editSession: EditSession?
     var inputSuspendedForBlacklist = false
     var edgeMultipliers: [Edge: Double] = [:]
-    private var edgeSensReadouts: [Edge: NSTextField] = [:]
-    private var edgeSensDetails: [Edge: NSTextField] = [:]
-    private var invertStateLabels: [Edge: NSTextField] = [:]
-    private var invertExpanded = false
-    private var actionSensExpanded = false
-    private var invertDetailLabel: NSTextField?
+    var edgeSensReadouts: [Edge: NSTextField] = [:]
+    var edgeSensDetails: [Edge: NSTextField] = [:]
+    var invertStateLabels: [Edge: NSTextField] = [:]
+    var invertExpanded = false
+    var actionSensExpanded = false
+    var invertDetailLabel: NSTextField?
     var startInputOn = false
     var autoOffMinutes: Double = 0
     var lastGestureAt = Date()
     private var autoOffTimer: Timer?
-    private var autoOffButtons: [NSButton] = []
-    private var zoneReadouts: [Int: NSTextField] = [:]
-    private var contactOverlay: ContactOverlayView?
+    var autoOffButtons: [NSButton] = []
+    var zoneReadouts: [Int: NSTextField] = [:]
+    var contactOverlay: ContactOverlayView?
     /// True while the real pointer is parked for a practice gesture.
     private var practiceCursorFrozen = false
     /// Name of the surface that last toggled practice ("Practice mode" on
@@ -120,23 +120,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             && !inputEnabled && !usingPointerFallback
     }
 
-    private var practiceCaptionText: String {
+    var practiceCaptionText: String {
         practiceSessionActive
             ? "Practice mode · live touch · Esc to exit"
             : "\(practiceSourceName) · live touch"
     }
 
-    private var trackpadPresetsButton: NSButton?
-    private var cornerTapSingleButton: NSButton?
-    private var cornerTapDoubleButton: NSButton?
+    var trackpadPresetsButton: NSButton?
+    var cornerTapSingleButton: NSButton?
+    var cornerTapDoubleButton: NSButton?
     /// Per-edge configured payloads for the Open app / Paste Snippet actions.
     /// Global (like corner tap counts), not part of app profiles.
     var edgeApplications: [Edge: String] = [:]
     var edgeSnippets: [Edge: String] = [:]
     var secondaryAssignments: [Edge: SecondaryEdgeAction] = [:]
-    private var multipleSpacesButtons: [NSButton] = []
-    private var activationButtons: [NSButton] = []
-    private var pendingApplicationEdge: Edge?
+    var multipleSpacesButtons: [NSButton] = []
+    var activationButtons: [NSButton] = []
+    var pendingApplicationEdge: Edge?
     /// Smoothed along-edge swipe velocity per edge, for fast-flick boost.
     var edgeVelocities: [Edge: Double] = [:]
     var edgeLastDeltaAt: [Edge: Date] = [:]
@@ -157,17 +157,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var lastHapticLevels: [EdgeAction: Double] = [:]
     var lastHapticAt: [EdgeAction: TimeInterval] = [:]
     private let activationGate = ActivationGate()
-    private var activationDetailLabel: NSTextField?
-    private var activationKeyClearButton: NSButton?
-    private var currentOutputName: String?
+    var activationDetailLabel: NSTextField?
+    var activationKeyClearButton: NSButton?
+    var currentOutputName: String?
     var currentOutputSymbol = "speaker.wave.2.fill"
     /// Per-display brightness accumulators/persistence (external monitors).
     var displayLevels: [CGDirectDisplayID: Double] = [:]
-    private var welcomeSeen = false
+    var welcomeSeen = false
     var showingWelcome = false
-    private var demoOverlay: DemoOverlayView?
-    private var demoTimer: Timer?
-    private var demoProgress: Double = 0
+    var demoOverlay: DemoOverlayView?
+    var demoTimer: Timer?
+    var demoProgress: Double = 0
     var preZoomFrame: NSRect?
     var zoomedFrame: NSRect?
     var themedDialogPanel: NSPanel?
@@ -1002,1262 +1002,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     /// First-launch hero: the live diagram with an animated demo loop, so
     /// the very first thing a new user does is play with the trackpad map.
-    private func showWelcomePage() {
-        clearContent()
-        let eyebrowLabel = eyebrow("EDGEPILOT")
-        let titleLine1 = label("Your trackpad,", size: 40, color: Ink.primary, weight: .bold)
-        let titleLine2 = label("upgraded.", size: 40, color: Ink.accent, weight: .bold)
-        let tagline = label("Swipe the edges. Tap the corners. Everything happens under your fingers.",
-                            size: 15, color: Ink.muted)
-        let header = vertical([eyebrowLabel, titleLine1, titleLine2, tagline], spacing: 10)
-        header.alignment = .centerX
-        add(header, to: content, constraints: [
-            header.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            header.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 34),
-            header.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -34),
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 44)
-        ])
-
-        let diagram = makeTrackpadMap()
-        let diagramWidth = diagram.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -68)
-        diagramWidth.priority = NSLayoutConstraint.Priority(499)
-        add(diagram, to: content, constraints: [
-            diagram.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            diagram.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 34),
-            diagram.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -34),
-            diagram.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 26),
-            diagram.heightAnchor.constraint(equalToConstant: 458),
-            diagram.widthAnchor.constraint(lessThanOrEqualToConstant: 700),
-            diagramWidth
-        ])
-
-        if let surface = diagram.subviews.first(where: { $0 is GradientSurface }) {
-            let demo = DemoOverlayView()
-            demoOverlay = demo
-            add(demo, to: surface, constraints: [
-                demo.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
-                demo.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
-                demo.topAnchor.constraint(equalTo: surface.topAnchor),
-                demo.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
-            ])
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                demo.progress = 0.12
-            } else {
-                let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-                    guard let self, let demo = self.demoOverlay else { return }
-                    self.demoProgress = (self.demoProgress + (1.0 / 30) / 8)
-                        .truncatingRemainder(dividingBy: 1)
-                    demo.progress = self.demoProgress
-                }
-                RunLoop.main.add(timer, forMode: .common)
-                demoTimer = timer
-            }
-        }
-
-        let tryButton = pillButton(title: "Try practice mode", action: #selector(welcomeTryPractice), accent: true)
-        let exploreButton = pillButton(title: "Start exploring", action: #selector(welcomeDismiss))
-        let buttons = horizontal([tryButton, exploreButton], spacing: 12)
-        buttons.alignment = .centerY
-        add(buttons, to: content, constraints: [
-            buttons.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            buttons.topAnchor.constraint(equalTo: diagram.bottomAnchor, constant: 26)
-        ])
-
-        let hint = label("Double-tap ⌘ turns gestures on or off · Practice mode changes nothing on your Mac",
-                         size: 12, color: Ink.faint)
-        add(hint, to: content, constraints: [
-            hint.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            hint.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 14)
-        ])
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: hint.bottomAnchor, constant: 36).isActive = true
-    }
-
-    private func markWelcomeSeen() {
-        welcomeSeen = true
-        UserDefaults.standard.set(true, forKey: "edgePilotSeenWelcome")
-    }
-
-    @objc private func welcomeTryPractice() {
-        markWelcomeSeen()
-        showingWelcome = false
-        setPracticeMode(true)
-        openPage("Trackpad")
-        if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
-    }
-
-    @objc private func welcomeDismiss() {
-        markWelcomeSeen()
-        showingWelcome = false
-        openPage("Trackpad")
-        if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
-    }
-
-    @objc private func showWelcomeFromSettings() {
-        showingWelcome = true
-        showWelcomePage()
-    }
-
-    func showTrackpadPage() {
-        clearContent()
-        let title = label("Trackpad", size: 32, color: Ink.primary, weight: .bold)
-        let subtitle = label("Click a side or corner to change its action.", size: 13, color: Ink.muted)
-        let headerText = vertical([title, subtitle], spacing: 4)
-        add(headerText, to: content, constraints: [
-            headerText.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            headerText.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            headerText.topAnchor.constraint(equalTo: content.topAnchor, constant: 32)
-        ])
-        // A Save/Cancel session needs to say what it is writing to before the
-        // person changes anything. The badge mirrors the bar under the
-        // diagram, but sits at the top where the page identity is read.
-        if let edit = currentEditBar() {
-            let contextBadge = badge(edit.heading, tinted: true)
-            contextBadge.setAccessibilityLabel(edit.heading)
-            add(contextBadge, to: content, constraints: [
-                contextBadge.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-                contextBadge.topAnchor.constraint(equalTo: headerText.topAnchor, constant: 5)
-            ])
-        }
-
-        // The diagram is the editor. It stays centred and caps its width so
-        // the trackpad reads as one object rather than a stretched panel.
-        let map = makeTrackpadMap()
-        // Fill the page when it is narrow, but stay at 700 pt on wide windows.
-        // The fill priority must sit below NSLayoutPriorityWindowSizeStayPut
-        // (500), otherwise the 700 pt cap below becomes a hard maximum window
-        // width of 944 pt and full screen shows black bars on both sides.
-        let mapWidth = map.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -68)
-        mapWidth.priority = NSLayoutConstraint.Priority(499)
-        add(map, to: content, constraints: [
-            map.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            map.leadingAnchor.constraint(greaterThanOrEqualTo: content.leadingAnchor, constant: 34),
-            map.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -34),
-            map.topAnchor.constraint(equalTo: headerText.bottomAnchor, constant: 12),
-            map.heightAnchor.constraint(equalToConstant: 458),
-            map.widthAnchor.constraint(lessThanOrEqualToConstant: 700),
-            mapWidth
-        ])
-
-        // Status row right under the diagram, in the person's order:
-        // current preset, practice toggle, loaded app controls. The preset
-        // and app buttons are select-only popovers (no editing/creation
-        // sessions start here); practice is never more than one click away.
-        let practiceButton = pillButton(
-            title: practiceModeEnabled ? "Exit practice mode" : "Practice mode",
-            action: #selector(togglePracticeFromButton(_:)),
-            accent: practiceModeEnabled)
-        practiceButton.setAccessibilityLabel(practiceModeEnabled ? "Exit practice mode" : "Practice mode")
-        let presetName = currentPresetName()
-        let presetsButton = pillButton(title: "Preset: \(presetName)", action: #selector(showPresetMenu(_:)))
-        presetsButton.setAccessibilityLabel("Preset \(presetName), choose preset")
-        presetsButton.toolTip = "Choose a preset"
-        trackpadPresetsButton = presetsButton
-        // App choice on Trackpad is select-only (like Presets): it loads that
-        // app's controls immediately. Creating/editing app controls starts
-        // from the Apps page, which owns the Save/Cancel sessions.
-        let sessionApp: (bundleIdentifier: String, name: String)? = switch editSession?.target {
-        case .appProfile(let bundleIdentifier, let name, _): (bundleIdentifier, name)
-        default: nil
-        }
-        let currentAppName = sessionApp?.name
-            ?? activeProfileBundleIdentifier.flatMap { appProfiles[$0]?.applicationName } ?? "Default"
-        let currentBundleIdentifier = sessionApp?.bundleIdentifier ?? activeProfileBundleIdentifier
-        let appButton = pillButton(title: "App controls: \(currentAppName)", action: #selector(showAppPopover(_:)))
-        appButton.setAccessibilityLabel("Choose app controls, \(currentAppName)")
-        if let currentBundleIdentifier, gestureBlacklist.contains(currentBundleIdentifier) {
-            appButton.toolTip = "Gestures are disabled in \(currentAppName) — these controls won't run while it's in front"
-        } else {
-            appButton.toolTip = "Choose which app's controls are loaded"
-        }
-        let practiceRow = horizontal([presetsButton, practiceButton, appButton], spacing: 8)
-        // A gate is invisible until explained: say that practice is key-free
-        // and that real swipes need the key, right under the diagram.
-        let mapFooter: NSView
-        if let key = activationKeyName {
-            let note = label("Practice doesn't need the activation key (\(key)). Real swipes need it held.",
-                             size: 11, color: Ink.faint)
-            add(note, to: content, constraints: [
-                note.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-                note.topAnchor.constraint(equalTo: map.bottomAnchor, constant: 10)
-            ])
-            mapFooter = note
-        } else {
-            mapFooter = map
-        }
-        add(practiceRow, to: content, constraints: [
-            practiceRow.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            practiceRow.topAnchor.constraint(equalTo: mapFooter.bottomAnchor, constant: 10)
-        ])
-        let belowMap: NSView
-        if let edit = currentEditBar() {
-            let saveButton = pillButton(title: edit.saveTitle, action: #selector(saveEditSession), accent: true)
-            saveButton.setAccessibilityLabel(edit.saveTitle)
-            let cancelButton = pillButton(title: "Cancel", action: #selector(cancelEditSession))
-            cancelButton.setAccessibilityLabel("Cancel editing")
-            let bar = horizontal([
-                label(edit.heading, size: 11, color: Ink.muted, weight: .medium),
-                saveButton, cancelButton
-            ], spacing: 8)
-            add(bar, to: content, constraints: [
-                bar.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-                bar.topAnchor.constraint(equalTo: practiceRow.bottomAnchor, constant: 12)
-            ])
-            belowMap = bar
-        } else {
-            belowMap = practiceRow
-        }
-        let belowMapSpacing: CGFloat = 10
-
-        let toggles = makeToggleRow()
-        add(toggles, to: content, constraints: [
-            toggles.leadingAnchor.constraint(equalTo: map.leadingAnchor),
-            toggles.trailingAnchor.constraint(equalTo: map.trailingAnchor),
-            toggles.topAnchor.constraint(equalTo: belowMap.bottomAnchor, constant: belowMapSpacing),
-            toggles.heightAnchor.constraint(equalToConstant: 70)
-        ])
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: toggles.bottomAnchor, constant: 20).isActive = true
-    }
-
-    /// One pad with all eight targets. Clicking a target opens its action list
-    /// right at that spot, so the diagram is also the editor.
-    private func makeTrackpadMap() -> NSView {
-        let panel = card(radius: 16)
-        // Hover bubbles for diagram chips anchor to the surface inside
-        // this panel and appear centred in the band under it, between
-        // the surface border and this panel's bottom border.
-        panel.identifier = NSUserInterfaceItemIdentifier("trackpadMapPanel")
-        let cap = eyebrow("TRACKPAD")
-        add(cap, to: panel, constraints: [
-            cap.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 18),
-            cap.topAnchor.constraint(equalTo: panel.topAnchor, constant: 16)
-        ])
-
-        let surface = GradientSurface()
-        surface.layer?.cornerRadius = 18
-        surface.layer?.cornerCurve = .continuous
-        surface.layer?.borderWidth = 1
-        surface.layer?.borderColor = Ink.strokeStrong.cgColor
-        add(surface, to: panel, constraints: [
-            surface.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 28),
-            surface.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -28),
-            surface.topAnchor.constraint(equalTo: panel.topAnchor, constant: 46),
-            // Bottom band inside the outer border, between the surface and
-            // the panel edge: tall enough for a hover bubble to sit in.
-            surface.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -58)
-        ])
-
-        // Live finger dots in practice mode; below the chips added next.
-        let center = vertical([
-            symbol("hand.tap.fill", color: Ink.faint, size: 18),
-            label("Edges adjust · corners act", size: 10.5, color: Ink.faint, weight: .medium)
-        ], spacing: 8)
-        center.alignment = .centerX
-        add(center, to: surface, constraints: [
-            center.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
-            center.centerYAnchor.constraint(equalTo: surface.centerYAnchor)
-        ])
-
-        edgeButtons.removeAll()
-        edgeWells.removeAll()
-        edgePrimaryIcons.removeAll()
-        edgePrimaryLabels.removeAll()
-        edgeSecondaryIcons.removeAll()
-        edgeSecondaryLabels.removeAll()
-        edgeSecondaryIconSizes.removeAll()
-        edgeRails.removeAll()
-        cornerButtons.removeAll()
-        cornerWells.removeAll()
-        cornerIcons.removeAll()
-        cornerIconSizes.removeAll()
-        cornerLabels.removeAll()
-        cornerTapLabels.removeAll()
-
-        for edge in Edge.allCases {
-            let button = mapChip()
-            button.target = self
-            button.action = #selector(editEdge(_:))
-            button.identifier = NSUserInterfaceItemIdentifier(edge.rawValue)
-            button.title = ""
-            edgeButtons[edge] = button
-            add(button, to: surface, constraints: [
-                button.heightAnchor.constraint(equalToConstant: 72)
-            ])
-
-            // Three rows per chip, matching the corner tiles' language: an
-            // accent icon well with the swipe action, a live rail, then the
-            // Option/hold pairing behind a hairline. Everything stays visible,
-            // so an edge reads without opening its popover.
-            let well = NSView()
-            well.wantsLayer = true
-            well.layer?.backgroundColor = Ink.accent.withAlphaComponent(0.14).cgColor
-            well.layer?.cornerRadius = 6
-            well.layer?.cornerCurve = .continuous
-            well.translatesAutoresizingMaskIntoConstraints = false
-            well.widthAnchor.constraint(equalToConstant: 20).isActive = true
-            well.heightAnchor.constraint(equalToConstant: 20).isActive = true
-            edgeWells[edge] = well
-
-            let primaryIcon = NSImageView()
-            primaryIcon.imageScaling = .scaleProportionallyDown
-            primaryIcon.contentTintColor = Ink.accent
-            primaryIcon.translatesAutoresizingMaskIntoConstraints = false
-            primaryIcon.widthAnchor.constraint(equalToConstant: 12).isActive = true
-            primaryIcon.heightAnchor.constraint(equalToConstant: 12).isActive = true
-            edgePrimaryIcons[edge] = primaryIcon
-            add(primaryIcon, to: well, constraints: [
-                primaryIcon.centerXAnchor.constraint(equalTo: well.centerXAnchor),
-                primaryIcon.centerYAnchor.constraint(equalTo: well.centerYAnchor)
-            ])
-
-            let primaryLabel = NSTextField(labelWithString: "")
-            primaryLabel.font = Ink.type(12, .semibold)
-            primaryLabel.textColor = Ink.primary
-            primaryLabel.lineBreakMode = .byTruncatingTail
-            edgePrimaryLabels[edge] = primaryLabel
-
-            // The live rail: a level for continuous edges, steps for the app
-            // switcher. It sits on the same baseline on every chip, so the
-            // four edges line up even when one has nothing to fill.
-            let rail = ChipRailView()
-            rail.translatesAutoresizingMaskIntoConstraints = false
-            edgeRails[edge] = rail
-
-            let hairline = NSView()
-            hairline.wantsLayer = true
-            hairline.layer?.backgroundColor = Ink.stroke.withAlphaComponent(0.55).cgColor
-            hairline.translatesAutoresizingMaskIntoConstraints = false
-
-            // A one-character Option keycap replaces "Hold ·". The symbol
-            // frees roughly 24 pt, enough for real names on the narrow side
-            // chips without dropping the secondary action.
-            let keycap = NSView()
-            keycap.wantsLayer = true
-            keycap.layer?.backgroundColor = Ink.inset.cgColor
-            keycap.layer?.borderColor = Ink.stroke.cgColor
-            keycap.layer?.borderWidth = 1
-            keycap.layer?.cornerRadius = 4
-            keycap.translatesAutoresizingMaskIntoConstraints = false
-            keycap.widthAnchor.constraint(equalToConstant: 17).isActive = true
-            keycap.heightAnchor.constraint(equalToConstant: 15).isActive = true
-            let glyph = NSTextField(labelWithString: "⌥")
-            glyph.font = Ink.type(9.5, .semibold)
-            glyph.textColor = Ink.muted
-            glyph.alignment = .center
-            add(glyph, to: keycap, constraints: [
-                glyph.centerXAnchor.constraint(equalTo: keycap.centerXAnchor),
-                glyph.centerYAnchor.constraint(equalTo: keycap.centerYAnchor)
-            ])
-
-            let secondaryIcon = NSImageView()
-            secondaryIcon.imageScaling = .scaleProportionallyDown
-            secondaryIcon.contentTintColor = Ink.secondaryText
-            secondaryIcon.translatesAutoresizingMaskIntoConstraints = false
-            let secondaryWidth = secondaryIcon.widthAnchor.constraint(equalToConstant: 11)
-            let secondaryHeight = secondaryIcon.heightAnchor.constraint(equalToConstant: 11)
-            secondaryWidth.isActive = true
-            secondaryHeight.isActive = true
-            edgeSecondaryIcons[edge] = secondaryIcon
-            edgeSecondaryIconSizes[edge] = (secondaryWidth, secondaryHeight)
-
-            let secondaryLabel = NSTextField(labelWithString: "")
-            secondaryLabel.font = Ink.type(10, .medium)
-            secondaryLabel.textColor = Ink.secondaryText
-            secondaryLabel.lineBreakMode = .byTruncatingTail
-            edgeSecondaryLabels[edge] = secondaryLabel
-
-            let foot = horizontal([keycap, secondaryIcon, secondaryLabel], spacing: 5)
-
-            add(well, to: button, constraints: [
-                well.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 10),
-                well.topAnchor.constraint(equalTo: button.topAnchor, constant: 8)
-            ])
-            add(primaryLabel, to: button, constraints: [
-                primaryLabel.leadingAnchor.constraint(equalTo: well.trailingAnchor, constant: 7),
-                primaryLabel.centerYAnchor.constraint(equalTo: well.centerYAnchor),
-                primaryLabel.trailingAnchor.constraint(lessThanOrEqualTo: button.trailingAnchor, constant: -10)
-            ])
-            add(rail, to: button, constraints: [
-                rail.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 10),
-                rail.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -10),
-                rail.topAnchor.constraint(equalTo: well.bottomAnchor, constant: 6),
-                rail.heightAnchor.constraint(equalToConstant: 3)
-            ])
-            add(hairline, to: button, constraints: [
-                hairline.leadingAnchor.constraint(equalTo: button.leadingAnchor),
-                hairline.trailingAnchor.constraint(equalTo: button.trailingAnchor),
-                hairline.topAnchor.constraint(equalTo: rail.bottomAnchor, constant: 6),
-                hairline.heightAnchor.constraint(equalToConstant: 1)
-            ])
-            add(foot, to: button, constraints: [
-                foot.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 10),
-                foot.trailingAnchor.constraint(lessThanOrEqualTo: button.trailingAnchor, constant: -8),
-                foot.topAnchor.constraint(equalTo: hairline.bottomAnchor, constant: 5)
-            ])
-
-            switch edge {
-            case .top:
-                NSLayoutConstraint.activate([
-                    button.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
-                    button.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12),
-                    button.widthAnchor.constraint(equalToConstant: 210)
-                ])
-            case .bottom:
-                NSLayoutConstraint.activate([
-                    button.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
-                    button.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12),
-                    button.widthAnchor.constraint(equalToConstant: 210)
-                ])
-            case .left:
-                // 168 pt (not 150) so full primary names like
-                // "Screen brightness" fit instead of truncating.
-                NSLayoutConstraint.activate([
-                    button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 12),
-                    button.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
-                    button.widthAnchor.constraint(equalToConstant: 168)
-                ])
-            case .right:
-                NSLayoutConstraint.activate([
-                    button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -12),
-                    button.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
-                    button.widthAnchor.constraint(equalToConstant: 168)
-                ])
-            }
-        }
-
-        for corner in TrackpadCorner.allCases {
-            let button = mapChip()
-            button.target = self
-            button.action = #selector(editCorner(_:))
-            button.identifier = NSUserInterfaceItemIdentifier(corner.rawValue)
-            button.title = ""
-            cornerButtons[corner] = button
-            // Same height as an edge chip so the top and bottom rows close on
-            // the same lines; a little wider to give the label one line.
-            add(button, to: surface, constraints: [
-                button.widthAnchor.constraint(equalToConstant: 104),
-                button.heightAnchor.constraint(equalToConstant: 72)
-            ])
-
-            // A plain image-above-title button re-centres its whole cell per
-            // chip, so one- and two-line labels started at different heights.
-            // Fixed icon and label rows keep every corner on the same grid,
-            // and the accent well matches the edge chips' anatomy.
-            let well = NSView()
-            well.wantsLayer = true
-            well.layer?.backgroundColor = Ink.accent.withAlphaComponent(0.14).cgColor
-            well.layer?.cornerRadius = 6
-            well.layer?.cornerCurve = .continuous
-            well.translatesAutoresizingMaskIntoConstraints = false
-            well.widthAnchor.constraint(equalToConstant: 20).isActive = true
-            well.heightAnchor.constraint(equalToConstant: 20).isActive = true
-            cornerWells[corner] = well
-
-            let icon = NSImageView()
-            icon.imageScaling = .scaleProportionallyDown
-            icon.contentTintColor = Ink.accent
-            icon.translatesAutoresizingMaskIntoConstraints = false
-            let iconWidth = icon.widthAnchor.constraint(equalToConstant: 12)
-            let iconHeight = icon.heightAnchor.constraint(equalToConstant: 12)
-            iconWidth.isActive = true
-            iconHeight.isActive = true
-            cornerIcons[corner] = icon
-            cornerIconSizes[corner] = (iconWidth, iconHeight)
-            add(icon, to: well, constraints: [
-                icon.centerXAnchor.constraint(equalTo: well.centerXAnchor),
-                icon.centerYAnchor.constraint(equalTo: well.centerYAnchor)
-            ])
-
-            // Two fixed rows under the well: the action name, then the tap
-            // count in brackets as a quieter second line. Every corner is
-            // exactly two lines, so the four chips share one rhythm and the
-            // space under a one-word name is used instead of left empty.
-            // A long app name truncates on its single line (the full name
-            // stays in the tooltip) rather than wrapping to a third line.
-            let title = NSTextField(labelWithString: "")
-            title.font = Ink.type(12, .semibold)
-            title.textColor = Ink.primary
-            title.alignment = .center
-            title.maximumNumberOfLines = 1
-            title.lineBreakMode = .byTruncatingTail
-            title.cell?.wraps = false
-            title.cell?.usesSingleLineMode = true
-            cornerLabels[corner] = title
-
-            let taps = NSTextField(labelWithString: "")
-            taps.font = Ink.type(10, .medium)
-            taps.textColor = Ink.secondaryText
-            taps.alignment = .center
-            taps.maximumNumberOfLines = 1
-            cornerTapLabels[corner] = taps
-
-            add(well, to: button, constraints: [
-                well.centerXAnchor.constraint(equalTo: button.centerXAnchor),
-                well.topAnchor.constraint(equalTo: button.topAnchor, constant: 8)
-            ])
-            add(title, to: button, constraints: [
-                title.centerXAnchor.constraint(equalTo: button.centerXAnchor),
-                title.topAnchor.constraint(equalTo: well.bottomAnchor, constant: 6),
-                title.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 6),
-                title.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -6)
-            ])
-            add(taps, to: button, constraints: [
-                taps.centerXAnchor.constraint(equalTo: button.centerXAnchor),
-                taps.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2),
-                taps.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 6),
-                taps.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -6)
-            ])
-
-            switch corner {
-            case .northWest:
-                NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 12), button.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12)])
-            case .northEast:
-                NSLayoutConstraint.activate([button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -12), button.topAnchor.constraint(equalTo: surface.topAnchor, constant: 12)])
-            case .southWest:
-                NSLayoutConstraint.activate([button.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 12), button.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12)])
-            case .southEast:
-                NSLayoutConstraint.activate([button.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -12), button.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -12)])
-            }
-        }
-        // Live finger dots in practice mode, on top of the chips so edge
-        // and corner positions stay visible where the chips sit.
-        let overlay = ContactOverlayView()
-        overlay.captionText = practiceCaptionText
-        overlay.isHidden = !practiceModeEnabled || showingWelcome
-        contactOverlay = overlay
-        add(overlay, to: surface, constraints: [
-            overlay.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
-            overlay.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
-            overlay.topAnchor.constraint(equalTo: surface.topAnchor),
-            overlay.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
-        ])
-
-        refreshTrackpad()
-        return panel
-    }
-
-    private func mapChip() -> NSButton {
-        let button = HoverButton(title: "", target: nil, action: nil)
-        button.firstClickActivatesOnly = true
-        button.isBordered = false
-        button.wantsLayer = true
-        button.layer?.backgroundColor = Ink.chip.cgColor
-        button.layer?.cornerRadius = 11
-        button.layer?.cornerCurve = .continuous
-        button.layer?.borderWidth = 1
-        button.layer?.borderColor = Ink.stroke.cgColor
-        button.contentTintColor = Ink.primary
-        button.focusRingType = .exterior
-        button.imageScaling = .scaleProportionallyDown
-        return button
-    }
-
-    func refreshTrackpad() {
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        let smallConfig = NSImage.SymbolConfiguration(pointSize: 9, weight: .medium)
-        for (edge, button) in edgeButtons {
-            let action = assignments[edge] ?? .off
-            let secondary = effectiveSecondary(for: edge)
-            edgePrimaryIcons[edge]?.image = NSImage(systemSymbolName: action.symbol,
-                                                   accessibilityDescription: action.rawValue)?
-                .withSymbolConfiguration(config)
-            edgePrimaryLabels[edge]?.stringValue = action.shortLabel
-            edgePrimaryIcons[edge]?.contentTintColor = action == .off ? Ink.faint : Ink.accent
-            edgeWells[edge]?.layer?.backgroundColor =
-                (action == .off ? Ink.inset : Ink.accent.withAlphaComponent(0.14)).cgColor
-
-            // Open App shows the chosen app's icon and name so the hold row
-            // says which app will actually open.
-            let appPath = edgeApplications[edge]
-            let appName = appPath.map { Self.applicationName(for: $0) }
-            let opensApp = secondary == .openApp && appName != nil
-            if opensApp, let appPath {
-                edgeSecondaryIcons[edge]?.image = NSWorkspace.shared.icon(forFile: appPath)
-                edgeSecondaryIcons[edge]?.contentTintColor = nil
-                // A real app icon carries its own artwork and reads smaller
-                // than a monochrome glyph at the same size, so it gets a
-                // little more room in the foot row.
-                if let sizes = edgeSecondaryIconSizes[edge] {
-                    sizes.0.constant = 16
-                    sizes.1.constant = 16
-                }
-            } else {
-                edgeSecondaryIcons[edge]?.image = NSImage(systemSymbolName: secondary.symbol,
-                                                         accessibilityDescription: secondary.rawValue)?
-                    .withSymbolConfiguration(smallConfig)
-                edgeSecondaryIcons[edge]?.contentTintColor = Ink.secondaryText
-                if let sizes = edgeSecondaryIconSizes[edge] {
-                    sizes.0.constant = 11
-                    sizes.1.constant = 11
-                }
-            }
-            let holdName = opensApp ? (appName ?? "App") : secondary.shortLabel
-            // The keycap already says "hold"; the row itself carries the
-            // action name, so the secondary stays readable at a glance.
-            edgeSecondaryLabels[edge]?.stringValue = holdName
-
-            // The bubble spells the gesture out in full, symbol included,
-            // so the secondary action is unambiguous without the diagram's
-            // keycap row in view. An Off secondary has no hold action to
-            // spell out, so the clause is dropped entirely.
-            let holdSpoken = opensApp ? "Open \(appName ?? "app")" : secondary.rawValue
-            button.toolTip = secondary == .off
-                ? "\(edge.rawValue) — \(action.rawValue). Click to change."
-                : "\(edge.rawValue) — \(action.rawValue). Hold ⌥ for \(holdSpoken). Click to change."
-            button.setAccessibilityLabel("\(edge.rawValue), \(action.rawValue), hold for \(holdName)")
-        }
-        for (corner, button) in cornerButtons {
-            let action = cornerAssignments[corner] ?? .off
-            let appPath = cornerApplications[corner]
-            let appName = appPath.map { Self.applicationName(for: $0) }
-            let isApplication = action == .application && appName != nil
-            if isApplication, let appPath {
-                cornerIcons[corner]?.image = NSWorkspace.shared.icon(forFile: appPath)
-                cornerIcons[corner]?.contentTintColor = nil
-                // Fill the well and then some: app artwork already has its
-                // own tile, and the glyph inside it is only part of the
-                // tile, so it needs to overflow the well to read at a
-                // comparable size to the symbol icons.
-                if let sizes = cornerIconSizes[corner] {
-                    sizes.0.constant = 26
-                    sizes.1.constant = 26
-                }
-            } else {
-                cornerIcons[corner]?.image = NSImage(systemSymbolName: action.symbol,
-                                                     accessibilityDescription: action.title)?
-                    .withSymbolConfiguration(config)
-                cornerIcons[corner]?.contentTintColor = action == .off ? Ink.faint : Ink.accent
-                if let sizes = cornerIconSizes[corner] {
-                    sizes.0.constant = 12
-                    sizes.1.constant = 12
-                }
-            }
-            cornerWells[corner]?.layer?.backgroundColor =
-                (action == .off ? Ink.inset : Ink.accent.withAlphaComponent(0.14)).cgColor
-            let required = cornerTapCounts[corner] ?? 2
-            let baseLabel = isApplication ? (appName ?? action.mapLabel) : action.mapLabel
-            cornerLabels[corner]?.stringValue = baseLabel
-            cornerTapLabels[corner]?.stringValue = "(×\(required))"
-            let spoken = isApplication ? "Open \(appName ?? "app")" : action.title
-            let tapText = required == 1 ? "Single tap" : "Double tap"
-            // Every corner uses this one format; for an app corner the
-            // subject is the app's full name, spelled out even when the
-            // chip label truncates it.
-            let subject = isApplication ? (appName ?? "App") : action.title
-            button.toolTip = "\(subject) — \(corner.rawValue) corner, \(tapText.lowercased()). Click to change."
-            button.setAccessibilityLabel("\(corner.rawValue), \(spoken)")
-        }
-        refreshChipMeters()
-        // Keep the status-row preset label honest after manual chip edits:
-        // it always names the last selected scheme, never "Custom".
-        if let button = trackpadPresetsButton {
-            let newTitle = "Preset: \(currentPresetName())"
-            button.title = newTitle
-            button.setAccessibilityLabel("Preset \(currentPresetName()), choose preset")
-            for constraint in button.constraints where constraint.firstAttribute == .width {
-                button.removeConstraint(constraint)
-            }
-            if let font = button.font {
-                let textWidth = (newTitle as NSString).size(withAttributes: [.font: font]).width
-                button.widthAnchor.constraint(equalToConstant: ceil(textWidth) + 24).isActive = true
-            }
-        }
-    }
-
-    /// Live levels for the chip rails. Assignment changes, swipes and app
-    /// switcher steps all call this, so the rail under a chip never shows a
-    /// stale value or a half-drawn bar.
-    func refreshChipMeters() {
-        for (edge, rail) in edgeRails {
-            switch assignments[edge] ?? .off {
-            case .brightness:
-                // Practice mode previews levels without touching the hardware;
-                // the chip must show what the rehearsal is doing.
-                rail.style = .meter(previewBrightness ?? currentBrightness)
-            case .volume:
-                rail.style = .meter(previewVolume ?? currentVolume)
-            case .keyboard:
-                rail.style = .meter(previewKeyboard ?? currentKeyboard)
-            case .appSwitcher:
-                // Steps taken in this session light the pips from the left;
-                // the rail resets on lift. It stops at seven pips, which is
-                // only the rail's shape — the system switcher shows the real
-                // selection, so the rail never claims a total.
-                let steps = appSwitcher.isActive ? min(7, abs(appSwitcher.netSteps)) : 0
-                rail.style = .steps(steps)
-            case .media, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .off:
-                rail.style = .meter(0)
-            }
-        }
-    }
-
-    @objc private func editEdge(_ sender: NSButton) {
-        guard let raw = sender.identifier?.rawValue, let edge = Edge(rawValue: raw) else { return }
-        popoverCorner = nil
-        popoverEdge = edge
-        let rows = EdgeAction.allCases.enumerated().compactMap { index, action -> NSView? in
-            guard action.isAvailable(on: edge) else { return nil }
-            let title: String
-            if action == .snippet, let text = edgeSnippets[edge], !text.isEmpty {
-                let preview = String(text.prefix(18))
-                title = "Snippet · \(preview)\(text.count > 18 ? "…" : "")"
-            } else if action == .snippet {
-                title = "Paste Snippet…"
-            } else {
-                title = action.rawValue
-            }
-            return popoverRow(symbol: action.symbol,
-                              title: title,
-                              selected: assignments[edge] == action,
-                              action: #selector(chooseEdgeAction(_:)),
-                              tag: index)
-        }
-        // Primary section heading, matching the secondary one below so both
-        // halves of the edge popover read as labelled sections.
-        let primaryHeader = NSView()
-        primaryHeader.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        let primaryCaption = eyebrow("PRIMARY")
-        add(primaryCaption, to: primaryHeader, constraints: [
-            primaryCaption.leadingAnchor.constraint(equalTo: primaryHeader.leadingAnchor, constant: 10),
-            primaryCaption.centerYAnchor.constraint(equalTo: primaryHeader.centerYAnchor)
-        ])
-        // Secondary section: Option-held (or held-still) input on this edge
-        // runs the chosen secondary instead of the primary adjustment.
-        var rowsWithSecondary: [NSView] = [primaryHeader]
-        rowsWithSecondary.append(contentsOf: rows)
-        let secondaryHeader = NSView()
-        secondaryHeader.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        let secondaryCaption = eyebrow("SECONDARY (OPTION / HOLD)")
-        add(secondaryCaption, to: secondaryHeader, constraints: [
-            secondaryCaption.leadingAnchor.constraint(equalTo: secondaryHeader.leadingAnchor, constant: 10),
-            secondaryCaption.centerYAnchor.constraint(equalTo: secondaryHeader.centerYAnchor)
-        ])
-        rowsWithSecondary.append(secondaryHeader)
-        rowsWithSecondary.append(popoverRow(
-            symbol: "keyboard",
-            title: "Secondary: \(effectiveSecondary(for: edge).rawValue) ›",
-            selected: false,
-            action: #selector(showSecondaryPopover(_:)), tag: 0))
-        presentPopover(rows: rowsWithSecondary, anchor: sender, preferredEdge: preferredPopoverEdge(for: edge))
-    }
-
-    @objc private func editCorner(_ sender: NSButton) {
-        guard let raw = sender.identifier?.rawValue,
-              let corner = TrackpadCorner.allCases.first(where: { $0.rawValue == raw }) else { return }
-        popoverEdge = nil
-        popoverCorner = corner
-        // Tap count first, as a segmented choice: it decides how this corner
-        // fires at all (one quick touch vs two), so it sits above the
-        // action list it applies to.
-        let requiredTaps = cornerTapCounts[corner] ?? 2
-        let tapHeader = NSView()
-        tapHeader.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        let tapCaption = eyebrow("TAPS REQUIRED")
-        add(tapCaption, to: tapHeader, constraints: [
-            tapCaption.leadingAnchor.constraint(equalTo: tapHeader.leadingAnchor, constant: 10),
-            tapCaption.centerYAnchor.constraint(equalTo: tapHeader.centerYAnchor)
-        ])
-        func tapSegment(title: String, tag: Int, selected: Bool) -> NSButton {
-            let button = NSButton(title: title, target: self, action: #selector(chooseCornerTapCount(_:)))
-            button.tag = tag
-            button.isBordered = false
-            button.focusRingType = .exterior
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 7
-            button.layer?.cornerCurve = .continuous
-            button.layer?.borderWidth = 1
-            button.layer?.borderColor = Ink.stroke.cgColor
-            button.layer?.backgroundColor = (selected ? Ink.accent : Ink.raised).cgColor
-            button.font = Ink.type(11.5, .medium)
-            button.contentTintColor = selected ? Ink.onAccent : Ink.primary
-            button.setAccessibilityLabel(title)
-            return button
-        }
-        let segmentRow = NSView()
-        segmentRow.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        let singleTapButton = tapSegment(title: "Single tap", tag: 1, selected: requiredTaps == 1)
-        let doubleTapButton = tapSegment(title: "Double tap", tag: 2, selected: requiredTaps == 2)
-        cornerTapSingleButton = singleTapButton
-        cornerTapDoubleButton = doubleTapButton
-        add(singleTapButton, to: segmentRow, constraints: [
-            singleTapButton.leadingAnchor.constraint(equalTo: segmentRow.leadingAnchor, constant: 10),
-            singleTapButton.topAnchor.constraint(equalTo: segmentRow.topAnchor, constant: 2),
-            singleTapButton.bottomAnchor.constraint(equalTo: segmentRow.bottomAnchor, constant: -2)
-        ])
-        add(doubleTapButton, to: segmentRow, constraints: [
-            doubleTapButton.trailingAnchor.constraint(equalTo: segmentRow.trailingAnchor, constant: -10),
-            doubleTapButton.topAnchor.constraint(equalTo: segmentRow.topAnchor, constant: 2),
-            doubleTapButton.bottomAnchor.constraint(equalTo: segmentRow.bottomAnchor, constant: -2),
-            doubleTapButton.widthAnchor.constraint(equalTo: singleTapButton.widthAnchor),
-            doubleTapButton.leadingAnchor.constraint(equalTo: singleTapButton.trailingAnchor, constant: 8)
-        ])
-        // Actions heading under the tap-count choice, in the same style as
-        // TAPS REQUIRED above it, so the list that follows is labelled.
-        let actionsHeader = NSView()
-        actionsHeader.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        let actionsCaption = eyebrow("ACTIONS")
-        add(actionsCaption, to: actionsHeader, constraints: [
-            actionsCaption.leadingAnchor.constraint(equalTo: actionsHeader.leadingAnchor, constant: 10),
-            actionsCaption.centerYAnchor.constraint(equalTo: actionsHeader.centerYAnchor)
-        ])
-        var rows: [NSView] = [tapHeader, segmentRow, actionsHeader]
-        rows.append(contentsOf: CornerAction.allCases.enumerated().map { index, action in
-            let title: String
-            if action == .application, let path = cornerApplications[corner] {
-                title = "Open app · \(Self.applicationName(for: path))"
-            } else if action == .application {
-                title = "Open app…"
-            } else {
-                title = action.title
-            }
-            return popoverRow(symbol: action.symbol,
-                              title: title,
-                              selected: cornerAssignments[corner] == action,
-                              action: #selector(chooseCornerAction(_:)),
-                              tag: index)
-        })
-        presentPopover(rows: rows, anchor: sender, preferredEdge: preferredPopoverEdge(for: corner))
-    }
-
-    /// Popover rows are plain, full-width click targets with the current
-    /// assignment marked so the diagram never needs a separate list.
-    func popoverRow(symbol name: String, title: String, selected: Bool,
-                            icon: NSImage? = nil, action: Selector, tag: Int) -> NSView {
-        let row = NSView()
-        row.wantsLayer = true
-        row.layer?.cornerRadius = 7
-        row.layer?.cornerCurve = .continuous
-        row.layer?.backgroundColor = selected
-            ? Ink.accent.withAlphaComponent(0.13).cgColor
-            : NSColor.clear.cgColor
-        row.heightAnchor.constraint(equalToConstant: 32).isActive = true
-
-        let iconView: NSImageView
-        if let icon {
-            let view = NSImageView(image: icon)
-            view.imageScaling = .scaleProportionallyDown
-            // App icons are multicolour; tinting would flatten them.
-            view.contentTintColor = nil
-            view.widthAnchor.constraint(equalToConstant: 18).isActive = true
-            view.heightAnchor.constraint(equalToConstant: 18).isActive = true
-            iconView = view
-        } else {
-            iconView = symbol(name, color: selected ? Ink.accent : Ink.muted, size: 12)
-        }
-        let titleField = label(title, size: 12,
-                               color: selected ? Ink.accent : Ink.primary,
-                               weight: selected ? .semibold : .regular)
-        let check = symbol("checkmark", color: Ink.accent, size: 11)
-        check.isHidden = !selected
-        let line = horizontal([iconView, titleField, spacer(), check], spacing: 9)
-        add(line, to: row, constraints: [
-            line.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 10),
-            line.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -10),
-            line.centerYAnchor.constraint(equalTo: row.centerYAnchor)
-        ])
-
-        let button = NSButton(title: "", target: self, action: action)
-        button.tag = tag
-        button.isBordered = false
-        button.focusRingType = .exterior
-        button.toolTip = title
-        button.setAccessibilityLabel(title)
-        add(button, to: row, constraints: [
-            button.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            button.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-            button.topAnchor.constraint(equalTo: row.topAnchor),
-            button.bottomAnchor.constraint(equalTo: row.bottomAnchor)
-        ])
-        return row
-    }
-
-    func presentPopover(rows: [NSView], anchor: NSView, preferredEdge: NSRectEdge,
-                                highlightsAnchor: Bool = true) {
-        HoverButton.setTipsSuppressed(true)
-        activePopover?.performClose(nil)
-        activePopover = nil
-        highlightChip(nil)
-
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.appearance = NSAppearance(named: AppTheme.current.appearance)
-        popover.delegate = self
-        // 30 pt rows: at 34 the 9-row edge list anchored below the top
-        // chip spilled past the panel's bottom border over the
-        // activation-key note underneath.
-        popover.contentSize = NSSize(width: 246, height: CGFloat(rows.count) * 30 + 16)
-
-        let container = NSView(frame: NSRect(origin: .zero, size: popover.contentSize))
-        let stack = NSStackView(views: rows)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 2
-        add(stack, to: container, constraints: [
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -8),
-            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -8)
-        ])
-        for row in rows {
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-        let controller = NSViewController()
-        controller.view = container
-        popover.contentViewController = controller
-
-        activePopover = popover
-        if highlightsAnchor { highlightChip(anchor) }
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: preferredEdge)
-    }
-
-    func highlightChip(_ chip: NSView?) {
-        activeChip?.layer?.backgroundColor = Ink.chip.cgColor
-        activeChip?.layer?.borderColor = Ink.stroke.cgColor
-        activeChip?.layer?.borderWidth = 1
-        chip?.layer?.backgroundColor = Ink.accent.withAlphaComponent(0.13).cgColor
-        chip?.layer?.borderColor = Ink.accent.cgColor
-        chip?.layer?.borderWidth = 1.5
-        activeChip = chip
-    }
-
-    private func preferredPopoverEdge(for edge: Edge) -> NSRectEdge {
-        switch edge {
-        case .top: .maxY
-        case .bottom: .minY
-        case .left: .maxX
-        case .right: .minX
-        }
-    }
-
-    private func preferredPopoverEdge(for corner: TrackpadCorner) -> NSRectEdge {
-        switch corner {
-        case .northWest, .northEast: .minY
-        case .southWest, .southEast: .maxY
-        }
-    }
-
-    @objc private func chooseEdgeAction(_ sender: NSButton) {
-        guard let edge = popoverEdge, EdgeAction.allCases.indices.contains(sender.tag) else { return }
-        let action = EdgeAction.allCases[sender.tag]
-        if action == .snippet {
-            guard let typed = promptThemedText(title: "Snippet for \(edge.rawValue)",
-                                               message: "Text this edge pastes when swiped.",
-                                               placeholder: "Text to paste"),
-                  !typed.isEmpty else { return }
-            edgeSnippets[edge] = typed
-            assignments[edge] = .snippet
-            persistEdgeExtras()
-            persistCurrentSettings()
-            refreshTrackpad()
-            activePopover?.performClose(nil)
-            return
-        }
-        assignments[edge] = action
-        persistCurrentSettings()
-        refreshTrackpad()
-        activePopover?.performClose(nil)
-    }
-
-    @objc private func showSecondaryPopover(_ sender: NSButton) {
-        guard let edge = popoverEdge else { return }
-        let current = effectiveSecondary(for: edge)
-        var rows: [NSView] = [
-            popoverRow(symbol: "arrow.left", title: "Back to edge actions",
-                       selected: false, action: #selector(goBackToEdgeActions(_:)), tag: 1000)
-        ]
-        rows.append(contentsOf: SecondaryEdgeAction.allCases.enumerated().map { index, action in
-            let title: String
-            var icon: NSImage?
-            if action == .openApp, let path = edgeApplications[edge] {
-                title = "Open App · \(Self.applicationName(for: path))"
-                // Match the corner tiles: show the chosen app's own icon.
-                icon = NSWorkspace.shared.icon(forFile: path)
-            } else if action == .openApp {
-                title = "Open App…"
-            } else if action == .pasteSnippet, let text = edgeSnippets[edge], !text.isEmpty {
-                let preview = String(text.prefix(18))
-                title = "Snippet · \(preview)\(text.count > 18 ? "…" : "")"
-            } else if action == .pasteSnippet {
-                title = "Paste Snippet…"
-            } else {
-                title = action.rawValue
-            }
-            return popoverRow(symbol: action.symbol, title: title,
-                              selected: action == current, icon: icon,
-                              action: #selector(chooseSecondaryAction(_:)), tag: index)
-        })
-        // Anchor to the edge chip, not the tapped row: presenting closes the
-        // main popover (and its rows) before the submenu appears.
-        guard let chip = edgeButtons[edge] else { return }
-        presentPopover(rows: rows, anchor: chip, preferredEdge: preferredPopoverEdge(for: edge))
-    }
-
-    @objc private func goBackToEdgeActions(_ sender: NSButton) {
-        guard let edge = popoverEdge, let chip = edgeButtons[edge] else { return }
-        editEdge(chip)
-    }
-
-    @objc private func chooseSecondaryAction(_ sender: NSButton) {
-        guard let edge = popoverEdge,
-              SecondaryEdgeAction.allCases.indices.contains(sender.tag) else { return }
-        let action = SecondaryEdgeAction.allCases[sender.tag]
-        // Choosing an app is a two-step action, like the corners: pick
-        // "Open App", then pick the app. Keeping the old choice if the menu
-        // is dismissed avoids a half-configured edge.
-        if action == .openApp {
-            showEdgeApplicationMenu(for: edge)
-            return
-        }
-        // Paste Snippet is two-step like Open App: prompt for the text,
-        // then store it as this edge's secondary.
-        if action == .pasteSnippet {
-            guard let typed = promptThemedText(title: "Snippet for \(edge.rawValue)",
-                                               message: "Text this edge pastes when Option is held during the swipe, or while held still on the edge.",
-                                               placeholder: "Text to paste"),
-                  !typed.isEmpty else { return }
-            edgeSnippets[edge] = typed
-            secondaryAssignments[edge] = .pasteSnippet
-            persistEdgeExtras()
-            persistSecondaryAssignments()
-            refreshTrackpad()
-            activePopover?.performClose(nil)
-            return
-        }
-        secondaryAssignments[edge] = action
-        persistSecondaryAssignments()
-        refreshTrackpad()
-        activePopover?.performClose(nil)
-    }
-
-    private func showEdgeApplicationMenu(for edge: Edge) {
-        pendingApplicationEdge = edge
-        let selected = edgeApplications[edge].map { URL(fileURLWithPath: $0).standardizedFileURL.path }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for app in installedApplications() {
-            let item = NSMenuItem(title: app.name,
-                                  action: #selector(chooseEdgeApplication(_:)),
-                                  keyEquivalent: "")
-            item.target = self
-            item.representedObject = app.url.path
-            item.image = NSWorkspace.shared.icon(forFile: app.url.path)
-            item.state = URL(fileURLWithPath: app.url.path).standardizedFileURL.path == selected ? .on : .off
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        let other = NSMenuItem(title: "Choose Other…",
-                               action: #selector(chooseEdgeApplicationOther(_:)),
-                               keyEquivalent: "")
-        other.target = self
-        menu.addItem(other)
-
-        activePopover?.performClose(nil)
-        guard let anchor = edgeButtons[edge] else { return }
-        menu.popUp(positioning: nil,
-                   at: NSPoint(x: 8, y: anchor.bounds.height + 6),
-                   in: anchor)
-    }
-
-    @objc private func chooseEdgeApplication(_ sender: NSMenuItem) {
-        guard let edge = pendingApplicationEdge,
-              let path = sender.representedObject as? String else { return }
-        pendingApplicationEdge = nil
-        assignEdgeApplication(path, to: edge)
-    }
-
-    @objc private func chooseEdgeApplicationOther(_ sender: NSMenuItem) {
-        guard let edge = pendingApplicationEdge else { return }
-        pendingApplicationEdge = nil
-        let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsOtherFileTypes = false
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose App"
-        panel.message = "Choose the app this edge should open."
-        guard NSApp.runModal(for: panel) == .OK, let url = panel.url else { return }
-        assignEdgeApplication(url.path, to: edge)
-    }
-
-    private func assignEdgeApplication(_ path: String, to edge: Edge) {
-        edgeApplications[edge] = path
-        secondaryAssignments[edge] = .openApp
-        persistEdgeExtras()
-        persistSecondaryAssignments()
-        refreshTrackpad()
-        Log.lifecycle("Edge \(edge.rawValue) secondary opens \(path)")
-    }
-
-    @objc private func chooseCornerAction(_ sender: NSButton) {
-        guard let corner = popoverCorner, CornerAction.allCases.indices.contains(sender.tag) else { return }
-        let action = CornerAction.allCases[sender.tag]
-        // Choosing an app is a two-step action: pick "Open app", then pick the
-        // app from a menu. Keep the previous action when the menu is dismissed.
-        if action == .application {
-            showApplicationMenu(for: corner)
-            return
-        }
-        cornerAssignments[corner] = action
-        separateTrackActions(assigned: action, to: corner)
-        persistCurrentSettings()
-        refreshTrackpad()
-        activePopover?.performClose(nil)
-    }
-
-    @objc private func chooseCornerTapCount(_ sender: NSButton) {
-        guard let corner = popoverCorner else { return }
-        cornerTapCounts[corner] = sender.tag
-        rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
-        UserDefaults.standard.set(
-            Dictionary(uniqueKeysWithValues: cornerTapCounts.map { ($0.key.rawValue, $0.value) }),
-            forKey: "edgePilotCornerTapCounts")
-        Log.lifecycle("\(corner.rawValue) corner fires on \(sender.tag) tap(s)")
-        // Keep the popover open: tap count is a modifier for the action
-        // chosen next, not a final selection. Restyle the segments and the
-        // diagram badge in place so the change is visible immediately.
-        if let single = cornerTapSingleButton {
-            let selected = sender.tag == 1
-            single.layer?.backgroundColor = (selected ? Ink.accent : Ink.raised).cgColor
-            single.contentTintColor = selected ? Ink.onAccent : Ink.primary
-        }
-        if let double = cornerTapDoubleButton {
-            let selected = sender.tag == 2
-            double.layer?.backgroundColor = (selected ? Ink.accent : Ink.raised).cgColor
-            double.contentTintColor = selected ? Ink.onAccent : Ink.primary
-        }
-        refreshTrackpad()
-    }
-
-    /// Next and Previous must sit on opposite sides of the trackpad. When the
-    /// newly assigned track action lands on the same side as its sibling, move
-    /// the sibling to the mirrored corner and swap with anything already there.
-    private func separateTrackActions(assigned action: CornerAction, to corner: TrackpadCorner) {
-        guard let sibling = action.trackSibling,
-              let siblingCorner = cornerAssignments.first(where: { $0.value == sibling })?.key,
-              siblingCorner.isLeft == corner.isLeft else { return }
-        let destination = siblingCorner.mirrored
-        let displaced = cornerAssignments[destination] ?? .off
-        cornerAssignments[destination] = sibling
-        cornerAssignments[siblingCorner] = displaced
-        inputStatus.stringValue = "Moved \(sibling.title) to \(destination.rawValue.lowercased())"
-    }
-
-    private func showApplicationMenu(for corner: TrackpadCorner) {
-        pendingApplicationCorner = corner
-        let selected = cornerApplications[corner].map { URL(fileURLWithPath: $0).standardizedFileURL.path }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for app in installedApplications() {
-            let item = NSMenuItem(title: app.name,
-                                  action: #selector(chooseCornerApplication(_:)),
-                                  keyEquivalent: "")
-            item.target = self
-            item.representedObject = app.url.path
-            item.image = NSWorkspace.shared.icon(forFile: app.url.path)
-            item.state = URL(fileURLWithPath: app.url.path).standardizedFileURL.path == selected ? .on : .off
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
-        let other = NSMenuItem(title: "Choose Other…",
-                               action: #selector(chooseCornerApplicationOther(_:)),
-                               keyEquivalent: "")
-        other.target = self
-        menu.addItem(other)
-
-        activePopover?.performClose(nil)
-        guard let anchor = cornerButtons[corner] else { return }
-        menu.popUp(positioning: nil,
-                   at: NSPoint(x: 8, y: anchor.bounds.height + 6),
-                   in: anchor)
-    }
-
-    @objc private func chooseCornerApplication(_ sender: NSMenuItem) {
-        guard let corner = pendingApplicationCorner,
-              let path = sender.representedObject as? String else { return }
-        pendingApplicationCorner = nil
-        assignApplication(path, to: corner)
-    }
-
-    @objc private func chooseCornerApplicationOther(_ sender: NSMenuItem) {
-        guard let corner = pendingApplicationCorner else { return }
-        pendingApplicationCorner = nil
-        let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsOtherFileTypes = false
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose App"
-        panel.message = "Choose the app this corner should open."
-        guard NSApp.runModal(for: panel) == .OK, let url = panel.url else { return }
-        assignApplication(url.path, to: corner)
-    }
-
-    private func assignApplication(_ path: String, to corner: TrackpadCorner) {
-        cornerApplications[corner] = path
-        cornerAssignments[corner] = .application
-        persistCurrentSettings()
-        refreshTrackpad()
-        Log.lifecycle("Corner \(corner.rawValue) opens \(path)")
-    }
-
-    /// Every top-level app bundle in the usual application folders, with
-    /// duplicate bundle identifiers collapsed so menus do not list two copies.
-    private func installedApplications() -> [(name: String, url: URL)] {
-        let folders = [
-            "/Applications",
-            "/Applications/Utilities",
-            "/System/Applications",
-            "/System/Applications/Utilities",
-            (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
-        ]
-        var seen = Set<String>()
-        var apps: [(name: String, url: URL)] = []
-        for folder in folders {
-            let directory = URL(fileURLWithPath: folder, isDirectory: true)
-            guard let contents = try? FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
-            for url in contents where url.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
-                let bundleIdentifier = Bundle(url: url)?.bundleIdentifier
-                let key = bundleIdentifier ?? url.standardizedFileURL.path
-                guard seen.insert(key).inserted else { continue }
-                apps.append((Self.applicationName(for: url.path), url))
-            }
-        }
-        return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    static func applicationName(forBundleID bundleIdentifier: String) -> String {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
-            return applicationName(for: url.path)
-        }
-        return bundleIdentifier
-    }
-
-    static func applicationName(for path: String) -> String {
-        let url = URL(fileURLWithPath: path)
-        if let bundle = Bundle(url: url) {
-            return (bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String)
-                ?? (bundle.localizedInfoDictionary?["CFBundleName"] as? String)
-                ?? (bundle.infoDictionary?["CFBundleDisplayName"] as? String)
-                ?? (bundle.infoDictionary?["CFBundleName"] as? String)
-                ?? url.deletingPathExtension().lastPathComponent
-        }
-        return url.deletingPathExtension().lastPathComponent
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        guard let popover = notification.object as? NSPopover, popover === activePopover else { return }
-        activePopover = nil
-        cornerTapSingleButton = nil
-        cornerTapDoubleButton = nil
-        highlightChip(nil)
-        HoverButton.setTipsSuppressed(false)
-    }
-
     func refreshOutputDeviceInfo() {
         if let device = SystemActions.currentOutputDevice() {
             currentOutputName = device.name
@@ -2268,7 +1012,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    private func makeToggleRow() -> NSView {
+    func makeToggleRow() -> NSView {
         let row = horizontal([], spacing: 12)
         row.distribution = .fillEqually
         let items: [(String, String, String, Selector, Bool)] = [
@@ -2420,7 +1164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         setPracticeCursorFrozen(false)
     }
 
-    private func setPracticeCursorFrozen(_ frozen: Bool) {
+    func setPracticeCursorFrozen(_ frozen: Bool) {
         guard practiceCursorFrozen != frozen else { return }
         practiceCursorFrozen = frozen
         if frozen {
@@ -2540,14 +1284,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return isFullScreen
     }
 
-    @objc private func toggleHaptics(_ sender: ThemedSwitch) {
+    @objc func toggleHaptics(_ sender: ThemedSwitch) {
         hapticsEnabled = sender.state == .on
         lastHapticLevels.removeAll()
         UserDefaults.standard.set(hapticsEnabled, forKey: "edgePilotHaptics")
         Log.lifecycle("Haptic ticks \(hapticsEnabled ? "enabled" : "disabled")")
     }
 
-    @objc private func changeActivationKey(_ sender: NSButton) {
+    @objc func changeActivationKey(_ sender: NSButton) {
         switch sender.tag {
         case 0:
             activationGate.mode = .always
@@ -2591,7 +1335,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Activation key hold \(Shortcut.symbol(for: flags))")
     }
 
-    @objc private func clearActivationModifier() {
+    @objc func clearActivationModifier() {
         activationGate.modifier = nil
         activationGate.mode = .always
         persistActivationSettings()
@@ -2675,15 +1419,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     private var activationGateText: String? { activationGate.gateText }
 
-    private var activationKeyName: String? { activationGate.keyName }
+    var activationKeyName: String? { activationGate.keyName }
 
     private var activationDescription: String { activationGate.description }
 
-    private func activationDetailText() -> String {
+    func activationDetailText() -> String {
         activationGate.detailText()
     }
 
-    private func refreshActivationButtons() {
+    func refreshActivationButtons() {
         let titles = ["Always", "Hold fn", activationGate.modifier.map { "Hold \(Shortcut.symbol(for: $0))" } ?? "Hold key"]
         for (index, button) in activationButtons.enumerated() {
             guard index < titles.count else { break }
@@ -2706,16 +1450,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         syncActivationGate()
     }
 
-    @objc private func refreshDevicesPage() {
+    @objc func refreshDevicesPage() {
         rebuildSettingsPreservingScroll()
     }
 
-    @objc private func switchAudioOutputFromDevices() {
+    @objc func switchAudioOutputFromDevices() {
         switchAudioOutput(position: volumeControlEdge)
         rebuildSettingsPreservingScroll()
     }
 
-    @objc private func useAudioOutput(_ sender: NSButton) {
+    @objc func useAudioOutput(_ sender: NSButton) {
         let devices = SystemActions.outputDevices()
         guard devices.indices.contains(sender.tag) else { return }
         let device = devices[sender.tag]
@@ -2729,7 +1473,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Switched audio output to \(device.name)")
     }
 
-    private static func audioTransportLabel(_ transport: UInt32) -> String {
+    static func audioTransportLabel(_ transport: UInt32) -> String {
         switch transport {
         case 0x626c7565: return "Bluetooth"
         case 0x62626c74: return "Built-in"
@@ -2741,7 +1485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    @objc private func toggleTypingGuard(_ sender: ThemedSwitch) {
+    @objc func toggleTypingGuard(_ sender: ThemedSwitch) {
         typingGuardEnabled = sender.state == .on
         updateInputStatus()
     }
@@ -2751,21 +1495,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         sender.state = inputEnabled ? .on : .off
     }
 
-    @objc private func toggleCornerTaps(_ sender: ThemedSwitch) {
+    @objc func toggleCornerTaps(_ sender: ThemedSwitch) {
         cornerTapsEnabled = sender.state == .on
         UserDefaults.standard.set(cornerTapsEnabled, forKey: "edgePilotCornerTaps")
         Log.lifecycle("Corner taps \(cornerTapsEnabled ? "enabled" : "disabled")")
     }
 
-    @objc private func openAccessibilitySettings() {
+    @objc func openAccessibilitySettings() {
         MediaActions.requestAccess()
     }
 
-    @objc private func openAutomationSettings() {
+    @objc func openAutomationSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
     }
 
-    @objc private func toggleLaunchAtLogin(_ sender: ThemedSwitch) {
+    @objc func toggleLaunchAtLogin(_ sender: ThemedSwitch) {
         let service = SMAppService.mainApp
         do {
             if service.status == .enabled {
@@ -2789,7 +1533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    @objc private func togglePracticeMode(_ sender: ThemedSwitch) {
+    @objc func togglePracticeMode(_ sender: ThemedSwitch) {
         setPracticeMode(sender.state == .on, name: "Gesture preview")
     }
 
@@ -2838,11 +1582,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    @objc private func togglePracticeFromButton(_ sender: NSButton) {
+    @objc func togglePracticeFromButton(_ sender: NSButton) {
         setPracticeMode(!practiceModeEnabled)
     }
 
-    @objc private func toggleStartInputOn(_ sender: ThemedSwitch) {
+    @objc func toggleStartInputOn(_ sender: ThemedSwitch) {
         startInputOn = sender.state == .on
         UserDefaults.standard.set(startInputOn, forKey: "edgePilotStartInputOn")
         Log.lifecycle("Start with input on \(startInputOn ? "enabled" : "disabled")")
@@ -2879,7 +1623,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    @objc private func changeAutoOffMinutes(_ sender: NSButton) {
+    @objc func changeAutoOffMinutes(_ sender: NSButton) {
         let values: [Double] = [0, 5, 15, 30, 60]
         guard values.indices.contains(sender.tag) else { return }
         autoOffMinutes = values[sender.tag]
@@ -2889,7 +1633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Auto-off timer \(Int(autoOffMinutes)) min")
     }
 
-    private func refreshAutoOffButtons() {
+    func refreshAutoOffButtons() {
         let values: [Double] = [0, 5, 15, 30, 60]
         for (index, button) in autoOffButtons.enumerated() where values.indices.contains(index) {
             let selected = values[index] == autoOffMinutes.rounded()
@@ -2902,7 +1646,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     /// Tag 0 = No (one picture everywhere: no periodic sampling), 1 = Yes.
-    @objc private func changeWallpapersPerSpace(_ sender: NSButton) {
+    @objc func changeWallpapersPerSpace(_ sender: NSButton) {
         wallpapersPerSpace = sender.tag == 1
         refreshMultipleSpacesButtons()
         if wallpaperThemeEnabled {
@@ -2917,7 +1661,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Per-Space wallpapers \(wallpapersPerSpace ? "enabled (10 s sampling)" : "disabled (event-only sampling)")")
     }
 
-    private func refreshMultipleSpacesButtons() {
+    func refreshMultipleSpacesButtons() {
         for (index, button) in multipleSpacesButtons.enumerated() {
             let selected = (index == 1) == wallpapersPerSpace
             button.layer?.backgroundColor = (selected ? Ink.accent : Ink.raised).cgColor
@@ -2925,14 +1669,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    private static func zoneText(_ value: Double) -> String {
+    static func zoneText(_ value: Double) -> String {
         // Activation distance is sub-percent at its low end; show a decimal
         // there instead of a misleading 0%.
         if value < 0.01 { return String(format: "%.1f%%", value * 100) }
         return "\(Int((value * 100).rounded()))%"
     }
 
-    @objc private func changeZone(_ sender: NSSlider) {
+    @objc func changeZone(_ sender: NSSlider) {
         switch sender.tag {
         case 0: rawTouchMonitor.edgeBand = sender.doubleValue
         case 1: rawTouchMonitor.cornerZone = sender.doubleValue
@@ -2944,12 +1688,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         zoneReadouts[sender.tag]?.stringValue = Self.zoneText(sender.doubleValue)
     }
 
-    @objc private func toggleInvertSection(_ sender: NSButton) {
+    @objc func toggleInvertSection(_ sender: NSButton) {
         invertExpanded.toggle()
         rebuildSettingsPreservingScroll()
     }
 
-    @objc private func toggleActionSensSection(_ sender: NSButton) {
+    @objc func toggleActionSensSection(_ sender: NSButton) {
         actionSensExpanded.toggle()
         rebuildSettingsPreservingScroll()
     }
@@ -2966,7 +1710,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         restoreScroll(origin)
     }
 
-    @objc private func toggleInvertSwitch(_ sender: ThemedSwitch) {
+    @objc func toggleInvertSwitch(_ sender: ThemedSwitch) {
         guard Edge.allCases.indices.contains(sender.tag) else { return }
         let edge = Edge.allCases[sender.tag]
         if sender.state == .on {
@@ -2983,7 +1727,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         Log.lifecycle("Invert \(edge.rawValue.lowercased()) edge: \(invertedEdges.contains(edge))")
     }
 
-    @objc private func changeEdgeSensitivity(_ sender: NSSlider) {
+    @objc func changeEdgeSensitivity(_ sender: NSSlider) {
         guard Edge.allCases.indices.contains(sender.tag) else { return }
         let edge = Edge.allCases[sender.tag]
         edgeMultipliers[edge] = sender.doubleValue
@@ -3054,7 +1798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Name shown in the Trackpad “Preset:” button. Derived from the loaded
     /// edges + sensitivity so manual tweaks read as “Custom”; the last
     /// applied preset wins ties when two schemes are identical.
-    private func currentPresetName() -> String {
+    func currentPresetName() -> String {
         let currentEdges = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) })
         func matches(_ preset: CustomPreset) -> Bool {
             preset.edges == currentEdges && abs(preset.sensitivity - sensitivity) < 0.001
@@ -3080,7 +1824,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     /// Shared builder for themed dialogs: Ink panel, radius, hairline
     /// border and shadow, so prompts match the app instead of system gray.
-    @objc private func editShortcut() {
+    @objc func editShortcut() {
         shortcutRecorder.begin(
             attachedTo: window,
             current: hotkey.shortcut,
@@ -3108,7 +1852,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             })
     }
 
-    @objc private func openInputMonitoringSettings() {
+    @objc func openInputMonitoringSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
     }
 
@@ -3125,7 +1869,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return started
     }
 
-    private func updateInputStatus() {
+    func updateInputStatus() {
         // didBecomeActive can fire during the crash-restore prompt, before
         // the sidebar (and its status label) has been built.
         guard inputStatus != nil else { return }
@@ -3177,7 +1921,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
-    @objc private func changeSensitivity(_ sender: NSSlider) {
+    @objc func changeSensitivity(_ sender: NSSlider) {
         sensitivity = sender.doubleValue
         persistCurrentSettings()
         sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
@@ -3551,673 +2295,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Plain-language guide as its own sidebar page (moved out of Settings
     /// on request), especially for the secondary-action idea (Option/hold
     /// per edge) which is invisible until explained.
-    func showHowToUsePage() {
-        clearContent()
-        let title = label("How to Use", size: 32, color: Ink.primary, weight: .bold)
-        let subtitle = label("Edges, corners, secondary actions and presets — in plain language.", size: 13, color: Ink.muted)
-        let header = vertical([title, subtitle], spacing: 4)
-        add(header, to: content, constraints: [
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 40)
-        ])
-
-        let howCard = card(radius: 14)
-        let howCap = eyebrow("HOW TO USE")
-        add(howCap, to: howCard, constraints: [
-            howCap.leadingAnchor.constraint(equalTo: howCard.leadingAnchor, constant: 16),
-            howCap.topAnchor.constraint(equalTo: howCard.topAnchor, constant: 15)
-        ])
-        var howPrevious: NSView = howCap
-        let howTopics: [(icon: String, title: String, detail: String)] = [
-            ("keyboard", "Turn gestures on or off",
-             "Double-tap Command, click the switch in the menu bar dropdown, or use the Input switch in the sidebar. Input starts off unless you turn on “Start with input on” in Settings."),
-            ("rectangle.split.2x2", "Edges: slide to adjust",
-             "Slide a finger along a trackpad edge to run its action — brightness, volume, keyboard light or media scrub. App switcher is offered on the top and bottom edges only: while you slide, the macOS switcher follows your finger, and lifting opens the highlighted app immediately. Click an edge chip on Trackpad to change it."),
-            ("bolt.fill", "Speed, Shift and Option",
-             "Fast flicks move more and coast briefly after you lift. Hold Shift while sliding for fine steps. Hold Option while swiping — or while resting still on the edge — for that edge’s secondary action, chosen per edge under Secondary: mute, Dark Mode, play/pause, switch audio output and so on."),
-            ("hand.tap.fill", "Corners: tap once or twice",
-             "Touch a corner and lift to run its action. At the top of the corner’s dropdown choose Single tap (one quick touch) or Double tap (two quick touches); the chip badge shows ×1 or ×2."),
-            ("display", "Displays and sound output",
-             "Brightness follows the pointer: swipe a display’s edge and that display changes, including external monitors over DDC/CI, each remembering its own level. The volume popup shows a speaker symbol for the current output. The Devices page lists every display and output; choose Switch Audio Output as an Option-secondary on a volume edge to cycle outputs one swipe at a time."),
-            ("fn", "Activation key and haptic ticks",
-             "On the Gestures page, choose Always, Hold fn, or Hold key (then pick ⌃, ⌥, ⌘ or ⇧). With a hold option, edges and corners respond only while that key is down; with the key up the cursor stays free and nothing fires. Practice never needs the key. Haptic ticks are off by default; turn them on for a small trackpad tick at each step while sliding."),
-            ("eye", "Practice safely first",
-             "Turn on Gesture preview on the Gestures page to see touches live — the pointer freezes only while an edge or corner action is engaged — or Practice mode on Trackpad for a dedicated rehearsal where it stays parked the whole time (press Esc to exit and free it). Nothing changes on your Mac either way."),
-            ("paintpalette.fill", "Presets and app profiles",
-             "The Trackpad Presets and App buttons only select. Edit presets on the Gestures page, and app gestures on Apps (Save or Cancel there). Auto colours the app from your wallpaper — the Spaces question in Settings controls how often it samples.")
-        ]
-        for topic in howTopics {
-            let row = NSView()
-            let icon = symbol(topic.icon, color: Ink.accent, size: 16)
-            let detailLabel = label(topic.detail, size: 11, color: Ink.muted)
-            detailLabel.maximumNumberOfLines = 0
-            detailLabel.lineBreakMode = .byWordWrapping
-            detailLabel.cell?.wraps = true
-            detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let topicTitle = label(topic.title, size: 12, color: Ink.primary, weight: .semibold)
-            let copy = vertical([topicTitle, detailLabel], spacing: 2)
-            // Fill the row so wrapping follows the real card width rather
-            // than the label's intrinsic width.
-            NSLayoutConstraint.activate([
-                topicTitle.widthAnchor.constraint(equalTo: copy.widthAnchor),
-                detailLabel.widthAnchor.constraint(equalTo: copy.widthAnchor)
-            ])
-            // The row grows with its copy: a fixed height used to clip the
-            // longer topics and centre the icon against the wrong baseline.
-            add(icon, to: row, constraints: [
-                icon.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16),
-                icon.topAnchor.constraint(equalTo: row.topAnchor, constant: 1),
-                icon.widthAnchor.constraint(equalToConstant: 16),
-                icon.heightAnchor.constraint(equalToConstant: 16)
-            ])
-            add(copy, to: row, constraints: [
-                copy.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
-                copy.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
-                copy.topAnchor.constraint(equalTo: row.topAnchor),
-                copy.bottomAnchor.constraint(equalTo: row.bottomAnchor)
-            ])
-            add(row, to: howCard, constraints: [
-                row.leadingAnchor.constraint(equalTo: howCard.leadingAnchor),
-                row.trailingAnchor.constraint(equalTo: howCard.trailingAnchor),
-                row.topAnchor.constraint(equalTo: howPrevious.bottomAnchor, constant: 16)
-            ])
-            howPrevious = row
-        }
-        add(howCard, to: content, constraints: [
-            howCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            howCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            howCard.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
-            howCard.bottomAnchor.constraint(equalTo: howPrevious.bottomAnchor, constant: 18)
-        ])
-        // Welcome replay as a centred box at the end (was a Settings row).
-        let welcomeBox = WelcomeBoxView()
-        welcomeBox.wantsLayer = true
-        welcomeBox.layer?.backgroundColor = Ink.inset.cgColor
-        welcomeBox.layer?.cornerRadius = 12
-        welcomeBox.layer?.cornerCurve = .continuous
-        welcomeBox.layer?.borderWidth = 1
-        welcomeBox.layer?.borderColor = Ink.stroke.cgColor
-        welcomeBox.onClick = { [weak self] in self?.showWelcomeFromSettings() }
-        let welcomeTitle = label("Show welcome screen", size: 13, color: Ink.primary, weight: .semibold)
-        welcomeTitle.alignment = .center
-        let welcomeDetail = label("Replay the first-launch demo", size: 11, color: Ink.muted)
-        welcomeDetail.alignment = .center
-        let welcomeStack = vertical([welcomeTitle, welcomeDetail], spacing: 3)
-        add(welcomeStack, to: welcomeBox, constraints: [
-            welcomeStack.centerXAnchor.constraint(equalTo: welcomeBox.centerXAnchor),
-            welcomeStack.centerYAnchor.constraint(equalTo: welcomeBox.centerYAnchor),
-            welcomeStack.leadingAnchor.constraint(greaterThanOrEqualTo: welcomeBox.leadingAnchor, constant: 16),
-            welcomeStack.trailingAnchor.constraint(lessThanOrEqualTo: welcomeBox.trailingAnchor, constant: -16)
-        ])
-        add(welcomeBox, to: content, constraints: [
-            welcomeBox.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            welcomeBox.widthAnchor.constraint(equalToConstant: 340),
-            welcomeBox.heightAnchor.constraint(equalToConstant: 64),
-            welcomeBox.topAnchor.constraint(equalTo: howCard.bottomAnchor, constant: 20)
-        ])
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: welcomeBox.bottomAnchor, constant: 28).isActive = true
-    }
-
-    func showGesturesPage() {
-        clearContent()
-        let title = label("Gestures", size: 32, color: Ink.primary, weight: .bold)
-        let subtitle = label("How swipes feel and respond.", size: 13, color: Ink.muted)
-        let header = vertical([title, subtitle], spacing: 4)
-        add(header, to: content, constraints: [
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 40)
-        ])
-
-        let feel = card(radius: 14)
-        let feelCap = eyebrow("GESTURE FEEL")
-        add(feelCap, to: feel, constraints: [
-            feelCap.leadingAnchor.constraint(equalTo: feel.leadingAnchor, constant: 16),
-            feelCap.topAnchor.constraint(equalTo: feel.topAnchor, constant: 15)
-        ])
-        let feelHint = label("Tune how swipes respond", size: 11, color: Ink.faint)
-        add(feelHint, to: feel, constraints: [
-            feelHint.trailingAnchor.constraint(equalTo: feel.trailingAnchor, constant: -16),
-            feelHint.centerYAnchor.constraint(equalTo: feelCap.centerYAnchor)
-        ])
-
-        let slider = NSSlider(value: sensitivity, minValue: 0.4, maxValue: 2.5, target: self, action: #selector(changeSensitivity(_:)))
-        slider.isContinuous = true
-        slider.controlSize = .small
-        slider.trackFillColor = Ink.accent
-        slider.setAccessibilityLabel("Swipe sensitivity")
-        slider.widthAnchor.constraint(equalToConstant: 130).isActive = true
-        let readout = label("\(Int(sensitivity * 100))%", size: 11, color: Ink.accent, weight: .medium)
-        readout.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        readout.widthAnchor.constraint(equalToConstant: 40).isActive = true
-        sensitivityLabel = readout
-        var previous: NSView = feelCap
-        previous = addSettingsRow(to: feel, after: previous, name: "Swipe sensitivity",
-                                  detail: "How far to move for a full adjustment",
-                                  accessory: horizontal([slider, readout], spacing: 10))
-
-        let cornerSwitch = ThemedSwitch()
-        cornerSwitch.state = cornerTapsEnabled ? .on : .off
-        cornerSwitch.controlSize = .small
-        cornerSwitch.setAccessibilityLabel("Corner taps")
-        cornerSwitch.target = self
-        cornerSwitch.action = #selector(toggleCornerTaps(_:))
-        previous = addSettingsRow(to: feel, after: previous, name: "Corner taps",
-                                  detail: "Tap a corner to run its action",
-                                  accessory: cornerSwitch)
-
-        let typingSwitch = ThemedSwitch()
-        typingSwitch.state = typingGuardEnabled ? .on : .off
-        typingSwitch.controlSize = .small
-        typingSwitch.setAccessibilityLabel("Typing guard")
-        typingSwitch.target = self
-        typingSwitch.action = #selector(toggleTypingGuard(_:))
-        previous = addSettingsRow(to: feel, after: previous, name: "Typing guard",
-                                  detail: "Ignore edge swipes for 1 s after typing",
-                                  accessory: typingSwitch)
-
-        activationButtons = [("Always", 0), ("Hold fn", 1), ("Hold key", 2)].map { title, tag in
-            let button = pillButton(title: title, action: #selector(changeActivationKey(_:)))
-            button.tag = tag
-            button.setAccessibilityLabel("Activation key: \(title)")
-            return button
-        }
-        let clearActivation = pillButton(title: "×", action: #selector(clearActivationModifier))
-        clearActivation.setAccessibilityLabel("Clear activation key and use Always")
-        clearActivation.toolTip = "Clear the chosen key and use Always"
-        activationKeyClearButton = clearActivation
-        let detail = label(activationDetailText(), size: 11, color: Ink.muted)
-        activationDetailLabel = detail
-        previous = addSettingsRow(to: feel, after: previous, name: "Activation key",
-                                  detail: "", accessory: horizontal(activationButtons + [clearActivation], spacing: 6),
-                                  detailLabel: detail)
-        refreshActivationButtons()
-
-        let hapticsSwitch = ThemedSwitch()
-        hapticsSwitch.state = hapticsEnabled ? .on : .off
-        hapticsSwitch.controlSize = .small
-        hapticsSwitch.setAccessibilityLabel("Haptic ticks")
-        hapticsSwitch.target = self
-        hapticsSwitch.action = #selector(toggleHaptics(_:))
-        previous = addSettingsRow(to: feel, after: previous, name: "Haptic ticks",
-                                  detail: "Small trackpad tick while sliding (off by default)",
-                                  accessory: hapticsSwitch)
-
-        let practiceSwitch = ThemedSwitch()
-        practiceSwitch.state = practiceModeEnabled ? .on : .off
-        practiceSwitch.controlSize = .small
-        practiceSwitch.setAccessibilityLabel("Gesture preview")
-        practiceSwitch.target = self
-        practiceSwitch.action = #selector(togglePracticeMode(_:))
-        previous = addSettingsRow(to: feel, after: previous, name: "Gesture preview",
-                                  detail: "See touches and zones without applying actions",
-                                  accessory: practiceSwitch)
-
-        let autoOffChoices: [(String, Double)] = [("Off", 0), ("5 min", 5), ("15 min", 15), ("30 min", 30), ("60 min", 60)]
-        // Themed pills instead of the system segmented bezel, which rendered
-        // as a foreign gray box against the palettes.
-        autoOffButtons = autoOffChoices.enumerated().map { index, choice in
-            let button = pillButton(title: choice.0, action: #selector(changeAutoOffMinutes(_:)))
-            button.tag = index
-            button.setAccessibilityLabel("Auto-off after \(choice.0)")
-            return button
-        }
-        refreshAutoOffButtons()
-        previous = addSettingsRow(to: feel, after: previous, name: "Auto-off timer",
-                                  detail: "Turn input off after inactivity",
-                                  accessory: horizontal(autoOffButtons, spacing: 6))
-
-        func presetButton(_ title: String, _ action: Selector) -> NSButton {
-            pillButton(title: title, action: action)
-        }
-        let addPresetButton = pillButton(title: "+", action: #selector(addCustomPreset))
-        addPresetButton.toolTip = "Create a preset on the Trackpad page"
-        addPresetButton.setAccessibilityLabel("Add custom preset")
-        let presets = horizontal([
-            presetButton("Default", #selector(applyPresetDefault)),
-            presetButton("Media", #selector(applyPresetMedia)),
-            presetButton("Presentation", #selector(applyPresetPresentation)),
-            addPresetButton
-        ], spacing: 8)
-        previous = addSettingsRow(to: feel, after: previous, name: "Presets",
-                                  detail: "Open a scheme on Trackpad, then Save or Cancel",
-                                  accessory: presets)
-
-        if !customPresets.isEmpty {
-            var customViews: [NSView] = []
-            for (index, preset) in customPresets.enumerated() {
-                let applyButton = presetButton(preset.name, #selector(applyCustomPreset(_:)))
-                applyButton.tag = index
-                applyButton.toolTip = "Edit the \(preset.name) preset on the Trackpad page"
-                let deleteButton = NSButton(title: "×", target: self, action: #selector(deleteCustomPreset(_:)))
-                deleteButton.isBordered = false
-                deleteButton.font = Ink.type(15, .semibold)
-                deleteButton.contentTintColor = .systemRed
-                deleteButton.tag = index
-                deleteButton.toolTip = "Delete the \(preset.name) preset"
-                deleteButton.setAccessibilityLabel("Delete \(preset.name) preset")
-                deleteButton.widthAnchor.constraint(equalToConstant: 18).isActive = true
-                customViews.append(applyButton)
-                customViews.append(deleteButton)
-            }
-            previous = addSettingsRow(to: feel, after: previous, name: "My presets",
-                                      detail: "Your saved edge schemes",
-                                      accessory: horizontal(customViews, spacing: 6))
-        }
-
-        let zoneConfigs: [(tag: Int, name: String, detail: String, min: Double, max: Double, value: Double)] = [
-            (0, "Edge width", "How close to the edge a swipe must start", 0.03, 0.10, rawTouchMonitor.edgeBand),
-            (1, "Corner size", "How large a corner double-tap target is", 0.10, 0.25, rawTouchMonitor.cornerZone),
-            (2, "Activation distance", "Movement along the edge before a swipe counts", 0.002, 0.030, rawTouchMonitor.activationTravel)
-        ]
-        for config in zoneConfigs {
-            let slider = NSSlider(value: config.value, minValue: config.min, maxValue: config.max,
-                                  target: self, action: #selector(changeZone(_:)))
-            slider.controlSize = .small
-            slider.trackFillColor = Ink.accent
-            slider.tag = config.tag
-            slider.setAccessibilityLabel(config.name)
-            slider.widthAnchor.constraint(equalToConstant: 130).isActive = true
-            let readout = label(Self.zoneText(config.value), size: 11, color: Ink.accent, weight: .medium)
-            readout.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            readout.widthAnchor.constraint(equalToConstant: 40).isActive = true
-            zoneReadouts[config.tag] = readout
-            previous = addSettingsRow(to: feel, after: previous, name: config.name,
-                                      detail: config.detail,
-                                      accessory: horizontal([slider, readout], spacing: 10))
-        }
-
-        // Collapsible: the header row alone is visible until its dropdown
-        // pill is clicked, then the four per-edge rows open beneath it.
-        let invertDetail = label(invertedEdges.isEmpty ? "No edges inverted" : "\(invertedEdges.count) of 4 inverted",
-                                 size: 11, color: Ink.muted)
-        invertDetailLabel = invertDetail
-        let invertToggle = sectionChevronButton(expanded: invertExpanded,
-                                                action: #selector(toggleInvertSection(_:)),
-                                                label: "Show or hide edge inversion")
-        previous = addSettingsRow(to: feel, after: previous, name: "Invert edges",
-                                  detail: "Reverse one edge's swipe direction",
-                                  accessory: invertToggle, detailLabel: invertDetail)
-
-        if invertExpanded {
-            for (index, edge) in Edge.allCases.enumerated() {
-                let edgeSwitch = ThemedSwitch()
-                edgeSwitch.controlSize = .small
-                edgeSwitch.tag = index
-                edgeSwitch.state = invertedEdges.contains(edge) ? .on : .off
-                edgeSwitch.setAccessibilityLabel("Invert \(edge.rawValue)")
-                edgeSwitch.target = self
-                edgeSwitch.action = #selector(toggleInvertSwitch(_:))
-                let stateLabel = label(invertedEdges.contains(edge) ? "Inverted" : "Normal",
-                                       size: 11, color: Ink.muted, weight: .medium)
-                stateLabel.widthAnchor.constraint(equalToConstant: 58).isActive = true
-                invertStateLabels[edge] = stateLabel
-                previous = addSettingsRow(to: feel, after: previous, name: edge.rawValue,
-                                          detail: "Reverse this edge's swipe direction",
-                                          accessory: horizontal([stateLabel, edgeSwitch], spacing: 10))
-            }
-        }
-
-        let actionToggle = sectionChevronButton(expanded: actionSensExpanded,
-                                                action: #selector(toggleActionSensSection(_:)),
-                                                label: "Show or hide per-edge sensitivity")
-        previous = addSettingsRow(to: feel, after: previous, name: "Action sensitivity",
-                                  detail: "Per-edge speed on top of swipe sensitivity",
-                                  accessory: actionToggle)
-
-        if actionSensExpanded {
-            for (index, edge) in Edge.allCases.enumerated() {
-                let assigned = assignments[edge]?.rawValue ?? "Off"
-                let value = edgeMultipliers[edge] ?? 1
-                let slider = NSSlider(value: value, minValue: 0.25, maxValue: 2.0,
-                                      target: self, action: #selector(changeEdgeSensitivity(_:)))
-                slider.controlSize = .small
-                slider.trackFillColor = Ink.accent
-                slider.tag = index
-                slider.setAccessibilityLabel("\(edge.rawValue) sensitivity")
-                slider.widthAnchor.constraint(equalToConstant: 150).isActive = true
-                let readout = label("\(Int((value * 100).rounded()))%",
-                                    size: 11, color: Ink.accent, weight: .medium)
-                readout.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-                readout.widthAnchor.constraint(equalToConstant: 44).isActive = true
-                edgeSensReadouts[edge] = readout
-                let detail = label("\(assigned) · \(Int((value * 100).rounded()))% of swipe sensitivity",
-                                   size: 11, color: Ink.muted)
-                edgeSensDetails[edge] = detail
-                previous = addSettingsRow(to: feel, after: previous, name: edge.rawValue,
-                                          detail: "",
-                                          accessory: horizontal([slider, readout], spacing: 12),
-                                          detailLabel: detail)
-            }
-        }
-
-        let shortcutHint = label(hotkey.shortcut.hint, size: 11, color: Ink.muted)
-        let shortcutValue = NSButton(title: "Change…", target: self, action: #selector(editShortcut))
-        shortcutValue.isBordered = false
-        shortcutValue.font = Ink.type(11, .semibold)
-        shortcutValue.contentTintColor = Ink.accent
-        shortcutValue.toolTip = "Change the shortcut that turns edge controls on and off"
-        previous = addSettingsRow(to: feel, after: previous, name: "Input shortcut",
-                                  detail: "Turn edge controls on and off",
-                                  accessory: horizontal([shortcutHint, shortcutValue], spacing: 12))
-        add(feel, to: content, constraints: [
-            feel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            feel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            feel.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
-            feel.bottomAnchor.constraint(equalTo: previous.bottomAnchor, constant: 14)
-        ])
-
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: feel.bottomAnchor, constant: 28).isActive = true
-    }
-
-    func showDevicesPage() {
-        clearContent()
-        let title = label("Devices", size: 32, color: Ink.primary, weight: .bold)
-        let subtitle = label("Displays and sound output around the edges.", size: 13, color: Ink.muted)
-        let header = vertical([title, subtitle], spacing: 4)
-        add(header, to: content, constraints: [
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 40)
-        ])
-
-        let displaysCard = card(radius: 14)
-        let displaysCap = eyebrow("DISPLAYS")
-        add(displaysCap, to: displaysCard, constraints: [
-            displaysCap.leadingAnchor.constraint(equalTo: displaysCard.leadingAnchor, constant: 16),
-            displaysCap.topAnchor.constraint(equalTo: displaysCard.topAnchor, constant: 15)
-        ])
-        var previous: NSView = displaysCap
-        let displays = DisplayBrightness.activeDisplays()
-        if displays.isEmpty {
-            previous = addSettingsRow(to: displaysCard, after: previous, name: "No displays found",
-                                      detail: "EdgePilot could not list any active display",
-                                      accessory: label("", size: 11, color: Ink.muted))
-        }
-        for info in displays {
-            let supported = DisplayBrightness.canChange(info.id)
-            let levelText: String
-            if info.isBuiltin {
-                levelText = "\(Int((currentBrightness * 100).rounded()))%"
-            } else if let level = displayLevels[info.id] {
-                levelText = "\(Int((level * 100).rounded()))%"
-            } else {
-                levelText = "—"
-            }
-            let kind = info.isBuiltin ? "Built-in" : "External"
-            let detail = "\(kind) · \(supported ? "Brightness supported" : "Brightness unavailable") · \(levelText)"
-            previous = addSettingsRow(to: displaysCard, after: previous, name: info.name,
-                                      detail: detail,
-                                      accessory: pillButton(title: "Refresh", action: #selector(refreshDevicesPage)))
-        }
-        add(displaysCard, to: content, constraints: [
-            displaysCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            displaysCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            displaysCard.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
-            displaysCard.bottomAnchor.constraint(equalTo: previous.bottomAnchor, constant: 14)
-        ])
-
-        let audioCard = card(radius: 14)
-        let audioCap = eyebrow("AUDIO OUTPUT")
-        add(audioCap, to: audioCard, constraints: [
-            audioCap.leadingAnchor.constraint(equalTo: audioCard.leadingAnchor, constant: 16),
-            audioCap.topAnchor.constraint(equalTo: audioCard.topAnchor, constant: 15)
-        ])
-        var audioPrevious: NSView = audioCap
-        refreshOutputDeviceInfo()
-        let currentName = currentOutputName ?? "No output device"
-        audioPrevious = addSettingsRow(to: audioCard, after: audioPrevious, name: "Current output",
-                                       detail: currentName,
-                                       accessory: pillButton(title: "Switch", action: #selector(switchAudioOutputFromDevices)))
-        let devices = SystemActions.outputDevices()
-        for (index, device) in devices.enumerated() {
-            let isCurrent = device.id == SystemActions.currentOutputDevice()?.id
-            let accessory: NSView
-            if isCurrent {
-                accessory = label("✓", size: 13, color: Ink.accent, weight: .semibold)
-            } else {
-                let useButton = pillButton(title: "Use", action: #selector(useAudioOutput(_:)))
-                useButton.tag = index
-                accessory = useButton
-            }
-            audioPrevious = addSettingsRow(to: audioCard, after: audioPrevious, name: device.name,
-                                           detail: Self.audioTransportLabel(device.transportType),
-                                           accessory: accessory)
-        }
-        if devices.isEmpty {
-            audioPrevious = addSettingsRow(to: audioCard, after: audioPrevious, name: "No audio outputs found",
-                                           detail: "CoreAudio reported no output-capable devices",
-                                           accessory: label("", size: 11, color: Ink.muted))
-        }
-        add(audioCard, to: content, constraints: [
-            audioCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            audioCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            audioCard.topAnchor.constraint(equalTo: displaysCard.bottomAnchor, constant: 20),
-            audioCard.bottomAnchor.constraint(equalTo: audioPrevious.bottomAnchor, constant: 14)
-        ])
-
-        let note = label("Tip: make \u{201C}Switch Audio Output\u{201D} the Option-secondary on a volume edge to cycle outputs without opening this page.", size: 11, color: Ink.faint)
-        note.maximumNumberOfLines = 2
-        add(note, to: content, constraints: [
-            note.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 35),
-            note.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -35),
-            note.topAnchor.constraint(equalTo: audioCard.bottomAnchor, constant: 16)
-        ])
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: note.bottomAnchor, constant: 28).isActive = true
-    }
-
-    func showSettingsPage() {
-        clearContent()
-        let title = label("Settings", size: 32, color: Ink.primary, weight: .bold)
-        let subtitle = label("Appearance, permissions, and startup.", size: 13, color: Ink.muted)
-        let header = vertical([title, subtitle], spacing: 4)
-        add(header, to: content, constraints: [
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 40)
-        ])
-
-        let appearanceCard = card(radius: 14)
-        let appearanceCap = eyebrow("APPEARANCE")
-        add(appearanceCap, to: appearanceCard, constraints: [
-            appearanceCap.leadingAnchor.constraint(equalTo: appearanceCard.leadingAnchor, constant: 16),
-            appearanceCap.topAnchor.constraint(equalTo: appearanceCard.topAnchor, constant: 15)
-        ])
-        let themeMode: ThemeMode = wallpaperThemeEnabled
-            ? .auto : (AppTheme.current.isDark ? .dark : .light)
-        let themeControl = ThemePicker()
-        themeControl.mode = themeMode
-        themeControl.target = self
-        themeControl.action = #selector(changeTheme(_:))
-        themeControl.widthAnchor.constraint(equalToConstant: 168).isActive = true
-        themeControl.heightAnchor.constraint(equalToConstant: 26).isActive = true
-        // Auto is not instant: the sampling timer and the palette guard mean a
-        // new wallpaper can take a few seconds to show up. Say so on demand
-        // rather than cluttering the row.
-        let themeInfo = NSButton()
-        themeInfo.isBordered = false
-        themeInfo.image = NSImage(systemSymbolName: "info.circle",
-                                  accessibilityDescription: "About Auto theme timing")
-        themeInfo.imagePosition = .imageOnly
-        themeInfo.contentTintColor = Ink.faint
-        themeInfo.target = self
-        themeInfo.action = #selector(showThemeTimingInfo(_:))
-        themeInfo.toolTip = themeTimingMessage
-        themeInfo.setAccessibilityLabel("About Auto theme timing")
-        themeInfo.widthAnchor.constraint(equalToConstant: 16).isActive = true
-        themeInfo.heightAnchor.constraint(equalToConstant: 16).isActive = true
-        let themeHeading = horizontal([label("Theme", size: 12, color: Ink.primary,
-                                             weight: .medium), themeInfo], spacing: 6)
-        let themeTitle = vertical([
-            themeHeading,
-            label(themeDescription(themeMode), size: 11, color: Ink.muted)
-        ], spacing: 2)
-        let appearanceRow = addSettingsRow(to: appearanceCard, after: appearanceCap,
-                                           content: themeTitle,
-                                           accessory: themeControl)
-        // Asked directly because only the person knows: with a different
-        // picture per Space, Auto must re-sample periodically (no system
-        // notification exists); without one, sampling on launch, activation,
-        // wake, and wallpaper change is enough and the periodic screenshots stop.
-        multipleSpacesButtons = [("No", 0), ("Yes", 1)].map { title, tag in
-            let button = pillButton(title: title, action: #selector(changeWallpapersPerSpace(_:)))
-            button.tag = tag
-            button.setAccessibilityLabel(title == "Yes"
-                ? "Different wallpaper in each Space, Yes"
-                : "Different wallpaper in each Space, No")
-            return button
-        }
-        refreshMultipleSpacesButtons()
-        let spacesRow = addSettingsRow(to: appearanceCard, after: appearanceRow,
-                                       name: "Different wallpaper in each Space?",
-                                       detail: "Yes: re-samples every 10s (per-Space/live backgrounds). No: event-only (launch, activation, wake, change)",
-                                       accessory: horizontal(multipleSpacesButtons, spacing: 6))
-        // Auto needs Screen Recording only when the picture sits inside
-        // another app. Say so in place, because the system alert will not
-        // reappear after a denial.
-        let needsPermission = wallpaperPermissionNeeded()
-        settingsWallpaperWarningShown = needsPermission
-        let cardBottomRow: NSView
-        if needsPermission {
-            let warning = vertical([
-                label("Screen Recording is off", size: 12, color: Ink.primary, weight: .medium),
-                label("Turn on EdgePilot in System Settings, then reopen it.", size: 11, color: Ink.muted)
-            ], spacing: 2)
-            cardBottomRow = addSettingsRow(
-                to: appearanceCard, after: spacesRow, content: warning,
-                accessory: pillButton(title: "Open Settings", action: #selector(openWallpaperSettings)))
-        } else {
-            cardBottomRow = spacesRow
-        }
-        add(appearanceCard, to: content, constraints: [
-            appearanceCard.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            appearanceCard.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            appearanceCard.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
-            appearanceCard.bottomAnchor.constraint(equalTo: cardBottomRow.bottomAnchor, constant: 14)
-        ])
-
-        // Build both cards before anchoring their visual order; in this
-        // flipped scroll document the constraints below determine the order.
-        let startup = card(radius: 14)
-        let startupCap = eyebrow("STARTUP")
-        add(startupCap, to: startup, constraints: [
-            startupCap.leadingAnchor.constraint(equalTo: startup.leadingAnchor, constant: 16),
-            startupCap.topAnchor.constraint(equalTo: startup.topAnchor, constant: 15)
-        ])
-        let loginTitle = label("Launch at login", size: 12, color: Ink.primary, weight: .medium)
-        let loginDetail = label("Start EdgePilot when you sign in", size: 11, color: Ink.muted)
-        let loginCopy = vertical([loginTitle, loginDetail], spacing: 2)
-        let loginSwitch = ThemedSwitch()
-        loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        loginSwitch.controlSize = .small
-        loginSwitch.setAccessibilityLabel("Launch at login")
-        loginSwitch.target = self
-        loginSwitch.action = #selector(toggleLaunchAtLogin(_:))
-        launchAtLoginToggle = loginSwitch
-        var startupPrevious = addSettingsRow(to: startup, after: startupCap, content: loginCopy, accessory: loginSwitch)
-
-        let startTitle = label("Start with input on", size: 12, color: Ink.primary, weight: .medium)
-        let startDetail = label("Turn input on automatically at launch", size: 11, color: Ink.muted)
-        let startCopy = vertical([startTitle, startDetail], spacing: 2)
-        let startSwitch = ThemedSwitch()
-        startSwitch.state = startInputOn ? .on : .off
-        startSwitch.controlSize = .small
-        startSwitch.setAccessibilityLabel("Start with input on")
-        startSwitch.target = self
-        startSwitch.action = #selector(toggleStartInputOn(_:))
-        startupPrevious = addSettingsRow(to: startup, after: startupPrevious, content: startCopy, accessory: startSwitch)
-
-        let exportButton = pillButton(title: "Export…", action: #selector(exportSettings))
-        let importButton = pillButton(title: "Import…", action: #selector(importSettings))
-        startupPrevious = addSettingsRow(to: startup, after: startupPrevious, name: "Settings file",
-                                         detail: "Back up or restore all EdgePilot settings",
-                                         accessory: horizontal([exportButton, importButton], spacing: 8))
-        let permissions = card(radius: 14)
-        let permissionsCap = eyebrow("PERMISSIONS")
-        add(permissionsCap, to: permissions, constraints: [
-            permissionsCap.leadingAnchor.constraint(equalTo: permissions.leadingAnchor, constant: 16),
-            permissionsCap.topAnchor.constraint(equalTo: permissions.topAnchor, constant: 15)
-        ])
-        var permissionPrevious: NSView = permissionsCap
-
-        let accessibilityTitle = label("Accessibility", size: 12, color: Ink.primary, weight: .medium)
-        accessibilityStatus = label("", size: 11, color: Ink.muted)
-        let accessibilityCopy = vertical([accessibilityTitle, accessibilityStatus!], spacing: 2)
-        accessibilityButton = NSButton(title: "Open Settings", target: self, action: #selector(openAccessibilitySettings))
-        accessibilityButton.isBordered = false
-        accessibilityButton.font = Ink.type(11, .semibold)
-        accessibilityButton.contentTintColor = Ink.accent
-        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: accessibilityCopy,
-                                            accessory: accessibilityButton)
-
-        let inputTitle = label("Input Monitoring", size: 12, color: Ink.primary, weight: .medium)
-        inputMonitoringStatus = label("", size: 11, color: Ink.muted)
-        let inputCopy = vertical([inputTitle, inputMonitoringStatus!], spacing: 2)
-        inputSettingsButton = NSButton(title: "Open Settings", target: self, action: #selector(openInputMonitoringSettings))
-        inputSettingsButton.isBordered = false
-        inputSettingsButton.font = Ink.type(11, .semibold)
-        inputSettingsButton.contentTintColor = Ink.accent
-        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: inputCopy,
-                                            accessory: inputSettingsButton)
-
-        let automationTitle = label("Automation", size: 12, color: Ink.primary, weight: .medium)
-        let automationDetail = label("Music and Spotify media gestures", size: 11, color: Ink.muted)
-        let automationCopy = vertical([automationTitle, automationDetail], spacing: 2)
-        let automationButton = NSButton(title: "Open Settings", target: self, action: #selector(openAutomationSettings))
-        automationButton.isBordered = false
-        automationButton.font = Ink.type(11, .semibold)
-        automationButton.contentTintColor = Ink.accent
-        permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: automationCopy,
-                                            accessory: automationButton)
-        add(permissions, to: content, constraints: [
-            permissions.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            permissions.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            permissions.bottomAnchor.constraint(equalTo: permissionPrevious.bottomAnchor, constant: 14)
-        ])
-        add(startup, to: content, constraints: [
-            startup.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
-            startup.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -34),
-            startup.bottomAnchor.constraint(equalTo: startupPrevious.bottomAnchor, constant: 14)
-        ])
-        NSLayoutConstraint.activate([
-            startup.topAnchor.constraint(equalTo: appearanceCard.bottomAnchor, constant: 20),
-            permissions.topAnchor.constraint(equalTo: startup.bottomAnchor, constant: 20)
-        ])
-        updateInputStatus()
-
-        let note = label("Public macOS APIs expose pointer motion, not raw trackpad edge contacts.", size: 11, color: Ink.faint)
-        note.maximumNumberOfLines = 2
-        add(note, to: content, constraints: [
-            note.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 35),
-            note.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -35),
-            note.topAnchor.constraint(equalTo: permissions.bottomAnchor, constant: 16)
-        ])
-        content.bottomAnchor.constraint(greaterThanOrEqualTo: note.bottomAnchor, constant: 28).isActive = true
-    }
-
-    func clearContent() {
-        activePopover?.performClose(nil)
-        activePopover = nil
-        activeChip = nil
-        popoverEdge = nil
-        popoverCorner = nil
-        for view in content.subviews { view.removeFromSuperview() }
-        edgeButtons.removeAll()
-        edgePrimaryIcons.removeAll()
-        edgePrimaryLabels.removeAll()
-        edgeSecondaryIcons.removeAll()
-        edgeSecondaryLabels.removeAll()
-        cornerButtons.removeAll()
-        cornerWells.removeAll()
-        cornerIcons.removeAll()
-        cornerIconSizes.removeAll()
-        cornerLabels.removeAll()
-        cornerTapLabels.removeAll()
-        profileList = nil
-        setPracticeCursorFrozen(false)
-        contactOverlay = nil
-        trackpadPresetsButton = nil
-        demoTimer = nil
-        demoOverlay = nil
-    }
-
 }
 
 extension AppDelegate {
