@@ -1,0 +1,897 @@
+import AppKit
+import CoreGraphics
+import QuartzCore
+
+final class HUDCardView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
+        Ink.hudCard.setFill()
+        card.fill()
+        Ink.hudStroke.setStroke()
+        card.lineWidth = 1
+        card.stroke()
+    }
+}
+
+/// Scroll-view documents are bottom-up unless flipped, which would open the
+/// window at the end of a page.
+final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// Trackpad surface: a hairline-bordered plane with a slight top-to-bottom
+/// falloff. It reads as a physical pad without imitating glass in the content
+/// layer.
+final class GradientSurface: NSView {
+    private let gradient = CAGradientLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        gradient.startPoint = CGPoint(x: 0.5, y: 1)
+        gradient.endPoint = CGPoint(x: 0.5, y: 0)
+        applyTheme()
+        layer?.addSublayer(gradient)
+        layer?.masksToBounds = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func applyTheme() {
+        gradient.colors = [Ink.surfaceTop.cgColor, Ink.surfaceBottom.cgColor]
+    }
+
+    override func layout() {
+        super.layout()
+        gradient.frame = bounds
+        gradient.cornerRadius = layer?.cornerRadius ?? 0
+    }
+}
+
+@MainActor
+final class LevelHUD {
+    private var panel: NSPanel?
+    private var iconView: NSImageView?
+    private var valueField: NSTextField?
+    private var fillView: NSView?
+    private var trackView: NSView?
+    private var fillConstraint: NSLayoutConstraint?
+    private var valueWidthConstraint: NSLayoutConstraint?
+    private var hideTask: Task<Void, Never>?
+    private var position: Edge = .left
+    private var generation = 0
+    private var heldEdges: Set<Edge> = []
+    private var horizontal = false
+
+    private static let verticalSize = NSSize(width: 66, height: 220)
+    private static let horizontalSize = NSSize(width: 220, height: 66)
+
+    func show(symbol: String, value: Double, position: Edge) {
+        let normalized = min(1, max(0, value))
+        present(symbol: symbol,
+                valueText: "\(Int((normalized * 100).rounded()))%",
+                fill: normalized, position: position)
+    }
+
+    // MARK: Symbol-only badge
+
+    private var badgePanel: NSPanel?
+    private var badgeIconView: NSImageView?
+    private var badgeHideTask: Task<Void, Never>?
+    private var badgeGeneration = 0
+
+    /// Compact icon-only card for one-shot toggles (Dark Mode): a lone moon
+    /// or sun confirms the flip without inventing a percentage.
+    func showSymbol(_ symbol: String, position: Edge) {
+        if badgePanel == nil {
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 56, height: 56),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            panel.level = .statusBar
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            panel.ignoresMouseEvents = true
+            panel.hidesOnDeactivate = false
+            let root = HUDCardView(frame: NSRect(origin: .zero, size: NSSize(width: 56, height: 56)))
+            root.autoresizingMask = [.width, .height]
+            root.wantsLayer = true
+            panel.contentView = root
+            let icon = NSImageView()
+            icon.imageScaling = .scaleProportionallyDown
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(icon)
+            NSLayoutConstraint.activate([
+                icon.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                icon.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 26),
+                icon.heightAnchor.constraint(equalToConstant: 26)
+            ])
+            badgePanel = panel
+            badgeIconView = icon
+        }
+        guard let badgePanel, let badgeIconView else { return }
+        badgeGeneration += 1
+        let token = badgeGeneration
+        badgeIconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        badgeIconView.contentTintColor = Ink.accent
+        let wasVisible = badgePanel.isVisible
+        if let screen = Self.screenForCursor() {
+            badgePanel.setFrameOrigin(Self.edgeOrigin(for: badgePanel.frame.size,
+                                                     position: position, on: screen))
+        }
+        badgePanel.alphaValue = 1
+        badgePanel.orderFrontRegardless()
+        // Slide in from the edge with a soft spring + fade on fresh shows.
+        // A repeat while the badge is still up (rapid re-toggles, e.g.
+        // Dark Mode every half second) only swaps the icon in place:
+        // restarting the spring re-offsets the badge every time, so the
+        // second reaction visibly jumps out of its space.
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+           let layer = badgePanel.contentView?.layer {
+            layer.removeAnimation(forKey: "hudInTransform")
+            layer.removeAnimation(forKey: "hudInOpacity")
+            if wasVisible {
+                // Repeat while visible: animations removed above, none
+                // re-added — the badge stays exactly where it is.
+            } else {
+            let offsetX: CGFloat
+            let offsetY: CGFloat
+            switch position {
+            case .left: offsetX = -8; offsetY = 0
+            case .right: offsetX = 8; offsetY = 0
+            case .top: offsetX = 0; offsetY = 8
+            case .bottom: offsetX = 0; offsetY = -8
+            }
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.fromValue = CATransform3DMakeTranslation(offsetX, offsetY, 0)
+            spring.toValue = CATransform3DIdentity
+            spring.damping = 28 // ≈0.8 damping ratio at stiffness 300, mass 1
+            spring.stiffness = 300
+            spring.mass = 1
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.18
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(spring, forKey: "hudInTransform")
+            layer.add(fade, forKey: "hudInOpacity")
+            }
+        }
+        badgeHideTask?.cancel()
+        badgeHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled, let self, self.badgeGeneration == token, let badgePanel = self.badgePanel else { return }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.3
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                badgePanel.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.badgeGeneration == token else { return }
+                    self.badgePanel?.orderOut(nil)
+                    self.badgePanel?.alphaValue = 1
+                }
+            })
+        }
+    }
+
+    /// Same card with caller-supplied text, e.g. media position as time.
+    func showText(symbol: String, valueText: String, fill: Double, position: Edge) {
+        present(symbol: symbol, valueText: valueText,
+                fill: min(1, max(0, fill)), position: position)
+    }
+
+    /// Where an edge card sits on a screen: centred on the edge it came from.
+    private static func edgeOrigin(for size: NSSize, position: Edge, on screen: NSScreen) -> NSPoint {
+        let visible = screen.visibleFrame
+        let margin: CGFloat = 14
+        switch position {
+        case .left:
+            return NSPoint(x: visible.minX + margin, y: visible.midY - size.height / 2)
+        case .right:
+            return NSPoint(x: visible.maxX - size.width - margin, y: visible.midY - size.height / 2)
+        case .top:
+            return NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - margin)
+        case .bottom:
+            return NSPoint(x: visible.midX - size.width / 2, y: visible.minY + margin)
+        }
+    }
+
+    /// Scrub HUD with the target app's icon in place of the waveform symbol,
+    /// so the meter says whose playback is moving (Spotify, Brave, …).
+    func showScrub(valueText: String, fill: Double, position: Edge) {
+        present(symbol: "waveform", valueText: valueText,
+                fill: min(1, max(0, fill)), position: position,
+                iconImage: MediaActions.scrubTargetIcon)
+    }
+
+    /// The screen the cursor is on, so the meter follows multi-monitor setups.
+    private static func screenForCursor() -> NSScreen? {
+        let point = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(point) }
+            ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    /// Shown when the system rejects the change, so a failed adjustment is not
+    /// indistinguishable from no gesture at all.
+    func showUnavailable(symbol: String, position: Edge) {
+        present(symbol: symbol, valueText: "n/a", fill: 0, position: position)
+    }
+
+    func applyTheme() {
+        iconView?.contentTintColor = Ink.accent
+        valueField?.textColor = Ink.hudText
+        fillView?.layer?.backgroundColor = Ink.fill.cgColor
+        trackView?.layer?.backgroundColor = Ink.hudTrack.cgColor
+        panel?.contentView?.needsDisplay = true
+        badgeIconView?.contentTintColor = Ink.accent
+    }
+
+    private func present(symbol: String, valueText: String, fill normalized: Double, position: Edge, iconImage: NSImage? = nil) {
+        let wantsHorizontal = position == .top || position == .bottom
+        if panel == nil || horizontal != wantsHorizontal {
+            build(horizontal: wantsHorizontal)
+        }
+        guard let panel, let iconView, let valueField, let fillView else { return }
+
+        generation += 1
+        self.position = position
+        panel.alphaValue = 1
+
+        iconView.image = iconImage
+            ?? NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        applyTheme()
+
+        // Time text ("12:34 / 48:10") is far wider than a percentage. Size
+        // the label to the text instead of truncating it; on the narrow
+        // vertical card, stack position over duration on two lines.
+        var displayText = valueText
+        if !wantsHorizontal, valueText.contains(":") {
+            let parts = valueText.components(separatedBy: " / ")
+            if parts.count == 2 { displayText = parts[0] + "\n" + parts[1] }
+        }
+        valueField.stringValue = displayText
+        valueField.maximumNumberOfLines = wantsHorizontal ? 1 : 2
+        valueField.lineBreakMode = wantsHorizontal ? .byTruncatingTail : .byWordWrapping
+        let font = valueField.font ?? .systemFont(ofSize: 15, weight: .semibold)
+        let longestLine = displayText.components(separatedBy: "\n")
+            .map { ($0 as NSString).size(withAttributes: [.font: font]).width }
+            .max() ?? 0
+        let minimumWidth: CGFloat = wantsHorizontal ? 42 : 54
+        let maximumWidth: CGFloat = wantsHorizontal ? 150 : 56
+        valueWidthConstraint?.constant = min(maximumWidth, max(minimumWidth, longestLine + 6))
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        fillConstraint?.isActive = false
+        let constraint: NSLayoutConstraint
+        if wantsHorizontal {
+            constraint = fillView.widthAnchor.constraint(equalTo: fillView.superview!.widthAnchor,
+                                                         multiplier: normalized)
+        } else {
+            constraint = fillView.heightAnchor.constraint(equalTo: fillView.superview!.heightAnchor,
+                                                          multiplier: normalized)
+        }
+        constraint.isActive = true
+        fillConstraint = constraint
+
+        // The meter follows the edge it came from: sides sit at the vertical
+        // centre of their screen edge, top and bottom sit at the horizontal
+        // centre of theirs.
+        if let screen = Self.screenForCursor() {
+            panel.setFrameOrigin(Self.edgeOrigin(for: panel.frame.size,
+                                                 position: position, on: screen))
+        }
+        panel.contentView?.needsDisplay = true
+        // Fresh show: grow/fade in from 0.96. Repeat shows: the fill tweens
+        // from its current presentation value (animator layout), so rapid
+        // further swipes retarget smoothly instead of snapping.
+        let wasVisible = panel.isVisible
+        panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = reduceMotion ? 0 : 0.14
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.contentView?.animator().layoutSubtreeIfNeeded()
+        })
+        if !wasVisible, !reduceMotion, let layer = panel.contentView?.layer {
+            layer.removeAnimation(forKey: "hudIn")
+            layer.removeAnimation(forKey: "hudInScale")
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.12
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            let scale = CABasicAnimation(keyPath: "transform")
+            scale.fromValue = CATransform3DMakeScale(0.96, 0.96, 1)
+            scale.toValue = CATransform3DIdentity
+            scale.duration = 0.12
+            scale.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(fade, forKey: "hudIn")
+            layer.add(scale, forKey: "hudInScale")
+        }
+
+        if heldEdges.isEmpty {
+            scheduleHide()
+        } else {
+            hideTask?.cancel()
+            hideTask = nil
+        }
+    }
+
+    /// A contact resting on an edge keeps its meter up. The hide countdown
+    /// starts only after every held edge is released.
+    func setHeld(_ edge: Edge, held: Bool) {
+        if held { heldEdges.insert(edge) } else { heldEdges.remove(edge) }
+        if held {
+            hideTask?.cancel()
+            hideTask = nil
+        } else if heldEdges.isEmpty {
+            scheduleHide()
+        }
+    }
+
+    func releaseAll() {
+        heldEdges.removeAll()
+        scheduleHide()
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        hideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled, let self else { return }
+            self.fadeOut(generation: self.generation)
+        }
+    }
+
+    /// Slides the card off its own screen edge while fading, instead of
+    /// vanishing between frames.
+    private func fadeOut(generation token: Int) {
+        guard let panel else { return }
+        let distance = (horizontal ? panel.frame.height : panel.frame.width) + 24
+        var target = panel.frame.origin
+        switch position {
+        case .left: target.x -= distance
+        case .right: target.x += distance
+        case .top: target.y += distance
+        case .bottom: target.y -= distance
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.3
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+            panel.animator().setFrameOrigin(target)
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == token else { return }
+                panel.orderOut(nil)
+                panel.alphaValue = 1
+            }
+        })
+    }
+
+    private func build(horizontal: Bool) {
+        panel?.orderOut(nil)
+        panel = nil
+        iconView = nil
+        valueField = nil
+        fillView = nil
+        trackView = nil
+        fillConstraint = nil
+        valueWidthConstraint = nil
+        hideTask?.cancel()
+        hideTask = nil
+
+        let size = horizontal ? Self.horizontalSize : Self.verticalSize
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+
+        let root = HUDCardView(frame: NSRect(origin: .zero, size: size))
+        root.autoresizingMask = [.width, .height]
+        root.wantsLayer = true
+        panel.contentView = root
+
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: nil)
+        icon.contentTintColor = Ink.accent
+        icon.imageScaling = .scaleProportionallyDown
+
+        let value = NSTextField(labelWithString: "0%")
+        value.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        value.textColor = Ink.hudText
+        value.alignment = .center
+
+        let track = NSView()
+        track.wantsLayer = true
+        track.layer?.backgroundColor = Ink.hudTrack.cgColor
+        track.layer?.cornerRadius = 4
+
+        let fill = NSView()
+        fill.wantsLayer = true
+        fill.layer?.backgroundColor = Ink.fill.cgColor
+        fill.layer?.cornerRadius = 4
+
+        for view in [icon, value, track] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        fill.translatesAutoresizingMaskIntoConstraints = false
+        track.addSubview(fill)
+
+        if horizontal {
+            let valueWidth = value.widthAnchor.constraint(equalToConstant: 42)
+            valueWidthConstraint = valueWidth
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+                icon.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 20),
+                icon.heightAnchor.constraint(equalToConstant: 20),
+
+                value.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+                value.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+                valueWidth,
+
+                track.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 12),
+                track.trailingAnchor.constraint(equalTo: value.leadingAnchor, constant: -12),
+                track.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+                track.heightAnchor.constraint(equalToConstant: 8),
+
+                fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+                fill.topAnchor.constraint(equalTo: track.topAnchor),
+                fill.bottomAnchor.constraint(equalTo: track.bottomAnchor)
+            ])
+            fillConstraint = fill.widthAnchor.constraint(equalTo: track.widthAnchor, multiplier: 0)
+        } else {
+            let valueWidth = value.widthAnchor.constraint(equalToConstant: 54)
+            valueWidthConstraint = valueWidth
+            NSLayoutConstraint.activate([
+                icon.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                icon.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
+                icon.widthAnchor.constraint(equalToConstant: 20),
+                icon.heightAnchor.constraint(equalToConstant: 20),
+
+                value.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                value.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 4),
+                valueWidth,
+
+                track.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                track.topAnchor.constraint(equalTo: value.bottomAnchor, constant: 8),
+                track.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+                track.widthAnchor.constraint(equalToConstant: 8),
+
+                fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+                fill.trailingAnchor.constraint(equalTo: track.trailingAnchor),
+                fill.bottomAnchor.constraint(equalTo: track.bottomAnchor)
+            ])
+            fillConstraint = fill.heightAnchor.constraint(equalTo: track.heightAnchor, multiplier: 0)
+        }
+        fillConstraint?.isActive = true
+
+        self.panel = panel
+        iconView = icon
+        valueField = value
+        fillView = fill
+        trackView = track
+        self.horizontal = horizontal
+    }
+}
+
+/// Covers only the built-in panel with black while its brightness is at zero.
+/// DisplayServices cannot go below the panel's ~8-nit hardware floor, so a
+/// borderless click-through window supplies the actual black. It is removed by
+/// any brightness increase, the input toggle, or app termination; because it
+/// belongs to the process, a crash takes it down too.
+@MainActor
+final class BrightnessBlackout {
+    private var windows: [NSWindow] = []
+    private var keyMonitor: Any?
+    private var localKeyMonitor: Any?
+    private var poll: Timer?
+    private var builtinDisplayIDs: [CGDirectDisplayID] = []
+
+    func setActive(_ active: Bool) {
+        if active { show() } else { dismiss() }
+    }
+
+    func dismiss() {
+        poll?.invalidate()
+        poll = nil
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
+        localKeyMonitor = nil
+        for window in windows { window.orderOut(nil) }
+        windows.removeAll()
+        builtinDisplayIDs.removeAll()
+    }
+
+    private func show() {
+        guard windows.isEmpty else { return }
+        for screen in NSScreen.screens {
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                  CGDisplayIsBuiltin(CGDirectDisplayID(number.uint32Value)) != 0 else { continue }
+            let displayID = CGDirectDisplayID(number.uint32Value)
+            let window = NSWindow(contentRect: screen.frame,
+                                  styleMask: [.borderless],
+                                  backing: .buffered,
+                                  defer: false,
+                                  screen: screen)
+            window.isOpaque = true
+            window.backgroundColor = .black
+            window.hasShadow = false
+            window.level = .mainMenu
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+            window.ignoresMouseEvents = true
+            // Feedback, not content for a screen recording.
+            window.sharingType = .none
+            window.orderFrontRegardless()
+            windows.append(window)
+            builtinDisplayIDs.append(displayID)
+        }
+        guard !windows.isEmpty else { return }
+        // The hardware brightness keys are handled by the system, not by
+        // EdgePilot, so watch the panel itself: raising brightness any way at
+        // all has to remove the cover, or the screen would look stuck black.
+        poll = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let lifted = self.builtinDisplayIDs.contains {
+                    (DisplayBrightness.builtinLevel($0) ?? 0) > 0.002
+                }
+                if lifted { self.dismiss() }
+            }
+        }
+        // Common modes so the watch keeps running during menu tracking too.
+        RunLoop.main.add(poll!, forMode: .common)
+        // Any key press is an escape hatch when gestures are the only way out.
+        keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] _ in
+            DispatchQueue.main.async { self?.dismiss() }
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.dismiss()
+            return event
+        }
+    }
+}
+
+/// Small transient confirmation used only when the menu bar is out of reach
+/// (a full-screen app is in front), so the hotkey still reports its state.
+/// Practice-mode and preset feedback reuse it as a general message pill.
+@MainActor
+final class InputHUD {
+    private var panel: NSPanel?
+    private var iconView: NSImageView?
+    private var textField: NSTextField?
+    private var hideTask: Task<Void, Never>?
+    private var generation = 0
+
+    private static let size = NSSize(width: 176, height: 46)
+
+    func show(on: Bool) {
+        display(symbolName: on ? "rectangle.split.2x2.fill" : "rectangle.split.2x2",
+                highlighted: on,
+                text: on ? "Input on" : "Input off")
+    }
+
+    /// Transient message for practice-mode and preset feedback, where the
+    /// sidebar status line alone is too easy to miss.
+    func showMessage(_ message: String, symbolName: String) {
+        display(symbolName: symbolName, highlighted: true, text: message)
+    }
+
+    private func display(symbolName: String, highlighted: Bool, text: String) {
+        buildIfNeeded()
+        guard let panel, let iconView, let textField else { return }
+
+        generation += 1
+        let token = generation
+        hideTask?.cancel()
+        hideTask = nil
+
+        iconView.image = NSImage(
+            systemSymbolName: symbolName,
+            accessibilityDescription: text
+        )
+        iconView.contentTintColor = highlighted ? Ink.accent : Ink.muted
+        textField.stringValue = text
+        textField.textColor = Ink.primary
+        // Follow EdgePilot's palette even when a full-screen app is in front;
+        // without an explicit appearance the borderless panel inherits the
+        // system look and flips black/white under the active app.
+        applyTheme()
+
+        let cursorScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+        var origin: NSPoint?
+        if let screen = cursorScreen ?? NSScreen.main ?? NSScreen.screens.first {
+            let visible = screen.visibleFrame
+            let margin: CGFloat = 16
+            origin = NSPoint(
+                x: visible.maxX - panel.frame.width - margin,
+                y: visible.maxY - panel.frame.height - 60
+            )
+        }
+        let wasVisible = panel.isVisible
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if let origin {
+            if reduceMotion {
+                panel.setFrameOrigin(origin)
+                panel.alphaValue = 1
+            } else if wasVisible {
+                // Re-show mid-entrance (e.g. toggling input back off
+                // within the 220 ms slide-in): retarget from the current
+                // presentation position instead of snapping to the
+                // resting origin, which read as a sudden downward jump.
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.15
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    panel.animator().alphaValue = 1
+                    panel.animator().setFrameOrigin(origin)
+                })
+            } else {
+                // Slide down 8 pt from above the top edge while fading in.
+                panel.setFrameOrigin(NSPoint(x: origin.x, y: origin.y + 8))
+                panel.alphaValue = 0
+            }
+        } else {
+            panel.alphaValue = 1
+        }
+        panel.orderFrontRegardless()
+        if !wasVisible, !reduceMotion, let origin {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+                panel.animator().setFrameOrigin(origin)
+            })
+        }
+
+        hideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.3))
+            guard !Task.isCancelled, let self, self.generation == token else { return }
+            self.fadeOut(token: token)
+        }
+    }
+
+    /// Re-pins the panel to the current palette. Called on every show and
+    /// whenever the app's appearance is refreshed (e.g. returning from a
+    /// full-screen Space) so the banner never falls back to system grey.
+    func applyTheme() {
+        guard let panel else { return }
+        panel.appearance = NSAppearance(named: Ink.isDark ? .darkAqua : .aqua)
+        panel.contentView?.layer?.backgroundColor = Ink.panel.withAlphaComponent(0.98).cgColor
+        panel.contentView?.layer?.borderColor = Ink.strokeStrong.cgColor
+    }
+
+    private func fadeOut(token: Int) {
+        guard let panel else { return }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.2
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == token else { return }
+                self.panel?.orderOut(nil)
+                self.panel?.alphaValue = 1
+            }
+        })
+    }
+
+    private func buildIfNeeded() {
+        guard panel == nil else { return }
+
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.appearance = NSAppearance(named: Ink.isDark ? .darkAqua : .aqua)
+        // Transient feedback, not part of the screen the person is capturing.
+        panel.sharingType = .none
+
+        let root = NSView()
+        root.wantsLayer = true
+        root.layer?.backgroundColor = Ink.panel.withAlphaComponent(0.98).cgColor
+        root.layer?.cornerRadius = 12
+        root.layer?.cornerCurve = .continuous
+        root.layer?.borderWidth = 1
+        root.layer?.borderColor = Ink.strokeStrong.cgColor
+        panel.contentView = root
+
+        let icon = NSImageView()
+        icon.contentTintColor = Ink.accent
+        icon.imageScaling = .scaleProportionallyDown
+        icon.translatesAutoresizingMaskIntoConstraints = false
+
+        let text = NSTextField(labelWithString: "Input on")
+        text.font = Ink.type(12, .semibold)
+        text.textColor = Ink.primary
+        text.translatesAutoresizingMaskIntoConstraints = false
+
+        root.addSubview(icon)
+        root.addSubview(text)
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
+            icon.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 17),
+            icon.heightAnchor.constraint(equalToConstant: 17),
+            text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 9),
+            text.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -14),
+            text.centerYAnchor.constraint(equalTo: root.centerYAnchor)
+        ])
+
+        self.panel = panel
+        iconView = icon
+        textField = text
+    }
+}
+
+/// Practice-mode contact dots over the trackpad diagram. Points are
+/// normalized trackpad coordinates (0 at left/bottom, 1 at right/top),
+/// matching NSView's bottom-up drawing directly. The system pointer is
+/// deliberately left visible: it is the screen cursor, the dots are the
+/// pad, and hiding it over the diagram made its position unknowable.
+final class ContactOverlayView: NSView {
+    var points: [CGPoint] = []
+    /// Set by the app delegate to echo the surface that enabled practice;
+    /// the Esc hint appears only in a Practice mode session.
+    var captionText = "Practice mode · live touch · Esc to exit" {
+        didSet { needsDisplay = true }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isHidden == false {
+            let caption = captionText
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+                .foregroundColor: Ink.muted
+            ]
+            let size = caption.size(withAttributes: attrs)
+            // Just below the centred "Edges adjust · corners act" stack, so
+            // the caption shares its centre line instead of colliding with
+            // the top edge chip.
+            caption.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: bounds.height / 2 - 40),
+                         withAttributes: attrs)
+        }
+        for point in points {
+            let center = CGPoint(x: point.x * bounds.width, y: point.y * bounds.height)
+            let rect = CGRect(x: center.x - 9, y: center.y - 9, width: 18, height: 18)
+            let path = NSBezierPath(ovalIn: rect)
+            Ink.accent.withAlphaComponent(0.85).setFill()
+            path.fill()
+            NSColor.white.setStroke()
+            path.lineWidth = 2
+            path.stroke()
+        }
+    }
+}
+
+/// Animated demo dot for the welcome hero: travels the trackpad surface
+/// perimeter, pulsing at corners and edge midpoints as it passes.
+final class DemoOverlayView: NSView {
+    var progress: Double = 0 {
+        didSet { needsDisplay = true }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private func perimeterPoint(in rect: NSRect, at fraction: Double) -> CGPoint {
+        // Clockwise from the top-left corner (draw coordinates are y-up).
+        let perimeter = 2 * (rect.width + rect.height)
+        var distance = (fraction.truncatingRemainder(dividingBy: 1) + 1)
+            .truncatingRemainder(dividingBy: 1) * perimeter
+        if distance < rect.width {
+            return CGPoint(x: rect.minX + distance, y: rect.maxY)
+        }
+        distance -= rect.width
+        if distance < rect.height {
+            return CGPoint(x: rect.maxX, y: rect.maxY - distance)
+        }
+        distance -= rect.height
+        if distance < rect.width {
+            return CGPoint(x: rect.maxX - distance, y: rect.minY)
+        }
+        distance -= rect.width
+        return CGPoint(x: rect.minX, y: rect.minY + distance)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let inset = bounds.insetBy(dx: 30, dy: 30)
+        let perimeter = 2 * (inset.width + inset.height)
+        let cornerFraction = inset.width / perimeter
+        let anchors = [0.0, cornerFraction, 0.5, 0.5 + cornerFraction]
+        for anchor in anchors {
+            let travelled = progress - anchor
+            let wrapped = travelled - floor(travelled)
+            guard wrapped < 0.06 else { continue }
+            let center = perimeterPoint(in: inset, at: anchor)
+            let phase = wrapped / 0.06
+            let radius = 10 + phase * 30
+            let ring = NSBezierPath(ovalIn: CGRect(x: center.x - radius, y: center.y - radius,
+                                                   width: radius * 2, height: radius * 2))
+            Ink.accent.withAlphaComponent(Double(1 - phase) * 0.7).setStroke()
+            ring.lineWidth = 2
+            ring.stroke()
+        }
+        let dot = perimeterPoint(in: inset, at: progress)
+        let shadow = NSShadow()
+        shadow.shadowColor = Ink.accent
+        shadow.shadowBlurRadius = 14
+        shadow.shadowOffset = .zero
+        shadow.set()
+        Ink.accent.setFill()
+        let dotPath = NSBezierPath(ovalIn: CGRect(x: dot.x - 9, y: dot.y - 9, width: 18, height: 18))
+        dotPath.fill()
+        shadow.set()
+        Ink.accent.setFill()
+        NSColor.white.setStroke()
+        dotPath.lineWidth = 2
+        dotPath.stroke()
+    }
+}
+
+/// The thin rail under an edge chip's primary row. Continuous actions fill it
+/// like a level meter; App Switch fills evenly spaced steps from the left, so
+/// a relative action never pretends to have an absolute position. Every step
+/// keeps the same height and rhythm, which is what stops the row from reading
+/// as a dashed/broken bar.
+final class ChipRailView: NSView {
+    enum Style {
+        case meter(Double)
+        case steps(Int)
+    }
+
+    var style: Style = .meter(0) {
+        didSet { needsDisplay = true }
+    }
+
+    private static let stepCount = 7
+
+    /// The empty part of the rail needs to stay visible against the chip, so
+    /// it is a touch stronger than the global inset fill.
+    private var trackColor: NSColor {
+        Ink.isDark ? NSColor(white: 1, alpha: 0.10) : NSColor(white: 0, alpha: 0.08)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        switch style {
+        case .meter(let value):
+            let track = NSBezierPath(roundedRect: bounds, xRadius: 1.5, yRadius: 1.5)
+            trackColor.setFill()
+            track.fill()
+            let fraction = min(1, max(0, value))
+            guard fraction > 0.004 else { return }
+            let width = max(bounds.height, bounds.width * fraction)
+            Ink.fill.setFill()
+            NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: bounds.height),
+                         xRadius: 1.5, yRadius: 1.5).fill()
+        case .steps(let lit):
+            // Seven equal pips, always visible: at rest they read as a step
+            // rail (not a level), and a live switcher session fills them from
+            // the left one step at a time.
+            let count = CGFloat(Self.stepCount)
+            let gap: CGFloat = 3
+            let width = max(1, (bounds.width - gap * (count - 1)) / count)
+            let clamped = min(Self.stepCount, max(0, lit))
+            for index in 0..<Self.stepCount {
+                let rect = NSRect(x: CGFloat(index) * (width + gap), y: 0,
+                                  width: width, height: bounds.height)
+                (index < clamped ? Ink.fill : trackColor).setFill()
+                NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill()
+            }
+        }
+    }
+}
