@@ -548,8 +548,14 @@ extension AppDelegate {
             // subject is the app's full name, spelled out even when the
             // chip label truncates it.
             let subject = isApplication ? (appName ?? "App") : action.title
-            button.toolTip = "\(subject) — \(corner.rawValue) corner, \(tapText.lowercased()). Click to change."
+            button.toolTip = cornerTapsEnabled
+                ? "\(subject) — \(corner.rawValue) corner, \(tapText.lowercased()). Click to change."
+                : "\(subject) — \(corner.rawValue) corner. Corner taps are off; click to change."
             button.setAccessibilityLabel("\(corner.rawValue), \(spoken)")
+            button.setAccessibilityHelp(cornerTapsEnabled ? "" : "Corner taps are off")
+            // Dim the whole corner when taps are disabled, but keep it
+            // clickable: the action can still be edited while it is off.
+            button.alphaValue = cornerTapsEnabled ? 1 : 0.55
         }
         refreshChipMeters()
         // Keep the status-row preset label honest after manual chip edits:

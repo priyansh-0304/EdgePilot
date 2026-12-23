@@ -5,6 +5,11 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Corner chips dim when corner taps are off — 2026-12-23
+
+- With Corner taps off, the four corner chips on the Trackpad page now render at 0.55 alpha, and their tooltips say the corner is inactive. They stay clickable so assignments can still be edited; turning the switch back on restores full opacity immediately because `toggleCornerTaps` refreshes the page.
+- Verified in the running app with corner taps disabled (corners visibly dimmed, edges unchanged); `swift test` 12/12 and `bash Scripts/build-app.sh` pass.
+
 ## Theme-picker crossfade restored and scroll restore hardened — 2026-12-23
 
 - The flicker fix existed only as uncommitted changes in the main checkout, so builds from this branch lost it. Restored it here: `ThemePicker` holds the highlight on the previous segment through the palette crossfade, masks accent-coloured label copies to the sliding pill, and slides only after the snapshot is gone. `rebuildWindowForPalette` now consumes the previous mode, rebuilds under the snapshot, and applies the window/App appearance after the old page is covered.

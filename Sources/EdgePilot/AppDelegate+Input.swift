@@ -289,6 +289,7 @@ extension AppDelegate {
         cornerTapsEnabled = sender.state == .on
         UserDefaults.standard.set(cornerTapsEnabled, forKey: "edgePilotCornerTaps")
         Log.lifecycle("Corner taps \(cornerTapsEnabled ? "enabled" : "disabled")")
+        if selectedPage == "Trackpad" { refreshTrackpad() }
     }
 
     @objc func openAccessibilitySettings() {
