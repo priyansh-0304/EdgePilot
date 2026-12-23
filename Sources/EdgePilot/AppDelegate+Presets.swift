@@ -390,7 +390,8 @@ extension AppDelegate {
     @objc func addCustomPreset() {
         guard customPresets.count < 6 else {
             showThemedMessage(title: "Preset limit reached",
-                              message: "Delete a preset first — up to six can be saved.")
+                              message: "Delete a preset first — up to six can be saved.",
+                              icon: "exclamationmark.triangle")
             return
         }
         guard let typed = promptThemedText(title: "Name this preset",
@@ -402,7 +403,8 @@ extension AppDelegate {
             || builtInPresets.values.contains { $0.name.lowercased() == name.lowercased() }
         guard !taken else {
             showThemedMessage(title: "That name is taken",
-                              message: "A preset named “\(name)” already exists.")
+                              message: "A preset named “\(name)” already exists.",
+                              icon: "exclamationmark.triangle")
             return
         }
         // Draft only: nothing is added to the preset list until Save on the
@@ -630,12 +632,14 @@ extension AppDelegate {
             Log.lifecycle("Settings exported to \(url.lastPathComponent)")
             inputStatus.stringValue = "Settings exported"
             showThemedMessage(title: "Settings exported",
-                              message: "Saved to \(url.lastPathComponent). It contains your edge/corner assignments, presets, app profiles and preferences.")
+                              message: "Saved to \(url.lastPathComponent). It contains your edge/corner assignments, presets, app profiles and preferences.",
+                              icon: "checkmark.circle")
         } catch {
             Log.failure("Settings export failed: \(error.localizedDescription)")
             inputStatus.stringValue = "Export failed"
             showThemedMessage(title: "Export failed",
-                              message: "The settings file could not be written. \(error.localizedDescription)")
+                              message: "The settings file could not be written. \(error.localizedDescription)",
+                              icon: "xmark.octagon")
         }
     }
 
@@ -649,7 +653,8 @@ extension AppDelegate {
             Log.failure("Settings import failed: unreadable file")
             inputStatus.stringValue = "Import failed"
             showThemedMessage(title: "Import failed",
-                              message: "That file isn't a readable EdgePilot settings file, so nothing was changed.")
+                              message: "That file isn't a readable EdgePilot settings file, so nothing was changed.",
+                              icon: "xmark.octagon")
             return
         }
         let defaults = UserDefaults.standard
@@ -775,7 +780,8 @@ extension AppDelegate {
         Log.lifecycle("Settings imported from \(url.lastPathComponent)")
         if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
         showThemedMessage(title: "Settings imported",
-                          message: "Loaded \(url.lastPathComponent). Edge/corner assignments, presets, app profiles and preferences now match the file.")
+                          message: "Loaded \(url.lastPathComponent). Edge/corner assignments, presets, app profiles and preferences now match the file.",
+                          icon: "checkmark.circle")
     }
 
     func persistCustomPresets() {

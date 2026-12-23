@@ -2,10 +2,10 @@ import AppKit
 import QuartzCore
 
 extension AppDelegate {
-    func makeThemedDialog(title: String, message: String) -> (panel: NSPanel, stack: NSStackView) {
-        let width: CGFloat = 360
+    func makeThemedDialog(title: String, message: String, icon: String = "info.circle") -> (panel: NSPanel, stack: NSStackView) {
+        let width: CGFloat = 400
         let inset = themedDialogInset
-        let panel = ThemedDialogPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 120),
+        let panel = ThemedDialogPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 140),
                             styleMask: [.borderless], backing: .buffered, defer: false)
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -15,26 +15,34 @@ extension AppDelegate {
         let root = NSView()
         root.wantsLayer = true
         root.layer?.backgroundColor = Ink.panel.cgColor
-        root.layer?.cornerRadius = 16
+        root.layer?.cornerRadius = 18
         root.layer?.cornerCurve = .continuous
         // No outline: the dark card and its shadow are the whole frame, the
         // same way the shortcut sheet sits on the window.
         root.layer?.borderWidth = 0
         panel.contentView = root
 
-        let titleLabel = label(title, size: 15, color: Ink.primary, weight: .semibold)
+        let titleLabel = label(title, size: 16, color: Ink.primary, weight: .semibold)
+        let header = horizontal([themedDialogIconBadge(icon), titleLabel], spacing: 10)
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 3
         let messageLabel = NSTextField(labelWithString: message)
-        messageLabel.font = Ink.type(12.5)
-        messageLabel.textColor = Ink.muted
+        messageLabel.attributedStringValue = NSAttributedString(string: message, attributes: [
+            .font: Ink.type(13),
+            .foregroundColor: Ink.muted,
+            .paragraphStyle: paragraph
+        ])
         messageLabel.lineBreakMode = .byWordWrapping
         messageLabel.maximumNumberOfLines = 0
         messageLabel.preferredMaxLayoutWidth = width - inset * 2
 
-        let stack = NSStackView(views: [titleLabel, messageLabel])
+        let stack = NSStackView(views: [header, messageLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 12
+        stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.setCustomSpacing(12, after: header)
         root.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
@@ -45,9 +53,60 @@ extension AppDelegate {
         return (panel, stack)
     }
 
+    /// A small tinted badge gives each dialog an anchor, so it reads as a
+    /// deliberate panel instead of a floating block of text.
+    func themedDialogIconBadge(_ icon: String) -> NSView {
+        let badge = NSView()
+        badge.wantsLayer = true
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.layer?.backgroundColor = Ink.accent.withAlphaComponent(Ink.isDark ? 0.16 : 0.12).cgColor
+        badge.layer?.cornerRadius = 9
+        badge.layer?.cornerCurve = .continuous
+        let iconView = NSImageView(image: NSImage(systemSymbolName: icon, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)) ?? NSImage())
+        iconView.contentTintColor = Ink.accent
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        badge.addSubview(iconView)
+        NSLayoutConstraint.activate([
+            badge.widthAnchor.constraint(equalToConstant: 30),
+            badge.heightAnchor.constraint(equalToConstant: 30),
+            iconView.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: badge.centerYAnchor)
+        ])
+        return badge
+    }
+
+    /// Adds the footer shared by the message and confirm dialogs: a hairline
+    /// rule, a faint keyboard hint, and the actions pinned to the right.
+    func addThemedDialogActions(to stack: NSStackView, hint: String, buttons: [NSView]) {
+        let rule = NSView()
+        rule.wantsLayer = true
+        rule.translatesAutoresizingMaskIntoConstraints = false
+        rule.layer?.backgroundColor = Ink.stroke.withAlphaComponent(0.65).cgColor
+        rule.heightAnchor.constraint(equalToConstant: 1).isActive = true
+
+        let hintLabel = NSTextField(labelWithString: hint)
+        hintLabel.font = Ink.type(10.5, .medium)
+        hintLabel.textColor = Ink.faint
+        hintLabel.attributedStringValue = NSAttributedString(string: hint, attributes: [
+            .font: Ink.type(10.5, .medium),
+            .foregroundColor: Ink.faint,
+            .kern: 0.4
+        ])
+
+        let row = horizontal([hintLabel, spacer()] + buttons, spacing: 8)
+        stack.addArrangedSubview(rule)
+        stack.setCustomSpacing(16, after: rule)
+        stack.addArrangedSubview(row)
+        NSLayoutConstraint.activate([
+            rule.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor)
+        ])
+    }
+
     func fitThemedDialog(_ panel: NSPanel, stack: NSStackView) {
         panel.contentView?.layoutSubtreeIfNeeded()
-        let height = max(130, stack.fittingSize.height + themedDialogInset * 2)
+        let height = max(150, stack.fittingSize.height + themedDialogInset * 2)
         // Centre on the visible page column, not the whole window: the
         // sidebar is not part of what the warning is about, and window-centre
         // left every dialog about half a sidebar too far left.
@@ -85,6 +144,7 @@ extension AppDelegate {
             }
             return event
         }
+        panel.alphaValue = 1
         NSApp.runModal(for: panel)
         if let monitor { NSEvent.removeMonitor(monitor) }
         if let parent = panel.sheetParent {
@@ -105,31 +165,33 @@ extension AppDelegate {
     /// Accent action inside themed dialogs. Uses the theme's accent (the same
     /// sage/forest as the Dark/Light picker) instead of the brighter fill,
     /// which read too luminous against the dark panel.
-    func dialogAccentButton(title: String, action: Selector) -> NSButton {
+    func dialogAccentButton(title: String, action: Selector,
+                            tint: NSColor = Ink.accent, onTint: NSColor = Ink.onAccent) -> NSButton {
         let button = pillButton(title: title, action: action)
-        button.layer?.backgroundColor = Ink.accent.cgColor
-        button.contentTintColor = Ink.onAccent
+        button.layer?.backgroundColor = tint.cgColor
+        button.contentTintColor = onTint
         return button
     }
 
-    func showThemedMessage(title: String, message: String) {
-        let (panel, stack) = makeThemedDialog(title: title, message: message)
+    func showThemedMessage(title: String, message: String, icon: String = "info.circle") {
+        let (panel, stack) = makeThemedDialog(title: title, message: message, icon: icon)
         let ok = dialogAccentButton(title: "OK", action: #selector(themedDialogButton(_:)))
         ok.tag = 1
-        let buttons = horizontal([spacer(), ok], spacing: 8)
-        stack.addArrangedSubview(buttons)
+        addThemedDialogActions(to: stack, hint: "⏎", buttons: [ok])
         fitThemedDialog(panel, stack: stack)
         _ = runThemedDialog(panel)
     }
 
-    func confirmThemed(title: String, message: String, confirmTitle: String) -> Bool {
-        let (panel, stack) = makeThemedDialog(title: title, message: message)
+    func confirmThemed(title: String, message: String, confirmTitle: String,
+                       icon: String = "questionmark.circle", destructive: Bool = false) -> Bool {
+        let (panel, stack) = makeThemedDialog(title: title, message: message, icon: icon)
         let cancel = pillButton(title: "Cancel", action: #selector(themedDialogButton(_:)))
         cancel.tag = 0
-        let confirm = dialogAccentButton(title: confirmTitle, action: #selector(themedDialogButton(_:)))
+        let confirm = dialogAccentButton(title: confirmTitle, action: #selector(themedDialogButton(_:)),
+                                         tint: destructive ? .systemRed : Ink.accent,
+                                         onTint: destructive ? .white : Ink.onAccent)
         confirm.tag = 1
-        let buttons = horizontal([spacer(), cancel, confirm], spacing: 8)
-        stack.addArrangedSubview(buttons)
+        addThemedDialogActions(to: stack, hint: "esc   ·   ⏎", buttons: [cancel, confirm])
         fitThemedDialog(panel, stack: stack)
         return runThemedDialog(panel)
     }
@@ -156,11 +218,17 @@ extension AppDelegate {
         panel.contentView = root
 
         let titleLabel = NSTextField(labelWithString: title)
-        titleLabel.font = Ink.type(17, .semibold)
+        titleLabel.font = Ink.type(16, .semibold)
         titleLabel.textColor = Ink.primary
+        let header = horizontal([themedDialogIconBadge("square.and.pencil"), titleLabel], spacing: 10)
         let hint = NSTextField(labelWithString: message)
-        hint.font = Ink.type(11.5)
-        hint.textColor = Ink.muted
+        let hintParagraph = NSMutableParagraphStyle()
+        hintParagraph.lineSpacing = 3
+        hint.attributedStringValue = NSAttributedString(string: message, attributes: [
+            .font: Ink.type(13),
+            .foregroundColor: Ink.muted,
+            .paragraphStyle: hintParagraph
+        ])
         hint.lineBreakMode = .byWordWrapping
         hint.maximumNumberOfLines = 0
         hint.preferredMaxLayoutWidth = width - inset * 2
@@ -205,24 +273,39 @@ extension AppDelegate {
         cancel.tag = 0
         let save = dialogAccentButton(title: "Save", action: #selector(themedDialogButton(_:)))
         save.tag = 1
-        let buttons = horizontal([spacer(), cancel, save], spacing: 8)
 
-        let stack = NSStackView(views: [titleLabel, hint, card, buttons])
+        let rule = NSView()
+        rule.wantsLayer = true
+        rule.translatesAutoresizingMaskIntoConstraints = false
+        rule.layer?.backgroundColor = Ink.stroke.withAlphaComponent(0.65).cgColor
+        rule.heightAnchor.constraint(equalToConstant: 1).isActive = true
+
+        let hintLabel = NSTextField(labelWithString: "esc   ·   ⏎")
+        hintLabel.attributedStringValue = NSAttributedString(string: "esc   ·   ⏎", attributes: [
+            .font: Ink.type(10.5, .medium),
+            .foregroundColor: Ink.faint,
+            .kern: 0.4
+        ])
+        let footer = horizontal([hintLabel, spacer(), cancel, save], spacing: 8)
+
+        let stack = NSStackView(views: [header, hint, card, rule, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.setCustomSpacing(4, after: titleLabel)
+        stack.setCustomSpacing(12, after: header)
         stack.setCustomSpacing(14, after: hint)
         stack.setCustomSpacing(14, after: card)
+        stack.setCustomSpacing(16, after: rule)
         root.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 28),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 26),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -20),
             card.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            buttons.widthAnchor.constraint(equalTo: stack.widthAnchor)
+            rule.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            footer.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
         root.layoutSubtreeIfNeeded()
         panel.setContentSize(NSSize(width: width,

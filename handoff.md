@@ -5,6 +5,13 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Themed dialog polish — 2026-12-23
+
+- Shared message/confirm dialogs are now 400 pt wide with a 30 pt inset, an 18 pt card radius, a tinted SF Symbol badge beside the title, a 16 pt semibold title, 13 pt body text with paragraph line spacing, a hairline rule above the actions, a faint keyboard hint (`⏎`; `esc · ⏎` for confirms), and actions pinned right.
+- `showThemedMessage` and `confirmThemed` gained an optional `icon` (defaults `info.circle` / `questionmark.circle`); `confirmThemed` gained `destructive:`, which paints the confirm pill system red. Call sites now pass meaningful icons (success check, warning triangle, error octagon, help question, photo, trash); removing an app profile uses the destructive style.
+- The text prompt sheet matches the same header, typography, rule and hint while keeping its inset field card.
+- Verified in the running app: the Help dialog renders with the badge, rule and hint in the light wallpaper palette; `swift test` (9 tests) and `bash Scripts/build-app.sh` pass.
+
 ## Status menu, icon and How to Use — 2026-12-12 (later)
 
 - **Menu bar icon** reverted to EdgePilot’s original SF Symbols: `rectangle.split.2x2.fill` while input is on, `rectangle.split.2x2` while off, `hand.tap.fill` in practice. Both code-drawn experiments (pad+pill, then split quadrants) were removed after user feedback that the stock glyph looked better. Profile remains out of the icon.

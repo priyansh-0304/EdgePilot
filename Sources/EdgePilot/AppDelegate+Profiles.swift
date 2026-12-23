@@ -305,7 +305,7 @@ extension AppDelegate {
               let profile = appProfiles[bundleIdentifier] else { return }
         if confirmThemed(title: "Remove \(profile.applicationName) controls?",
                          message: "This deletes only this app's edge and corner assignments. Default settings and other apps are unaffected.",
-                         confirmTitle: "Remove") {
+                         confirmTitle: "Remove", icon: "trash", destructive: true) {
             deleteAppProfile(bundleIdentifier)
         }
     }

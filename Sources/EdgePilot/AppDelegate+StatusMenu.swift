@@ -336,7 +336,7 @@ extension AppDelegate {
         Choose which app's controls you are editing at the top of Trackpad. Assignments are saved automatically and switch when that app becomes active.
 
         Media and volume controls need Accessibility permission. The pointer fallback, used only when raw trackpad access is unavailable, also needs Input Monitoring.
-        """)
+        """, icon: "questionmark.circle")
     }
 
     @objc func openMainWindow() {

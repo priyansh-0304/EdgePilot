@@ -111,7 +111,8 @@ extension AppDelegate {
         guard #available(macOS 14.0, *) else {
             showThemedMessage(
                 title: "This wallpaper can't be sampled",
-                message: "The picture lives inside another app, and this version of macOS can't measure it. Choose Light or Dark instead.")
+                message: "The picture lives inside another app, and this version of macOS can't measure it. Choose Light or Dark instead.",
+                icon: "exclamationmark.triangle")
             rebuildSettingsPreservingScroll()
             return
         }
@@ -124,7 +125,7 @@ extension AppDelegate {
         let accepted = confirmThemed(
             title: "Match your wallpaper?",
             message: "This wallpaper lives inside another app, so EdgePilot needs a small, low-resolution sample of the desktop picture to colour the app to match it. macOS asks for Screen Recording permission for that. The sample is only measured on this Mac. If the permission is off, EdgePilot opens the setting — turn on EdgePilot, then quit and reopen it.",
-            confirmTitle: "Continue")
+            confirmTitle: "Continue", icon: "photo")
         guard accepted else {
             // Put the picker back on the palette that is actually in use.
             rebuildSettingsPreservingScroll()
