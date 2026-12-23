@@ -622,7 +622,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 self.updatePracticeCursor(points: points, active: practiceVisible)
             }
         }
-        window.center()
+        if !restoreSavedWindowFrame() {
+            window.center()
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         Log.lifecycle("Main window shown")
@@ -765,6 +767,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
 extension AppDelegate {
     func applicationWillTerminate(_ notification: Notification) {
+        saveWindowFrame()
         brightnessBlackout.dismiss()
         appSwitcher.cancel()
         rawTouchMonitor.stop()

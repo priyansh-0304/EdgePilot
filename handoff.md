@@ -5,6 +5,11 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Window frame persistence and Input card insets — 2026-12-23
+
+- The window now remembers its size and position: the frame is saved to `edgePilotWindowFrame` on every resize and at quit, and restored at launch instead of always centering at 1100×748. The restore clamps width to the locked 1100, height to the 640 minimum and the screen, and pulls the origin back on screen if the display layout changed. Verified: 1100×700 survived quit/relaunch, and an offscreen `{{-500,-300},{1100,5000}}` restored as `{{0,0},{1100,923}}`.
+- The sidebar Input card's inner insets are now uniform (14 pt sides, 12 pt top, 10 pt bottom) so the switch, status text and “Change shortcut” line up instead of hugging the card edge at 9–13 pt each.
+
 ## Corner chips dim when corner taps are off — 2026-12-23
 
 - With Corner taps off, the four corner chips on the Trackpad page now render at 0.55 alpha, and their tooltips say the corner is inactive. They stay clickable so assignments can still be edited; turning the switch back on restores full opacity immediately because `toggleCornerTaps` refreshes the page.

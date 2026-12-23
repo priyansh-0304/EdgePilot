@@ -1,6 +1,10 @@
 import AppKit
 import QuartzCore
 
+private enum WindowFrameDefaults {
+    static let key = "edgePilotWindowFrame"
+}
+
 extension AppDelegate {
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         NSSize(width: 1100, height: frameSize.height)
@@ -12,6 +16,35 @@ extension AppDelegate {
     func windowDidResize(_ notification: Notification) {
         guard let window, (notification.object as? NSWindow) === window else { return }
         lastSettledWindowSize = window.frame.size
+        saveWindowFrame()
+    }
+
+    /// Persists the window frame so the next launch opens at the size and
+    /// position the user left it at.
+    func saveWindowFrame() {
+        guard let window, window.isVisible else { return }
+        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: WindowFrameDefaults.key)
+    }
+
+    /// Restores the saved frame, clamped to the current screens. Returns
+    /// false when nothing usable is saved, so the caller can centre instead.
+    @discardableResult
+    func restoreSavedWindowFrame() -> Bool {
+        guard let window,
+              let saved = UserDefaults.standard.string(forKey: WindowFrameDefaults.key) else { return false }
+        var frame = NSRectFromString(saved)
+        guard frame.width > 0, frame.height > 0 else { return false }
+        let screen = NSScreen.screens.first { $0.visibleFrame.intersects(frame) } ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return false }
+        // Width is locked; height honours the minimum and the screen, and the
+        // origin stays reachable if the display layout changed since saving.
+        frame.size.width = 1100
+        frame.size.height = min(max(frame.height, window.minSize.height), visible.height)
+        frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+        frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+        window.setFrame(frame, display: false)
+        Log.lifecycle("Restored window frame \(NSStringFromRect(frame))")
+        return true
     }
 
     /// Zoom keeps the window's width and grows it to the screen's full visible
@@ -227,10 +260,13 @@ extension AppDelegate {
         toggle.setAccessibilityLabel("Edge controls")
         inputSwitch = toggle
         let switchRow = horizontal([statusTitle, spacer(), toggle], spacing: 8)
+        // One inner inset for every row (14 pt sides) so the switch, status
+        // text and shortcut button line up instead of each hugging the card
+        // edge at a different distance.
         add(switchRow, to: statusWrap, constraints: [
-            switchRow.leadingAnchor.constraint(equalTo: statusWrap.leadingAnchor, constant: 13),
-            switchRow.trailingAnchor.constraint(equalTo: statusWrap.trailingAnchor, constant: -11),
-            switchRow.topAnchor.constraint(equalTo: statusWrap.topAnchor, constant: 11)
+            switchRow.leadingAnchor.constraint(equalTo: statusWrap.leadingAnchor, constant: 14),
+            switchRow.trailingAnchor.constraint(equalTo: statusWrap.trailingAnchor, constant: -14),
+            switchRow.topAnchor.constraint(equalTo: statusWrap.topAnchor, constant: 12)
         ])
 
         let statusDot = NSView()
@@ -249,7 +285,7 @@ extension AppDelegate {
         ])
         add(inputStatus, to: statusWrap, constraints: [
             inputStatus.leadingAnchor.constraint(equalTo: statusDot.trailingAnchor, constant: 7),
-            inputStatus.trailingAnchor.constraint(equalTo: statusWrap.trailingAnchor, constant: -12),
+            inputStatus.trailingAnchor.constraint(equalTo: statusWrap.trailingAnchor, constant: -14),
             inputStatus.topAnchor.constraint(equalTo: statusWrap.topAnchor, constant: 36)
         ])
 
@@ -260,8 +296,8 @@ extension AppDelegate {
         shortcutButton.focusRingType = .exterior
         shortcutButton.toolTip = "Change the input shortcut (currently \(hotkey.shortcut.hint))"
         add(shortcutButton, to: statusWrap, constraints: [
-            shortcutButton.leadingAnchor.constraint(equalTo: statusWrap.leadingAnchor, constant: 12),
-            shortcutButton.bottomAnchor.constraint(equalTo: statusWrap.bottomAnchor, constant: -9)
+            shortcutButton.leadingAnchor.constraint(equalTo: statusWrap.leadingAnchor, constant: 14),
+            shortcutButton.bottomAnchor.constraint(equalTo: statusWrap.bottomAnchor, constant: -10)
         ])
 
         // Input state sits under the brand, not at the sidebar's bottom edge:
