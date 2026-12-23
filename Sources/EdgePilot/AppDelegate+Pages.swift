@@ -612,7 +612,7 @@ extension AppDelegate {
         let automationTitle = label("Automation", size: 12, color: Ink.primary, weight: .medium)
         let automationDetail = label("Music and Spotify media gestures", size: 11, color: Ink.muted)
         let automationCopy = vertical([automationTitle, automationDetail], spacing: 2)
-        let automationButton = NSButton(title: "Open Settings", target: self, action: #selector(openAutomationSettings))
+        let automationButton = NSButton(title: "How to enable", target: self, action: #selector(showAutomationHelp))
         automationButton.isBordered = false
         automationButton.font = Ink.type(11, .semibold)
         automationButton.contentTintColor = Ink.accent

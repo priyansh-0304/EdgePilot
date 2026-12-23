@@ -295,8 +295,14 @@ extension AppDelegate {
         MediaActions.requestAccess()
     }
 
-    @objc func openAutomationSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+    @objc func showAutomationHelp() {
+        showThemedMessage(title: "Automation Access", message: """
+        macOS adds EdgePilot to Privacy & Security → Automation only after it asks to control a player.
+
+        Open Music or Spotify so it is the active app, then use an EdgePilot media gesture (such as play/pause or skip) and approve the macOS permission prompt. Each player needs its own approval.
+
+        If you previously denied the request, enable EdgePilot for that player in Privacy & Security → Automation.
+        """)
     }
 
     @objc func toggleLaunchAtLogin(_ sender: ThemedSwitch) {
