@@ -17,9 +17,24 @@ extension AppDelegate {
         button.layer?.cornerCurve = .continuous
         button.layer?.borderWidth = 1
         button.layer?.borderColor = Ink.stroke.cgColor
-        button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        // 28 pt is the macOS default control height; 26 was below it.
+        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         let textWidth = (title as NSString).size(withAttributes: [.font: button.font!]).width
         button.widthAnchor.constraint(equalToConstant: ceil(textWidth) + 24).isActive = true
+        return button
+    }
+
+    /// Borderless text action with a real hit region: the label alone was a
+    /// few points tall, well under the 28 pt macOS control size.
+    func linkButton(title: String, action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.isBordered = false
+        button.font = Ink.type(11.5, .semibold)
+        button.contentTintColor = Ink.accent
+        button.focusRingType = .exterior
+        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        let textWidth = (title as NSString).size(withAttributes: [.font: button.font!]).width
+        button.widthAnchor.constraint(equalToConstant: ceil(textWidth) + 20).isActive = true
         return button
     }
 
@@ -39,7 +54,7 @@ extension AppDelegate {
         button.imageHugsTitle = true
         button.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
-        button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         button.widthAnchor.constraint(equalToConstant: width).isActive = true
         return button
     }

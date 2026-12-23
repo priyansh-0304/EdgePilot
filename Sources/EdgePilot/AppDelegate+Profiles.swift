@@ -144,10 +144,7 @@ extension AppDelegate {
         ])
 
         let blockedTitle = eyebrow("GESTURES DISABLED IN")
-        let addBlockedButton = NSButton(title: "Add app…", target: self, action: #selector(chooseBlockedApp))
-        addBlockedButton.isBordered = false
-        addBlockedButton.font = Ink.type(11.5, .semibold)
-        addBlockedButton.contentTintColor = Ink.accent
+        let addBlockedButton = linkButton(title: "Add app…", action: #selector(chooseBlockedApp))
         addBlockedButton.toolTip = "Stop all gestures while this app is in front"
         let blockedHeader = horizontal([blockedTitle, spacer(), addBlockedButton], spacing: 12)
         add(blockedHeader, to: content, constraints: [

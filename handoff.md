@@ -5,6 +5,15 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Polish pass: contrast, popovers, destructive Return, sidebar, control sizes — 2026-12-23
+
+- `Ink.faint` raised to `0x859387` dark / `0x5C6E60` light so tertiary text clears WCAG AA on `panel` (was 4.27:1 dark, 2.87:1 light; now 4.79:1 and 5.28:1).
+- Action, preset and app popovers now paint `Ink.panel` over `NSPopover`'s grey material and follow the resolved palette (`Ink.isDark`) rather than the saved theme.
+- `runThemedDialog` takes `destructive:`; Return cancels a destructive confirm instead of confirming it, and the footer hint reads “⏎ cancels”. Profile removal uses it.
+- The sidebar Input card moved from the bottom edge to just under the brand (bottom-edge controls can be hidden when a window is moved).
+- `pillButton`/`menuPillButton` are 28 pt tall (was 26, below the macOS default); new `linkButton` gives “Open Settings”, “How to enable” and “Add app…” a 28 pt-high, padded hit region (measured 103×30 in the running app).
+- Verified: `swift test` 9/9; built and installed; screenshots confirm the Input card at the top, the themed edge popover, and the link sizes.
+
 ## Themed dialog polish — 2026-12-23
 
 - Shared message/confirm dialogs are now 400 pt wide with a 30 pt inset, an 18 pt card radius, a tinted SF Symbol badge beside the title, a 16 pt semibold title, 13 pt body text with paragraph line spacing, a hairline rule above the actions, a faint keyboard hint (`⏎`; `esc · ⏎` for confirms), and actions pinned right.

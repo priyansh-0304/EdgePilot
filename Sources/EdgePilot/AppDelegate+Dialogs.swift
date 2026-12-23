@@ -127,13 +127,16 @@ extension AppDelegate {
         NSApp.stopModal(withCode: .cancel)
     }
 
-    func runThemedDialog(_ panel: NSPanel) -> Bool {
+    func runThemedDialog(_ panel: NSPanel, destructive: Bool = false) -> Bool {
         themedDialogResult = false
         themedDialogPanel = panel
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             if event.keyCode == 36 || event.keyCode == 76 {
-                self.themedDialogResult = true
+                // Return is the primary action, and a destructive action must
+                // never be primary: Return cancels so a stray keypress can't
+                // delete something.
+                self.themedDialogResult = !destructive
                 NSApp.stopModal(withCode: .cancel)
                 return nil
             }
@@ -191,9 +194,11 @@ extension AppDelegate {
                                          tint: destructive ? .systemRed : Ink.accent,
                                          onTint: destructive ? .white : Ink.onAccent)
         confirm.tag = 1
-        addThemedDialogActions(to: stack, hint: "esc   ·   ⏎", buttons: [cancel, confirm])
+        addThemedDialogActions(to: stack,
+                               hint: destructive ? "esc   ·   ⏎ cancels" : "esc   ·   ⏎",
+                               buttons: [cancel, confirm])
         fitThemedDialog(panel, stack: stack)
-        return runThemedDialog(panel)
+        return runThemedDialog(panel, destructive: destructive)
     }
 
     func promptThemedText(title: String, message: String, placeholder: String) -> String? {

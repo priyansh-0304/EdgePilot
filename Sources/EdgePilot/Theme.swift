@@ -56,7 +56,9 @@ enum Ink {
     static var stroke: NSColor { wallpaper?.stroke ?? color(0x35433A, light: 0xCBDDCB) }
     static var strokeStrong: NSColor { wallpaper?.strokeStrong ?? color(0x46584C, light: 0xA9C2A9) }
     static var muted: NSColor { wallpaper?.muted ?? color(0xA5B1A8, light: 0x5C6E60) }
-    static var faint: NSColor { wallpaper?.faint ?? color(0x7D8A80, light: 0x8A9A8C) }
+    /// Tertiary text. Both values clear WCAG AA (4.5:1) on `panel`, so hints,
+    /// eyebrows and notes stay legible instead of fading into the card.
+    static var faint: NSColor { wallpaper?.faint ?? color(0x859387, light: 0x5C6E60) }
     /// Small secondary/tap text on chips: muted pulled halfway toward
     /// primary, so it stays readable on bright wallpapers where muted
     /// alone washes out (and gains the same contrast in dark mode).

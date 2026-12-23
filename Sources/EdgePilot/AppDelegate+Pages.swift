@@ -592,30 +592,21 @@ extension AppDelegate {
         let accessibilityTitle = label("Accessibility", size: 12, color: Ink.primary, weight: .medium)
         accessibilityStatus = label("", size: 11, color: Ink.muted)
         let accessibilityCopy = vertical([accessibilityTitle, accessibilityStatus!], spacing: 2)
-        accessibilityButton = NSButton(title: "Open Settings", target: self, action: #selector(openAccessibilitySettings))
-        accessibilityButton.isBordered = false
-        accessibilityButton.font = Ink.type(11, .semibold)
-        accessibilityButton.contentTintColor = Ink.accent
+        accessibilityButton = linkButton(title: "Open Settings", action: #selector(openAccessibilitySettings))
         permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: accessibilityCopy,
                                             accessory: accessibilityButton)
 
         let inputTitle = label("Input Monitoring", size: 12, color: Ink.primary, weight: .medium)
         inputMonitoringStatus = label("", size: 11, color: Ink.muted)
         let inputCopy = vertical([inputTitle, inputMonitoringStatus!], spacing: 2)
-        inputSettingsButton = NSButton(title: "Open Settings", target: self, action: #selector(openInputMonitoringSettings))
-        inputSettingsButton.isBordered = false
-        inputSettingsButton.font = Ink.type(11, .semibold)
-        inputSettingsButton.contentTintColor = Ink.accent
+        inputSettingsButton = linkButton(title: "Open Settings", action: #selector(openInputMonitoringSettings))
         permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: inputCopy,
                                             accessory: inputSettingsButton)
 
         let automationTitle = label("Automation", size: 12, color: Ink.primary, weight: .medium)
         let automationDetail = label("Music and Spotify media gestures", size: 11, color: Ink.muted)
         let automationCopy = vertical([automationTitle, automationDetail], spacing: 2)
-        let automationButton = NSButton(title: "How to enable", target: self, action: #selector(showAutomationHelp))
-        automationButton.isBordered = false
-        automationButton.font = Ink.type(11, .semibold)
-        automationButton.contentTintColor = Ink.accent
+        let automationButton = linkButton(title: "How to enable", action: #selector(showAutomationHelp))
         permissionPrevious = addSettingsRow(to: permissions, after: permissionPrevious, content: automationCopy,
                                             accessory: automationButton)
         add(permissions, to: content, constraints: [

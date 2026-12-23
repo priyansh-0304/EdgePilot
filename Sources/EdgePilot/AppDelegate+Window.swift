@@ -202,12 +202,6 @@ extension AppDelegate {
                 button.widthAnchor.constraint(equalTo: nav.widthAnchor).isActive = true
             }
         }
-        add(nav, to: side, constraints: [
-            nav.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12),
-            nav.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12),
-            nav.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 32)
-        ])
-
         let statusWrap = NSView()
         statusWrap.wantsLayer = true
         statusWrap.layer?.backgroundColor = Ink.inset.cgColor
@@ -262,11 +256,19 @@ extension AppDelegate {
             shortcutButton.bottomAnchor.constraint(equalTo: statusWrap.bottomAnchor, constant: -9)
         ])
 
+        // Input state sits under the brand, not at the sidebar's bottom edge:
+        // people often move windows so the bottom edge is off-screen, and the
+        // switch is too important to lose that way.
         add(statusWrap, to: side, constraints: [
             statusWrap.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12),
             statusWrap.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12),
-            statusWrap.bottomAnchor.constraint(equalTo: side.bottomAnchor, constant: -14),
+            statusWrap.topAnchor.constraint(equalTo: brand.bottomAnchor, constant: 20),
             statusWrap.heightAnchor.constraint(equalToConstant: 104)
+        ])
+        add(nav, to: side, constraints: [
+            nav.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12),
+            nav.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12),
+            nav.topAnchor.constraint(equalTo: statusWrap.bottomAnchor, constant: 20)
         ])
         return side
     }

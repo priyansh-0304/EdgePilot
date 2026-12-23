@@ -192,7 +192,9 @@ extension AppDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.appearance = NSAppearance(named: AppTheme.current.appearance)
+        // Follow the palette the window is actually showing, not the saved
+        // theme: Auto can resolve to the opposite appearance.
+        popover.appearance = NSAppearance(named: Ink.isDark ? .darkAqua : .aqua)
         popover.delegate = self
         // 30 pt rows: at 34 the 9-row edge list anchored below the top
         // chip spilled past the panel's bottom border over the
@@ -200,6 +202,11 @@ extension AppDelegate {
         popover.contentSize = NSSize(width: 246, height: CGFloat(rows.count) * 30 + 16)
 
         let container = NSView(frame: NSRect(origin: .zero, size: popover.contentSize))
+        // NSPopover's stock material is a neutral grey; paint the app's card
+        // colour over it so the popover belongs to the same surface family
+        // as the window and dialogs.
+        container.wantsLayer = true
+        container.layer?.backgroundColor = Ink.panel.cgColor
         let stack = NSStackView(views: rows)
         stack.orientation = .vertical
         stack.alignment = .leading
