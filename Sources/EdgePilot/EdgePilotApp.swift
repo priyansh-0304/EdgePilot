@@ -211,13 +211,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// was on another Space). Rebuilding then made the window jump forward
     /// during a Space swipe, so the rebuild waits for activation.
     var windowPaletteStale = false
-    /// Coalesces rapid palette rebuilds; only the latest may cross-dissolve.
+    /// Coalesces rapid palette rebuilds; only the latest owns the crossfade
+    /// completion and highlight slide.
     var paletteGeneration = 0
     var paletteSnapshotView: NSImageView?
+    /// Previous picker choice waiting for the palette crossfade to finish
+    /// before the rebuilt picker slides its highlight across.
+    var pendingThemePickerSlideFrom: ThemeMode?
+    weak var themePicker: ThemePicker?
     var scrollRestoreGeneration = 0
     /// When the current Space was entered. A palette applied just after a
-    /// switch is snapped in rather than faded: the window has only just
-    /// appeared, so a fade reads as the window vanishing for half a second.
+    /// switch snaps instead of fading, because the window has only just
+    /// appeared and a fade reads like the window vanishing.
     var lastSpaceChange = Date.distantPast
     /// Picture identity behind the stored palette, so a launch with an
     /// unchanged wallpaper can reuse it without capturing the screen (the

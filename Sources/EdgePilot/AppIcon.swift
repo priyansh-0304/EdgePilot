@@ -8,7 +8,9 @@ import AppKit
 @MainActor
 enum AppIcon {
     static func apply() {
-        NSApp.applicationIconImage = render(size: 1024)
+        // 512 px is still 2× the Dock/app-switcher display size on Retina.
+        // Rendering the old 1024 px bitmap took ~75 ms on every theme click.
+        NSApp.applicationIconImage = render(size: 512)
     }
 
     static func render(size: CGFloat) -> NSImage {

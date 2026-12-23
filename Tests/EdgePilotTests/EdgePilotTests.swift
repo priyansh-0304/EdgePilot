@@ -3,6 +3,15 @@ import Carbon.HIToolbox
 import Testing
 @testable import EdgePilot
 
+@MainActor
+private final class ThemePickerActionRecorder: NSObject {
+    var modes: [ThemeMode] = []
+
+    @objc func record(_ sender: ThemePicker) {
+        modes.append(sender.mode)
+    }
+}
+
 @Suite("EdgePilot model and shortcut tests")
 struct EdgePilotTests {
     @Test func edgeActionAvailability() {
@@ -74,6 +83,77 @@ struct EdgePilotTests {
         #expect(!HapticPreference.isEnabled(defaults: defaults))
         defaults.set(true, forKey: HapticPreference.key)
         #expect(HapticPreference.isEnabled(defaults: defaults))
+    }
+
+    @Test @MainActor func windowResizeUpdatesSettledSizeForPaletteRebuilds() {
+        let app = AppDelegate()
+        let resizedFrame = NSRect(x: 0, y: 0, width: 1100, height: 769)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 748),
+                              styleMask: [.titled, .resizable, .fullSizeContentView],
+                              backing: .buffered,
+                              defer: false)
+        window.setFrame(resizedFrame, display: false)
+        app.window = window
+        app.lastSettledWindowSize = CGSize(width: 1100, height: 748)
+
+        app.windowDidResize(Notification(name: NSWindow.didResizeNotification, object: window))
+
+        #expect(app.lastSettledWindowSize == resizedFrame.size)
+        let listed: [[String: Any]] = [[
+            kCGWindowNumber as String: Int(window.windowNumber),
+            kCGWindowBounds as String: [
+                "Width": resizedFrame.width,
+                "Height": resizedFrame.height
+            ]
+        ]]
+        #expect(!app.missionControlPresenting(listed: listed))
+    }
+
+    @Test @MainActor func themePickerSendsActionSynchronously() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 168, height: 26),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let picker = ThemePicker(frame: NSRect(x: 0, y: 0, width: 168, height: 26))
+        window.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 168, height: 26))
+        window.contentView?.addSubview(picker)
+        picker.mode = .auto
+        let recorder = ThemePickerActionRecorder()
+        picker.target = recorder
+        picker.action = #selector(ThemePickerActionRecorder.record(_:))
+
+        let event = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: NSPoint(x: 84, y: 13),
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )!
+
+        picker.mouseDown(with: event)
+
+        #expect(picker.mode == .light)
+        #expect(recorder.modes == [.light])
+        #expect(picker.previousMode == .auto)
+        #expect(picker.heldMode == .auto)
+    }
+
+    @Test @MainActor func rebuiltThemePickerSlidesAfterHold() {
+        let picker = ThemePicker(frame: NSRect(x: 0, y: 0, width: 168, height: 26))
+        picker.mode = .light
+        picker.holdHighlight(at: .auto)
+        #expect(picker.heldMode == .auto)
+        #expect(picker.mode == .light)
+
+        picker.animateHighlight(from: .auto)
+        #expect(picker.heldMode == nil)
+        #expect(picker.mode == .light)
     }
 
     @Test func discreteActions() {

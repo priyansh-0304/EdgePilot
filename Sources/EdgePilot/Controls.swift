@@ -69,11 +69,19 @@ final class ThemedSwitch: NSControl {
 final class ThemePicker: NSControl {
     private let container = CALayer()
     private let highlight = CALayer()
+    /// Mirrors `highlight` and masks accent-coloured copies of the labels, so
+    /// the text colour follows the sliding pill instead of popping at the
+    /// start of the slide.
+    private let pillMask = CALayer()
+    private let accentOverlay = NSView()
     private var labels: [ThemeMode: NSTextField] = [:]
-    private var selectionGeneration = 0
+    private var accentLabels: [ThemeMode: NSTextField] = [:]
 
-    /// Selection before the current click, read by the theme handler so the
-    /// rebuilt picker can animate from it.
+    /// Segment the highlight is still drawn on while the palette crossfade
+    /// runs. The rebuilt picker starts here and slides to `mode` afterwards.
+    private(set) var heldMode: ThemeMode?
+    /// Selection before the current click, consumed by the palette rebuild so
+    /// the rebuilt picker can slide from it.
     private(set) var previousMode: ThemeMode?
 
     var mode: ThemeMode = .dark { didSet { restyle() } }
@@ -89,18 +97,41 @@ final class ThemePicker: NSControl {
 
     private func setup() {
         wantsLayer = true
+        container.zPosition = 0
+        highlight.zPosition = 2
         layer?.addSublayer(container)
         layer?.addSublayer(highlight)
         for mode in ThemeMode.allCases {
             let field = NSTextField(labelWithString: mode.title)
             field.font = Ink.type(11, .medium)
             field.alignment = .center
+            field.textColor = Ink.muted
+            field.wantsLayer = true
+            field.layer?.zPosition = 1
             // Frames are assigned in restyle(), after the picker has bounds.
             // Hiding until then keeps the labels from flashing at the origin
             // when the window is rebuilt during a theme switch.
             field.isHidden = true
             addSubview(field)
             labels[mode] = field
+        }
+
+        accentOverlay.wantsLayer = true
+        accentOverlay.frame = bounds
+        accentOverlay.autoresizingMask = [.width, .height]
+        accentOverlay.layer?.zPosition = 3
+        pillMask.cornerRadius = 7
+        pillMask.backgroundColor = NSColor.black.cgColor
+        accentOverlay.layer?.mask = pillMask
+        addSubview(accentOverlay)
+        for mode in ThemeMode.allCases {
+            let field = NSTextField(labelWithString: mode.title)
+            field.font = Ink.type(11, .medium)
+            field.alignment = .center
+            field.textColor = Ink.onAccent
+            field.isHidden = true
+            accentOverlay.addSubview(field)
+            accentLabels[mode] = field
         }
         setAccessibilityRole(.radioGroup)
         setAccessibilityLabel("Theme")
@@ -121,14 +152,17 @@ final class ThemePicker: NSControl {
 
     private func restyle() {
         guard bounds.width > 0, bounds.height > 0 else { return }
+        let shown = heldMode ?? mode
         let count = CGFloat(ThemeMode.allCases.count)
         let segment = bounds.width / count
-        let targetIndex = ThemeMode.allCases.firstIndex(of: mode) ?? 0
+        let targetIndex = ThemeMode.allCases.firstIndex(of: shown) ?? 0
         let targetFrame = CGRect(x: CGFloat(targetIndex) * segment, y: 0,
                                  width: segment, height: bounds.height)
+        accentOverlay.frame = bounds
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         highlight.frame = targetFrame
+        pillMask.frame = targetFrame
         container.frame = bounds
         container.cornerRadius = 7
         container.backgroundColor = Ink.raised.cgColor
@@ -136,38 +170,68 @@ final class ThemePicker: NSControl {
         container.borderColor = Ink.stroke.cgColor
         highlight.cornerRadius = 7
         highlight.backgroundColor = Ink.accent.cgColor
+        pillMask.cornerRadius = 7
         CATransaction.commit()
 
         let labelHeight: CGFloat = 15
         let labelY = (bounds.height - labelHeight) / 2
         for (index, item) in ThemeMode.allCases.enumerated() {
-            guard let field = labels[item] else { continue }
-            field.frame = CGRect(x: CGFloat(index) * segment, y: labelY,
-                                 width: segment, height: labelHeight)
-            field.isHidden = false
-            field.textColor = item == mode ? Ink.onAccent : Ink.muted
+            let frame = CGRect(x: CGFloat(index) * segment, y: labelY,
+                               width: segment, height: labelHeight)
+            if let field = labels[item] {
+                field.frame = frame
+                field.isHidden = false
+            }
+            if let field = accentLabels[item] {
+                field.frame = frame
+                field.isHidden = false
+            }
         }
         setAccessibilityValue(mode.rawValue)
     }
 
-    /// Called after the palette crossfade is gone; animating underneath that
-    /// snapshot made the highlight motion invisible during theme changes.
+    /// Reads and clears the selection before the current click. A palette
+    /// rebuild takes it once so only that rebuild animates the slide.
+    func consumePreviousMode() -> ThemeMode? {
+        defer { previousMode = nil }
+        return previousMode
+    }
+
+    /// Draws the highlight on the previous choice until the crossfade ends,
+    /// so a rebuilt picker continues from the snapshot's exact state.
+    func holdHighlight(at oldMode: ThemeMode) {
+        heldMode = oldMode
+        restyle()
+    }
+
+    /// Slides the highlight from the previous choice to `mode` once the
+    /// crossfade overlay is gone. Reduce Motion snaps instead.
     func animateHighlight(from oldMode: ThemeMode) {
+        heldMode = nil
         guard oldMode != mode,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               bounds.width > 0, bounds.height > 0,
-              let oldIndex = ThemeMode.allCases.firstIndex(of: oldMode)
-        else { return }
+              let oldIndex = ThemeMode.allCases.firstIndex(of: oldMode),
+              let newIndex = ThemeMode.allCases.firstIndex(of: mode)
+        else {
+            restyle()
+            return
+        }
+        restyle()
         let segment = bounds.width / CGFloat(ThemeMode.allCases.count)
         let oldCenter = CGPoint(x: (CGFloat(oldIndex) + 0.5) * segment,
                                 y: bounds.height / 2)
-        let newCenter = CGPoint(x: highlight.position.x, y: highlight.position.y)
-        let slide = CABasicAnimation(keyPath: "position")
-        slide.fromValue = NSValue(point: oldCenter)
-        slide.toValue = NSValue(point: newCenter)
-        slide.duration = 0.28
-        slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        highlight.add(slide, forKey: "edgePilotThemeHighlight")
+        let newCenter = CGPoint(x: (CGFloat(newIndex) + 0.5) * segment,
+                                y: bounds.height / 2)
+        // The pill and its text mask must travel together on every frame.
+        for layer in [highlight, pillMask] {
+            let slide = CABasicAnimation(keyPath: "position")
+            slide.fromValue = NSValue(point: oldCenter)
+            slide.toValue = NSValue(point: newCenter)
+            slide.duration = 0.28
+            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(slide, forKey: "edgePilotThemeHighlight")
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -177,16 +241,30 @@ final class ThemePicker: NSControl {
         let index = min(ThemeMode.allCases.count - 1,
                         max(0, Int(floor(x / max(1, segment)))))
         let picked = ThemeMode.allCases[index]
-        guard picked != mode else { return }
-        let previous = mode
+        // Slide from what is actually on screen: a rapid second click during
+        // a hold must not jump the highlight.
+        let previous = heldMode ?? mode
+        guard picked != previous else { return }
         previousMode = previous
+        heldMode = previous
         mode = picked
-        animateHighlight(from: previous)
-        selectionGeneration += 1
-        let generation = selectionGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
-            guard let self, self.selectionGeneration == generation else { return }
-            self.sendAction(self.action, to: self.target)
+        // Dispatch immediately so the crossfade starts without the old
+        // artificial delay; the snapshot still shows the previous selection
+        // because the hold keeps this picker's drawing unchanged.
+        sendAction(action, to: target)
+        // If the action did not rebuild the page (e.g. Auto is still
+        // sampling), settle this picker's highlight instead of leaving it
+        // held on the old choice.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window != nil, self.heldMode != nil else { return }
+            let from = self.previousMode
+            self.previousMode = nil
+            if let from {
+                self.animateHighlight(from: from)
+            } else {
+                self.heldMode = nil
+                self.restyle()
+            }
         }
     }
 }

@@ -6,6 +6,14 @@ extension AppDelegate {
         NSSize(width: 1100, height: frameSize.height)
     }
 
+    /// Mission Control temporarily scales our window surface server-side; a
+    /// real user resize must update the settled size or the palette rebuild
+    /// guard mistakes the resized window for an active Mission Control.
+    func windowDidResize(_ notification: Notification) {
+        guard let window, (notification.object as? NSWindow) === window else { return }
+        lastSettledWindowSize = window.frame.size
+    }
+
     /// Zoom keeps the window's width and grows it to the screen's full visible
     /// height, preserving the top edge. This is the vertical "plus" behaviour
     /// used by System Settings now that full screen is disabled.
@@ -305,17 +313,23 @@ extension AppDelegate {
         }
     }
 
-    func restoreScroll(_ origin: NSPoint) {
+    func restoreScroll(_ origin: NSPoint, attempt: Int = 0) {
         guard let scroll = content.enclosingScrollView else { return }
         window.layoutIfNeeded()
         scroll.layoutSubtreeIfNeeded()
         scroll.documentView?.layoutSubtreeIfNeeded()
-        let viewport = scroll.contentView.bounds.height
-        let documentHeight = max(scroll.documentView?.frame.height ?? 0,
-                                 scroll.documentView?.fittingSize.height ?? 0)
-        let y = min(max(0, origin.y), max(0, documentHeight - viewport))
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: origin.y))
         scroll.reflectScrolledClipView(scroll.contentView)
+        let settled = scroll.contentView.bounds.origin.y
+        Log.lifecycle(String(format: "restoreScroll origin=%.1f settled=%.1f attempt=%d",
+                             origin.y, settled, attempt))
+        // The rebuilt page can still be resolving its height on the first
+        // pass, and the clip view clamps to that provisional extent. If the
+        // requested offset didn't stick, try again after the next layout.
+        guard abs(settled - origin.y) > 0.5, attempt < 6 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.restoreScroll(origin, attempt: attempt + 1)
+        }
     }
 
     /// Plain-language guide as its own sidebar page (moved out of Settings

@@ -261,6 +261,9 @@ extension AppDelegate {
         let wasKey = window.isKeyWindow
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             || justSwitchedSpace
+        // Consume the picker's previous choice before the old page goes away:
+        // the rebuilt picker holds its highlight there until the fade ends.
+        let slideFrom = themePicker?.consumePreviousMode()
         paletteGeneration += 1
         let generation = paletteGeneration
         paletteSnapshotView?.removeFromSuperview()
@@ -273,17 +276,16 @@ extension AppDelegate {
             image.addRepresentation(rep)
             snapshotImage = image
         }
-        let appearance = NSAppearance(named: AppTheme.current.appearance)
-        if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
-        if window.appearance?.name != appearance?.name { window.appearance = appearance }
-        levelHUD.applyTheme()
-        inputHUD.applyTheme()
-        AppIcon.apply()
-        updateDropdownTint()
         Log.lifecycle(note)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.levelHUD.applyTheme()
+            self.inputHUD.applyTheme()
+            AppIcon.apply()
+            self.updateDropdownTint()
+            self.pendingThemePickerSlideFrom = slideFrom
             self.buildWindow()
+            self.pendingThemePickerSlideFrom = nil
             // Replacing the content view can drop key status, which on an
             // active app hands the front slot to another window. The window
             // was frontmost before the rebuild; keep it there.
@@ -297,23 +299,41 @@ extension AppDelegate {
                 self.window.setFrame(frame, display: true)
             }
             self.restoreScroll(scrollOrigin)
+            var overlay: NSImageView?
             if !reduceMotion, let snapshotImage {
-                let overlay = NSImageView(image: snapshotImage)
-                overlay.imageScaling = .scaleNone
-                overlay.wantsLayer = true
-                overlay.frame = self.content.bounds
-                overlay.autoresizingMask = [.width, .height]
-                self.content.addSubview(overlay)
-                self.paletteSnapshotView = overlay
+                let view = NSImageView(image: snapshotImage)
+                view.imageScaling = .scaleNone
+                view.wantsLayer = true
+                view.frame = self.content.bounds
+                view.autoresizingMask = [.width, .height]
+                self.content.addSubview(view)
+                self.paletteSnapshotView = view
+                overlay = view
+            }
+            // Change the appearance only after the old page has been replaced
+            // and covered by its snapshot. Applying it while the old page is
+            // still on screen makes its text and buttons re-render instantly,
+            // producing a flicker before the crossfade begins.
+            let appearance = NSAppearance(named: AppTheme.current.appearance)
+            if NSApp.appearance?.name != appearance?.name { NSApp.appearance = appearance }
+            if self.window.appearance?.name != appearance?.name { self.window.appearance = appearance }
+            if let overlay {
                 NSAnimationContext.runAnimationGroup({ context in
                     context.duration = 0.26
                     context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                     overlay.animator().alphaValue = 0
                 }, completionHandler: { [weak self] in
-                    guard let self, self.paletteGeneration == generation else { return }
-                    self.paletteSnapshotView?.removeFromSuperview()
-                    self.paletteSnapshotView = nil
+                    Task { @MainActor [weak self] in
+                        guard let self, self.paletteGeneration == generation else { return }
+                        self.paletteSnapshotView?.removeFromSuperview()
+                        self.paletteSnapshotView = nil
+                        if let slideFrom {
+                            self.themePicker?.animateHighlight(from: slideFrom)
+                        }
+                    }
                 })
+            } else if let slideFrom {
+                self.themePicker?.animateHighlight(from: slideFrom)
             }
             self.scrollRestoreGeneration += 1
             let restoreGeneration = self.scrollRestoreGeneration

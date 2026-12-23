@@ -476,6 +476,10 @@ extension AppDelegate {
             ? .auto : (AppTheme.current.isDark ? .dark : .light)
         let themeControl = ThemePicker()
         themeControl.mode = themeMode
+        if let from = pendingThemePickerSlideFrom {
+            themeControl.holdHighlight(at: from)
+        }
+        themePicker = themeControl
         themeControl.target = self
         themeControl.action = #selector(changeTheme(_:))
         themeControl.widthAnchor.constraint(equalToConstant: 168).isActive = true
@@ -636,6 +640,7 @@ extension AppDelegate {
     }
 
     func clearContent() {
+        themePicker = nil
         activePopover?.performClose(nil)
         activePopover = nil
         activeChip = nil

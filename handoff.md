@@ -5,6 +5,12 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Theme-picker crossfade restored and scroll restore hardened — 2026-12-23
+
+- The flicker fix existed only as uncommitted changes in the main checkout, so builds from this branch lost it. Restored it here: `ThemePicker` holds the highlight on the previous segment through the palette crossfade, masks accent-coloured label copies to the sliding pill, and slides only after the snapshot is gone. `rebuildWindowForPalette` now consumes the previous mode, rebuilds under the snapshot, and applies the window/App appearance after the old page is covered.
+- `restoreScroll` no longer clamps against a document height that may still be provisional: it applies the requested origin, checks where the clip view actually settled, and retries up to six times at 50 ms while the rebuilt page resolves its height.
+- New tests cover the settled-size update on resize, the rebuilt picker slide after a hold, and the synchronous picker action. `swift test` now runs 12 tests, all passing; the app was built and installed.
+
 ## Polish pass: contrast, popovers, destructive Return, sidebar, control sizes — 2026-12-23
 
 - `Ink.faint` raised to `0x859387` dark / `0x5C6E60` light so tertiary text clears WCAG AA on `panel` (was 4.27:1 dark, 2.87:1 light; now 4.79:1 and 5.28:1).
