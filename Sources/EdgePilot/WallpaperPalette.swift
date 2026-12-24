@@ -160,9 +160,9 @@ struct WallpaperPaletteSeed: Codable {
     /// captured during the black part of a Space-switch animation.
     var luminance: Double = 0.5
 
-    // V7 re-samples after accent selection changed to preserve a distinct
-    // substantial wallpaper hue instead of reusing the surface hue.
-    static let storageKey = "edgePilotWallpaperPaletteSeedV7"
+    // V8 re-samples after near-black pictures stopped inheriting saturated
+    // blue/pink palettes from quantisation tints (darkness fade in seed()).
+    static let storageKey = "edgePilotWallpaperPaletteSeedV8"
 
     var palette: WallpaperPalette { WallpaperPalette(seed: self) }
 

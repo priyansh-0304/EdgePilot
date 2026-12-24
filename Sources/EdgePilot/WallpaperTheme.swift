@@ -367,8 +367,17 @@ enum WallpaperTheme {
             accentRaw = surfaceRaw
         }
 
-        let surfaceSaturation = min(0.52, max(0.06, pow(surfaceRaw, 0.65) * 1.5))
-        let accentSaturation = min(0.80, max(0.18, pow(accentRaw, 0.7) * 1.35))
+        var surfaceSaturation = min(0.52, max(0.06, pow(surfaceRaw, 0.65) * 1.5))
+        var accentSaturation = min(0.80, max(0.18, pow(accentRaw, 0.7) * 1.35))
+        // Near-black pictures carry no reliable hue: a stop or two of
+        // quantisation tint, normalised above, used to paint a plain
+        // black wallpaper blue-and-pink. Fade saturation out as
+        // luminance drops below 0.08. The fade is proportional with a
+        // 0.15 floor (no cliff), so a vivid subject on black keeps most
+        // of its accent while a uniform black goes near-neutral.
+        let darknessFade = min(1, max(0.15, luminance / 0.08))
+        surfaceSaturation *= darknessFade
+        accentSaturation *= darknessFade
         return WallpaperPaletteSeed(
             surfaceHue: surfaceHue, surfaceSaturation: surfaceSaturation,
             accentHue: accentHue, accentSaturation: accentSaturation,

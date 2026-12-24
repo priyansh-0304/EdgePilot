@@ -73,6 +73,34 @@ struct EdgePilotTests {
         #expect(seed!.accentHue > 0.90 || seed!.accentHue < 0.10)
     }
 
+    @Test func nearBlackWallpaperFadesSaturationButVividOnBlackKeepsAccent() {
+        // Faint quantisation tints on an essentially black picture must not
+        // be normalised into a saturated blue/pink palette.
+        let nearBlack =
+            Array(repeating: WallpaperTheme.RGB(red: 0.01, green: 0.015, blue: 0.03), count: 85)
+            + Array(repeating: WallpaperTheme.RGB(red: 0.05, green: 0.02, blue: 0.035), count: 15)
+        let blackSeed = WallpaperTheme.seed(from: nearBlack)
+        #expect(blackSeed != nil)
+        #expect(blackSeed!.surfaceSaturation < 0.25)
+        #expect(blackSeed!.accentSaturation < 0.25)
+        #expect(blackSeed!.isDark)
+
+        // A vivid subject on black keeps a strong accent (proportional
+        // fade, no cliff).
+        let vividOnBlack =
+            Array(repeating: WallpaperTheme.RGB(red: 0, green: 0, blue: 0), count: 85)
+            + Array(repeating: WallpaperTheme.RGB(red: 1.0, green: 0.25, blue: 0.7), count: 15)
+        let vividSeed = WallpaperTheme.seed(from: vividOnBlack)
+        #expect(vividSeed != nil)
+        #expect(vividSeed!.accentSaturation > 0.4)
+
+        // Ordinary bright pictures are untouched by the fade.
+        let bright = Array(repeating: WallpaperTheme.RGB(red: 0.4, green: 0.62, blue: 0.86), count: 100)
+        let brightSeed = WallpaperTheme.seed(from: bright)
+        #expect(brightSeed != nil)
+        #expect(brightSeed!.surfaceSaturation > 0.45)
+    }
+
     @Test func hapticsDefaultToOnButRespectStoredChoice() {
         let suiteName = "EdgePilotTests.haptics.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

@@ -5,6 +5,12 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Near-black wallpapers no longer inherit saturated palettes — 2026-12-24
+
+- A plain black wallpaper (luminance ≈ 0.03) was producing a saturated blue/pink palette: quantisation tints on near-black pixels carry meaningless relative saturation, which the sampler normalised up to the 0.52 surface cap. `seed(from:)` now fades both saturations proportionally below luminance 0.08 (floor 0.15, no cliff), so uniform blacks go near-neutral while a vivid subject on black keeps most of its accent.
+- Cache versions bumped (`edgePilotWallpaperPaletteSeedV8`, `edgePilotWallpaperSeedCacheV4`) so existing wallpapers re-sample under the new rule instead of replaying cached seeds.
+- Verified live on the current black wallpaper: same hues as before (0.577/0.942) but surface saturation 0.52 → 0.18 and accent 0.40 → 0.14; screenshot shows neutral black surfaces with a faint mauve accent. New unit test covers near-black, vivid-on-black and bright cases; `swift test` 13/13, app rebuilt and installed.
+
 ## Window frame persistence and Input card insets — 2026-12-23
 
 - The window now remembers its size and position: the frame is saved to `edgePilotWindowFrame` on every resize and at quit, and restored at launch instead of always centering at 1100×748. The restore clamps width to the locked 1100, height to the 640 minimum and the screen, and pulls the origin back on screen if the display layout changed. Verified: 1100×700 survived quit/relaunch, and an offscreen `{{-500,-300},{1100,5000}}` restored as `{{0,0},{1100,923}}`.

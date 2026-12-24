@@ -198,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         var seed: WallpaperPaletteSeed
     }
     var wallpaperSeedCache: [CachedWallpaperSeed] = []
-    static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV3"
+    static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV4"
     static let wallpaperSeedCacheLimit = 24
     /// Space seen by the last identity-watcher tick. A Space switch shows a
     /// static picture, so it can skip the crossfade settle wait that an
