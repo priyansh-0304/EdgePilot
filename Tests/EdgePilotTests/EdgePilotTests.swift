@@ -101,6 +101,23 @@ struct EdgePilotTests {
         #expect(brightSeed!.surfaceSaturation > 0.45)
     }
 
+    @Test @MainActor func wallpaperTrackingHoldsActivityAssertionWhileRunning() {
+        let app = AppDelegate()
+        defer { app.stopWallpaperThemeTracking() }
+
+        // App Nap throttles main-run-loop timers while the window is
+        // occluded (another Space, another app frontmost), which turned
+        // the 10 s sampling timer into ~40 s resamples. Tracking must
+        // hold an activity assertion, released when tracking stops.
+        app.startWallpaperIdentityWatcher()
+        #expect(app.wallpaperIdentityTimer != nil)
+        #expect(app.wallpaperTimerActivity != nil)
+
+        app.stopWallpaperThemeTracking()
+        #expect(app.wallpaperIdentityTimer == nil)
+        #expect(app.wallpaperTimerActivity == nil)
+    }
+
     @Test @MainActor func deferredPaletteApplyDoesNotMutateInkUntilRebuild() {
         let app = AppDelegate()
         let oldTheme = UserDefaults.standard.string(forKey: "edgePilotTheme")

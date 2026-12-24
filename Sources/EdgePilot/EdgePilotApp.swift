@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var actionSensExpanded = false
     var invertDetailLabel: NSTextField?
     var startInputOn = false
+    var hideFromDock = false
     var autoOffMinutes: Double = 0
     var lastGestureAt = Date()
     private var autoOffTimer: Timer?
@@ -179,6 +180,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var wallpaperThemeCheckInFlight = false
     var lastWallpaperThemeCheck = Date.distantPast
     var wallpaperIdentityTimer: Timer?
+    /// Held while the wallpaper timers run so App Nap does not throttle
+    /// them when the window is occluded on another Space (the 10 s
+    /// sampler otherwise fires about once a minute, not every 10 s).
+    var wallpaperTimerActivity: NSObjectProtocol?
     /// Incremented per refresh; stale follow-up re-checks compare against it.
     var wallpaperRefreshGeneration = 0
     /// Picture-file identity last sampled per Space (Space ID → file
@@ -302,10 +307,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var demotePollGeneration = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Keep regular policy so the app menu, window activation and Dock
-        // registration remain stable. Forget the retired accessory setting.
-        UserDefaults.standard.removeObject(forKey: "edgePilotHideFromDock")
-        NSApp.setActivationPolicy(.regular)
+        // Honor the persisted Hide-from-Dock choice (already applied in
+        // main() before run(), so no Dock flash); absent means Dock shown.
+        hideFromDock = UserDefaults.standard.bool(forKey: "edgePilotHideFromDock")
+        NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
         if let data = UserDefaults.standard.data(forKey: Self.wallpaperSeedCacheKey),
            let saved = try? JSONDecoder().decode([CachedWallpaperSeed].self, from: data) {
             wallpaperSeedCache = saved
@@ -706,6 +711,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // LaunchServices can promote a running hidden app back to a
+        // foreground activation on reopen; re-apply accessory so the Dock
+        // icon does not reappear while Hide from Dock is on.
+        if hideFromDock { NSApp.setActivationPolicy(.accessory) }
         if !flag { presentMainWindow() }
         return true
     }

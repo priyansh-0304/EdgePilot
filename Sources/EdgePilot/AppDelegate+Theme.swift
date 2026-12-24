@@ -512,6 +512,10 @@ extension AppDelegate {
         stopWallpaperCaptureTimer()
         wallpaperIdentityTimer?.invalidate()
         wallpaperIdentityTimer = nil
+        if let wallpaperTimerActivity {
+            ProcessInfo.processInfo.endActivity(wallpaperTimerActivity)
+            self.wallpaperTimerActivity = nil
+        }
     }
 
     /// Stops only the periodic capture timer; the stat-only identity
@@ -528,6 +532,14 @@ extension AppDelegate {
         }
         RunLoop.main.add(timer, forMode: .common)
         wallpaperIdentityTimer = timer
+        // Same App Nap protection as the hotkey poll timer: without it the
+        // 4 s watcher and 10 s sampler are throttled to about once a
+        // minute whenever the window is occluded on another Space.
+        if wallpaperTimerActivity == nil {
+            wallpaperTimerActivity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep,
+                reason: "Sampling the desktop picture for the Auto theme")
+        }
     }
 
     func checkWallpaperIdentityChanged() {

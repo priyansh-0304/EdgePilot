@@ -5,6 +5,12 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Wallpaper timers held against App Nap — 2026-12-25
+
+- Per-Space sampling ("10 s") was taking ~40 s per resample. Root cause: App Nap throttles main-run-loop timers while the window is occluded (another Space / background), the same behaviour `HotkeyManager` already guards against for its poll timer. Evidence: during a 00:00–00:03 enabled window, sample completions landed 49 s and 44 s apart; a timer-driven apply landed 61 s after the previous one; a wallpaper change made from another Space did not apply within 70 s.
+- Fix: `startWallpaperIdentityWatcher` now holds a `.userInitiatedAllowingIdleSystemSleep` activity (released in `stopWallpaperThemeTracking`), so the 4 s watcher and 10 s sampler fire on schedule in both modes.
+- Verified: new unit test covers the assertion lifecycle (held after start, released after stop); `swift test` 15/15, app rebuilt and installed. Live timing A/B was confounded by the Unsplash app re-rotating pictures mid-test, so no clean before/after wall-clock claim is made.
+
 ## Deferred palette applies no longer paint a mixed window — 2026-12-24
 
 - Reported breakage: after a wallpaper change the window showed a mix of the old black palette and the new blue one (with pale boxes) until the app was quit and relaunched. Root cause: `applyWallpaperPalette`/`applyTheme` mutated `Ink.wallpaper` and `AppTheme.current` immediately, but `rebuildWindowForPalette` defers the actual rebuild while Mission Control is presenting or the window is on another Space. In that gap, on-screen views kept the old palette while anything created afterwards (a clicked page, HUDs, popovers) used the new one.
@@ -1000,3 +1006,12 @@ Cohesive subsystems extracted so far:
 - `rebuildWindowForPalette` now snapshots the old page content before changing `NSApp`/window appearance, so system-drawn controls don't repaint ahead of the cross-dissolve.
 
 **Verified:** `swift test` passes (6 tests), `Scripts/build-app.sh` installed and strict code-sign passed.
+
+## Hide from Dock (simple revival)
+
+- Re-added a minimal Hide from Dock switch (Settings → Startup, `edgePilotHideFromDock`, default off/Dock shown), modeled on the LyricHalo implementation: `applyHideFromDockPolicy()` switches `.accessory`/`.regular` and, only when toggled from our own window, re-fronts visible windows with retries (now/+0.12s/+0.3s) because AppKit finishes the policy transition after the switch. Windows never auto-close; clicking another app sends them to the back normally.
+- Applied at launch in `EdgePilotMain` (before `run()`, so no Dock flash) and re-applied in `applicationShouldHandleReopen` (LaunchServices can promote a hidden app on reopen). Carried in `SettingsArchive.hideFromDock` (optional; old archives keep the current value); import applies it after the window rebuild.
+- Deliberately not reviving the §§57–65 Space/demote/VinylPod ordering machinery that accompanied the original feature (removed per §61); Desktop-transition behavior in accessory mode is therefore less armored than the old implementation and should be watched when toggling.
+- While hidden, the top-left app menu is absent (macOS ties it to `.regular`); status item and window work normally.
+
+**Verified:** `swift test` passes (14 tests), `Scripts/build-app.sh` installed. Settings page renders the new switch (screenshot). Live toggle-click/Desktop-transition checks were interrupted by the Mac locking and a concurrent wallpaper-test session using this machine; re-verify by toggling in Settings → Startup once unlocked.
