@@ -313,6 +313,7 @@ struct SettingsArchive: Codable {
     var edgeSecondaryAssignments: [String: String]?
     var wallpapersPerSpace: Bool?
     var followsWallpaper: Bool?
+    var hideFromDock: Bool?
 }
 
 struct AppProfile: Codable {

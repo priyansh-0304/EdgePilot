@@ -580,6 +580,17 @@ extension AppDelegate {
         startSwitch.action = #selector(toggleStartInputOn(_:))
         startupPrevious = addSettingsRow(to: startup, after: startupPrevious, content: startCopy, accessory: startSwitch)
 
+        let hideDockTitle = label("Hide from Dock", size: 12, color: Ink.primary, weight: .medium)
+        let hideDockDetail = label("Menu-bar only, no Dock icon", size: 11, color: Ink.muted)
+        let hideDockCopy = vertical([hideDockTitle, hideDockDetail], spacing: 2)
+        let hideDockSwitch = ThemedSwitch()
+        hideDockSwitch.state = hideFromDock ? .on : .off
+        hideDockSwitch.controlSize = .small
+        hideDockSwitch.setAccessibilityLabel("Hide from Dock")
+        hideDockSwitch.target = self
+        hideDockSwitch.action = #selector(toggleHideFromDock(_:))
+        startupPrevious = addSettingsRow(to: startup, after: startupPrevious, content: hideDockCopy, accessory: hideDockSwitch)
+
         let exportButton = pillButton(title: "Export…", action: #selector(exportSettings))
         let importButton = pillButton(title: "Import…", action: #selector(importSettings))
         startupPrevious = addSettingsRow(to: startup, after: startupPrevious, name: "Settings file",

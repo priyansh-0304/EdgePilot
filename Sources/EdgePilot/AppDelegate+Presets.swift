@@ -616,7 +616,8 @@ extension AppDelegate {
             edgeSecondaryAssignments: secondaryAssignments.isEmpty ? nil
                 : Dictionary(uniqueKeysWithValues: secondaryAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
             wallpapersPerSpace: wallpapersPerSpace,
-            followsWallpaper: wallpaperThemeEnabled
+            followsWallpaper: wallpaperThemeEnabled,
+            hideFromDock: hideFromDock
         )
     }
 
@@ -667,7 +668,9 @@ extension AppDelegate {
         defaults.set(archive.sensitivity, forKey: "edgePilotSensitivity")
         defaults.set(archive.cornerTaps, forKey: "edgePilotCornerTaps")
         defaults.set(archive.startInputOn, forKey: "edgePilotStartInputOn")
-        defaults.removeObject(forKey: "edgePilotHideFromDock")
+        if let hideFromDock = archive.hideFromDock {
+            defaults.set(hideFromDock, forKey: "edgePilotHideFromDock")
+        }
         defaults.set(archive.practiceMode, forKey: "edgePilotPracticeMode")
         defaults.set(archive.autoOffMinutes, forKey: "edgePilotAutoOffMinutes")
         defaults.set(archive.edgeBand, forKey: "edgePilotEdgeBand")
@@ -779,6 +782,10 @@ extension AppDelegate {
         buildWindow()
         window.setFrame(frame, display: true)
         restoreScroll(scrollOrigin)
+        if let hideFromDock = archive.hideFromDock {
+            self.hideFromDock = hideFromDock
+            applyHideFromDockPolicy()
+        }
         Log.lifecycle("Settings imported from \(url.lastPathComponent)")
         if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
         showThemedMessage(title: "Settings imported",

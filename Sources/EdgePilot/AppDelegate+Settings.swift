@@ -2,6 +2,37 @@ import AppKit
 import QuartzCore
 
 extension AppDelegate {
+    @objc func toggleHideFromDock(_ sender: ThemedSwitch) {
+        hideFromDock = sender.state == .on
+        UserDefaults.standard.set(hideFromDock, forKey: "edgePilotHideFromDock")
+        applyHideFromDockPolicy()
+        Log.lifecycle("Hide from Dock \(hideFromDock ? "enabled" : "disabled")")
+    }
+
+    /// Switches between regular (Dock icon) and accessory (menu-bar only).
+    /// Changing policy deactivates the app and drops the window behind, so
+    /// when the toggle was clicked inside our own window, bring the windows
+    /// back forward. AppKit finishes the transition a moment after the
+    /// switch, so retry briefly until they settle. With no key window
+    /// (e.g. an imported archive), never steal focus. Windows still close
+    /// only manually; clicking another app later sends them to the back
+    /// normally without closing them.
+    func applyHideFromDockPolicy() {
+        let keyWindow = NSApp.keyWindow
+        NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
+        guard keyWindow != nil else { return }
+        func bringWindowsForward() {
+            NSApp.activate(ignoringOtherApps: true)
+            for window in NSApp.windows where window.isVisible && window.level == .normal {
+                window.orderFrontRegardless()
+            }
+            keyWindow?.makeKeyAndOrderFront(nil)
+        }
+        DispatchQueue.main.async(execute: bringWindowsForward)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: bringWindowsForward)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: bringWindowsForward)
+    }
+
     @objc func changeAutoOffMinutes(_ sender: NSButton) {
         let values: [Double] = [0, 5, 15, 30, 60]
         guard values.indices.contains(sender.tag) else { return }

@@ -15,7 +15,10 @@ enum EdgePilotMain {
         }
 
         let application = NSApplication.shared
-        application.setActivationPolicy(.regular)
+        // Apply the persisted Hide-from-Dock choice before run() so a hidden
+        // launch never flashes a Dock icon. Absent/false keeps the Dock icon.
+        let hideFromDock = UserDefaults.standard.bool(forKey: "edgePilotHideFromDock")
+        application.setActivationPolicy(hideFromDock ? .accessory : .regular)
         let menuBar = makeMainMenu()
         application.mainMenu = menuBar
         application.windowsMenu = menuBar.item(withTitle: "Window")?.submenu
