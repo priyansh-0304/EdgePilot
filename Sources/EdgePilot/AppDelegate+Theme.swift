@@ -201,16 +201,22 @@ extension AppDelegate {
     /// same on every Space (and a live wallpaper such as VinylPod does
     /// not change the file at all), so an identity hit would replay
     /// another Space's palette forever and never sample this Space.
-    func reusableWallpaperSeed(spaceID: UInt64, identity: String?) -> WallpaperPaletteSeed? {
+    func reusableWallpaperSeed(spaceID: UInt64, identity: String?,
+                               hasFullDisplayOverlay: Bool? = nil) -> WallpaperPaletteSeed? {
         guard let identity else { return nil }
         // This Space's own sampled seed always wins, in both modes: it is
         // the only entry that can describe a live wallpaper with no file.
         // In per-Space mode it expires quickly, though: there the timer
         // is expected to re-sample on cadence (a playing track changes
         // a live wallpaper's colours with no file change to notice).
+        // While a live-wallpaper overlay is showing there is no reuse at
+        // all: every tick re-samples, so a track change lands within
+        // one tick instead of waiting out the expiry.
         if let seed = wallpaperSeedBySpace[spaceID],
            WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], identity) {
             if wallpapersPerSpace {
+                let overlayShowing = hasFullDisplayOverlay ?? WallpaperTheme.hasFullDisplayOverlay()
+                if overlayShowing { return nil }
                 guard let sampledAt = lastWallpaperSampleDateBySpace[spaceID],
                       Date().timeIntervalSince(sampledAt) < 15 else { return nil }
             }

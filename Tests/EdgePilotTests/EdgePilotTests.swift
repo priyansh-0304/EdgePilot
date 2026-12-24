@@ -171,6 +171,13 @@ struct EdgePilotTests {
         app.lastWallpaperSampleDateBySpace[7] = Date.distantPast
         #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity) == nil)
 
+        // While a live-wallpaper overlay is showing, even a fresh seed
+        // is not reused: every tick re-samples so track changes land
+        // within one tick. Without an overlay, reuse applies as above.
+        app.lastWallpaperSampleDateBySpace[7] = Date()
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity, hasFullDisplayOverlay: true) == nil)
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity, hasFullDisplayOverlay: false)?.surfaceHue == 0.75)
+
         // Event-only mode still prefers this Space's own seed, and falls
         // back to the identity cache for Spaces never sampled.
         app.wallpapersPerSpace = false
