@@ -5,6 +5,12 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Live-wallpaper Spaces (VinylPod) are sampleable — 2026-12-25
+
+- Switching to the VinylPod desktop still never changed the theme: that Space reports as fullscreen-type, so `refreshWallpaperTheme`'s not-a-desktop guard returned silently forever — no sample, no log, however long the wait.
+- Fix: sampling is also allowed when a third-party window above the normal layer covers a whole display (`WallpaperTheme.hasFullDisplayOverlay()`), because there the overlay window (VinylPod, layer 25, full display) *is* the picture and the capture already excepts it. The settle-confirm guards use the same `spaceAllowsWallpaperSampling()` check. A diagnostic log line now records each completed sample's hues and Space.
+- Verified live on the VinylPod desktop: `sampled h 0.75/0.76 for Space 1185` within seconds of arriving, violet palette applied coherently across the window (screenshot), and Desktop 1's light seed sampled/applied on return. `swift test` 17/17 including a cover-predicate test.
+
 ## Per-Space sampling no longer short-circuited by the identity cache — 2026-12-25
 
 - Switching to the VinylPod desktop (purple live wallpaper) never changed the theme, however long the wait. Two causes, both in `refreshWallpaperTheme`: (1) the file-identity cache short-circuited every refresh — the picture *file* is identical on every Space, and a live wallpaper changes no file at all, so per-Space mode replayed another Space's cached seed forever and never sampled the Space actually showing; (2) a sample that finished after a Space switch applied the previous Space's seed over the new Space's palette (seen in logs: correct violet Space palette at 00:13:22 overwritten 5 s later by a stale light sample).

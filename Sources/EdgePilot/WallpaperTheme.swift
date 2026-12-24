@@ -119,6 +119,40 @@ enum WallpaperTheme {
         return spaceType(connection(), activeSpace(connection())) > 0
     }
 
+    /// True when a third-party window above the normal layer covers a
+    /// whole display — a live wallpaper (e.g. VinylPod) presenting itself
+    /// as the desktop. Such a Space reports as fullscreen, so the
+    /// not-a-desktop guard would otherwise block sampling it forever,
+    /// even though the overlay window in the capture *is* the picture.
+    static func hasFullDisplayOverlay() -> Bool {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let displays = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        var displayRects: [CGRect] = []
+        var activeCount: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &activeCount)
+        if activeCount > 0 {
+            var ids = [CGDirectDisplayID](repeating: 0, count: Int(activeCount))
+            CGGetActiveDisplayList(activeCount, &ids, &activeCount)
+            displayRects = ids.map { CGDisplayBounds($0) }
+        }
+        return displays.contains { window in
+            guard (window[kCGWindowLayer as String] as? Int ?? 0) > 0,
+                  (window[kCGWindowOwnerPID as String] as? pid_t) != ownPID,
+                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let x = bounds["X"] as? Double, let y = bounds["Y"] as? Double,
+                  let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double
+            else { return false }
+            return coversDisplay(CGRect(x: x, y: y, width: width, height: height), displays: displayRects)
+        }
+    }
+
+    static func coversDisplay(_ frame: CGRect, displays: [CGRect]) -> Bool {
+        displays.contains { display in
+            frame.minX <= display.minX + 2 && frame.maxX >= display.maxX - 2
+                && frame.minY <= display.minY + 2 && frame.maxY >= display.maxY - 2
+        }
+    }
+
     /// Identity of the current desktop picture file (URL + modification
     /// time), for cheap change detection without sampling. The modification
     /// date may be nil inside another app's container; the URL alone still

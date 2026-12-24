@@ -387,6 +387,14 @@ extension AppDelegate {
         }
     }
 
+    /// Sampling is allowed on a normal desktop Space, and also on a
+    /// non-desktop (fullscreen-type) Space when a live-wallpaper overlay
+    /// window is what's showing — there the overlay *is* the picture, so
+    /// the capture (which excepts full-display overlays) sees it fine.
+    func spaceAllowsWallpaperSampling() -> Bool {
+        !WallpaperTheme.activeSpaceIsNotDesktop() || WallpaperTheme.hasFullDisplayOverlay()
+    }
+
     /// Samples the desktop picture and applies the generated palette. Called
     /// on launch, on wallpaper changes, after wake, and when EdgePilot becomes
     /// active (which is also how the app picks up a Screen Recording grant).
@@ -398,7 +406,7 @@ extension AppDelegate {
         // black/white 1–2 s after the Input banner appeared (and after leaving
         // full screen). Keep the last desktop palette and sample again when a
         // normal desktop Space is active.
-        guard !WallpaperTheme.activeSpaceIsNotDesktop() else { return }
+        guard spaceAllowsWallpaperSampling() else { return }
         // Capturing/rebuilding during Mission Control stalls this window's
         // thumbnail surface; defer (the stale path applies it afterwards).
         guard !missionControlPresenting() else {
@@ -444,7 +452,7 @@ extension AppDelegate {
                 // then captures the transition (own window included).
                 // Abort instead: no identity is stored, so the watcher
                 // or next activation re-samples from a settled desktop.
-                if WallpaperTheme.activeSpaceIsNotDesktop() || self.missionControlPresenting() {
+                if !self.spaceAllowsWallpaperSampling() || self.missionControlPresenting() {
                     seed = nil
                 } else if let confirmed = await WallpaperTheme.sample() {
                     seed = confirmed
@@ -454,7 +462,7 @@ extension AppDelegate {
                    || ((lastWallpaperSeed?.surfaceSaturation ?? 0) > 0.10
                        && sample.surfaceSaturation <= 0.06) {
                 try? await Task.sleep(nanoseconds: 900_000_000)
-                if !WallpaperTheme.activeSpaceIsNotDesktop(), !self.missionControlPresenting() {
+                if self.spaceAllowsWallpaperSampling(), !self.missionControlPresenting() {
                     seed = await WallpaperTheme.sample()
                 }
             }
@@ -477,6 +485,7 @@ extension AppDelegate {
                 }
                 return
             }
+            Log.lifecycle("Wallpaper theme: sampled h \(String(format: "%.2f/%.2f", seed.surfaceHue, seed.accentHue)) for Space \(sampleSpaceID)")
             // A sample matching the palette already on screen is either
             // the same picture re-sampled or EdgePilot's own window
             // leaking into the capture mid-transition (its colours are

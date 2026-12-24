@@ -118,6 +118,19 @@ struct EdgePilotTests {
         #expect(app.wallpaperTimerActivity == nil)
     }
 
+    @Test func fullDisplayOverlayCoverPredicate() {
+        let display = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        // A live-wallpaper window covering the whole display counts…
+        #expect(WallpaperTheme.coversDisplay(display, displays: [display]))
+        // …a maximized app window inset by the menu bar does not.
+        let maximized = CGRect(x: 0, y: 33, width: 1470, height: 923)
+        #expect(!WallpaperTheme.coversDisplay(maximized, displays: [display]))
+        // …nor does a window covering only a second display.
+        let second = CGRect(x: 1470, y: 0, width: 1920, height: 1080)
+        #expect(!WallpaperTheme.coversDisplay(second, displays: [display]))
+        #expect(WallpaperTheme.coversDisplay(second, displays: [display, second]))
+    }
+
     @Test @MainActor func perSpaceRefreshReusesSpaceSeedNotIdentityCache() {
         let app = AppDelegate()
         let oldPerSpace = UserDefaults.standard.object(forKey: "edgePilotWallpapersPerSpace") as? Bool
