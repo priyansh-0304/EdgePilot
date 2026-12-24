@@ -168,11 +168,13 @@ extension AppDelegate {
     }
 
     func applyTheme(_ theme: AppTheme, reason: String) {
-        guard theme != AppTheme.current || Ink.wallpaper != nil else { return }
-        // Manual Light or Dark restores the fixed Sage palette.
-        Ink.wallpaper = nil
+        guard theme != AppTheme.current || Ink.wallpaper != nil || pendingPalette != nil else { return }
+        // Manual Light or Dark restores the fixed Sage palette. Deferred
+        // like a wallpaper palette: Ink/AppTheme change only once the
+        // rebuild actually runs, so a held-back rebuild cannot leave the
+        // window half old palette, half new.
+        pendingPalette = .fixed(theme)
         lastWallpaperSeed = nil
-        AppTheme.current = theme
         rebuildWindowForPalette(
             note: "Theme changed to \(theme.rawValue) (\(reason))")
     }
@@ -181,11 +183,7 @@ extension AppDelegate {
     func applyWallpaperPalette(_ seed: WallpaperPaletteSeed, reason: String) {
         if inkWallpaperMatches(seed) && !windowPaletteStale { return }
         lastWallpaperSeed = seed
-        Ink.wallpaper = seed.palette
-        // Remember the seed so the first frame after a relaunch is already
-        // wallpaper-coloured, even before the picture is sampled again.
-        seed.save()
-        AppTheme.current = seed.isDark ? .dark : .light
+        pendingPalette = .wallpaper(seed)
         rebuildWindowForPalette(
             note: "Wallpaper palette h \(String(format: "%.2f/%.2f", seed.surfaceHue, seed.accentHue)) "
                 + "s \(String(format: "%.2f/%.2f", seed.surfaceSaturation, seed.accentSaturation)) "
@@ -243,6 +241,23 @@ extension AppDelegate {
             return
         }
         windowPaletteStale = false
+        // The rebuild is really happening now: commit the pending palette
+        // to the global tokens. Before this point a deferred apply left
+        // Ink/AppTheme untouched, matching the views still on screen.
+        if let pending = pendingPalette {
+            pendingPalette = nil
+            switch pending {
+            case .wallpaper(let seed):
+                Ink.wallpaper = seed.palette
+                // Remember the seed so the first frame after a relaunch is
+                // already wallpaper-coloured, before the next sample.
+                seed.save()
+                AppTheme.current = seed.isDark ? .dark : .light
+            case .fixed(let theme):
+                Ink.wallpaper = nil
+                AppTheme.current = theme
+            }
+        }
         // Use the full window frame, not contentLayoutRect: the latter excludes
         // the titlebar, so restoring it shaved 28 pt off the bottom on every
         // switch.
@@ -324,9 +339,15 @@ extension AppDelegate {
                     overlay.animator().alphaValue = 0
                 }, completionHandler: { [weak self] in
                     Task { @MainActor [weak self] in
-                        guard let self, self.paletteGeneration == generation else { return }
-                        self.paletteSnapshotView?.removeFromSuperview()
-                        self.paletteSnapshotView = nil
+                        guard let self else { return }
+                        // Always take this snapshot off screen, even when a
+                        // newer rebuild superseded it: the generation guard
+                        // below owns only the slide, never the cleanup.
+                        overlay.removeFromSuperview()
+                        if self.paletteSnapshotView === overlay {
+                            self.paletteSnapshotView = nil
+                        }
+                        guard self.paletteGeneration == generation else { return }
                         if let slideFrom {
                             self.themePicker?.animateHighlight(from: slideFrom)
                         }

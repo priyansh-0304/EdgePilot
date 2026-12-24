@@ -101,6 +101,33 @@ struct EdgePilotTests {
         #expect(brightSeed!.surfaceSaturation > 0.45)
     }
 
+    @Test @MainActor func deferredPaletteApplyDoesNotMutateInkUntilRebuild() {
+        let app = AppDelegate()
+        let oldTheme = UserDefaults.standard.string(forKey: "edgePilotTheme")
+        defer {
+            Ink.wallpaper = nil
+            if let oldTheme {
+                UserDefaults.standard.set(oldTheme, forKey: "edgePilotTheme")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "edgePilotTheme")
+            }
+        }
+        Ink.wallpaper = nil
+        AppTheme.current = .dark
+        app.window = nil
+
+        let seed = WallpaperPaletteSeed(
+            surfaceHue: 0.72, surfaceSaturation: 0.52,
+            accentHue: 0.03, accentSaturation: 0.56,
+            isDark: true, luminance: 0.3)
+        app.applyWallpaperPalette(seed, reason: "test")
+
+        // No window to rebuild into: the global palette must stay untouched
+        // (on-screen views still show it), with the new palette pending.
+        #expect(Ink.wallpaper == nil)
+        #expect(AppTheme.current == .dark)
+    }
+
     @Test func hapticsDefaultToOnButRespectStoredChoice() {
         let suiteName = "EdgePilotTests.haptics.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

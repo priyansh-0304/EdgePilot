@@ -676,6 +676,7 @@ extension AppDelegate {
         if let theme = AppTheme(rawValue: archive.theme) { AppTheme.current = theme }
         wallpaperThemeEnabled = archive.followsWallpaper ?? false
         if wallpaperThemeEnabled {
+            pendingPalette = nil
             lastWallpaperSeed = WallpaperPaletteSeed.load()
             Ink.wallpaper = lastWallpaperSeed?.palette
             if let seed = lastWallpaperSeed {
@@ -683,6 +684,7 @@ extension AppDelegate {
             }
             startWallpaperThemeTracking()
         } else {
+            pendingPalette = nil
             Ink.wallpaper = nil
             lastWallpaperSeed = nil
             stopWallpaperThemeTracking()

@@ -5,6 +5,12 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Deferred palette applies no longer paint a mixed window — 2026-12-24
+
+- Reported breakage: after a wallpaper change the window showed a mix of the old black palette and the new blue one (with pale boxes) until the app was quit and relaunched. Root cause: `applyWallpaperPalette`/`applyTheme` mutated `Ink.wallpaper` and `AppTheme.current` immediately, but `rebuildWindowForPalette` defers the actual rebuild while Mission Control is presenting or the window is on another Space. In that gap, on-screen views kept the old palette while anything created afterwards (a clicked page, HUDs, popovers) used the new one.
+- Fix: palette changes now sit in `pendingPalette` and are committed to `Ink`/`AppTheme` inside `rebuildWindowForPalette` only after its guards pass. The snapshot crossfade completion also always removes its own overlay (previously a superseded generation returned early and left cleanup to chance).
+- Verified: new unit test (deferred apply with no window leaves `Ink` untouched) failed before, passes now; `swift test` 14/14. Live check: switched the desktop to solid Teal mid-session — whole window repainted teal coherently; restored the original wallpaper — cached tan/blue palette reapplied coherently on activation.
+
 ## Near-black wallpapers no longer inherit saturated palettes — 2026-12-24
 
 - A plain black wallpaper (luminance ≈ 0.03) was producing a saturated blue/pink palette: quantisation tints on near-black pixels carry meaningless relative saturation, which the sampler normalised up to the 0.52 surface cap. `seed(from:)` now fades both saturations proportionally below luminance 0.08 (floor 0.15, no cliff), so uniform blacks go near-neutral while a vivid subject on black keeps most of its accent.

@@ -211,6 +211,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// was on another Space). Rebuilding then made the window jump forward
     /// during a Space swipe, so the rebuild waits for activation.
     var windowPaletteStale = false
+    /// Palette waiting for a rebuild that is allowed to run. Applied to
+    /// Ink/AppTheme inside rebuildWindowForPalette once its guards pass,
+    /// so a deferred rebuild never leaves on-screen views (still drawn
+    /// with the old palette) mixed with surfaces created meanwhile from
+    /// the new one.
+    enum PendingPalette {
+        case wallpaper(WallpaperPaletteSeed)
+        case fixed(AppTheme)
+    }
+    var pendingPalette: PendingPalette?
     /// Coalesces rapid palette rebuilds; only the latest owns the crossfade
     /// completion and highlight slide.
     var paletteGeneration = 0
