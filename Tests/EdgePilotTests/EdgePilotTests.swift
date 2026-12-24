@@ -118,6 +118,46 @@ struct EdgePilotTests {
         #expect(app.wallpaperTimerActivity == nil)
     }
 
+    @Test @MainActor func perSpaceRefreshReusesSpaceSeedNotIdentityCache() {
+        let app = AppDelegate()
+        let oldPerSpace = UserDefaults.standard.object(forKey: "edgePilotWallpapersPerSpace") as? Bool
+        defer {
+            if let oldPerSpace {
+                UserDefaults.standard.set(oldPerSpace, forKey: "edgePilotWallpapersPerSpace")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "edgePilotWallpapersPerSpace")
+            }
+        }
+        let identity = "file:///same-picture.jpg|123"
+        let spaceSeed = WallpaperPaletteSeed(
+            surfaceHue: 0.75, surfaceSaturation: 0.52,
+            accentHue: 0.61, accentSaturation: 0.55,
+            isDark: true, luminance: 0.2)
+        let identitySeed = WallpaperPaletteSeed(
+            surfaceHue: 0.09, surfaceSaturation: 0.52,
+            accentHue: 0.57, accentSaturation: 0.52,
+            isDark: false, luminance: 0.6)
+        app.wallpaperSeedBySpace[7] = spaceSeed
+        app.lastSampleFileBySpace[7] = identity
+        app.wallpaperSeedCache = [
+            AppDelegate.CachedWallpaperSeed(identity: identity, seed: identitySeed)
+        ]
+
+        // Per-Space mode: reuse this Space's own seed, never the
+        // file-identity cache (the picture file is shared by every Space,
+        // so an identity hit would replay another Space's palette and
+        // never sample this Space's actual picture).
+        app.wallpapersPerSpace = true
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity)?.surfaceHue == 0.75)
+        #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity) == nil)
+
+        // Event-only mode still prefers this Space's own seed, and falls
+        // back to the identity cache for Spaces never sampled.
+        app.wallpapersPerSpace = false
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity)?.surfaceHue == 0.75)
+        #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity)?.surfaceHue == 0.09)
+    }
+
     @Test @MainActor func deferredPaletteApplyDoesNotMutateInkUntilRebuild() {
         let app = AppDelegate()
         let oldTheme = UserDefaults.standard.string(forKey: "edgePilotTheme")

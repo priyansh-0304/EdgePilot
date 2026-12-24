@@ -5,6 +5,13 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Per-Space sampling no longer short-circuited by the identity cache — 2026-12-25
+
+- Switching to the VinylPod desktop (purple live wallpaper) never changed the theme, however long the wait. Two causes, both in `refreshWallpaperTheme`: (1) the file-identity cache short-circuited every refresh — the picture *file* is identical on every Space, and a live wallpaper changes no file at all, so per-Space mode replayed another Space's cached seed forever and never sampled the Space actually showing; (2) a sample that finished after a Space switch applied the previous Space's seed over the new Space's palette (seen in logs: correct violet Space palette at 00:13:22 overwritten 5 s later by a stale light sample).
+- Fix: new `reusableWallpaperSeed(spaceID:identity:)` — a Space's own sampled seed always wins; in per-Space mode a missing Space seed falls through to a real capture instead of the identity cache. Sample completion now also discards seeds superseded by a newer refresh or a Space change during capture.
+- Side effect on the Screen Recording dot: captures now happen only when a Space/picture actually needs sampling (first visit, picture change), not on every timer tick — steady-state ticks reuse the Space seed silently.
+- Verified: new unit test for the reuse rule; `swift test` 16/16. Live on the VinylPod desktop, a violet seed (hue 0.75) was sampled and stored within seconds of arriving; returning to Desktop 1 reapplied its light palette coherently.
+
 ## Wallpaper timers held against App Nap — 2026-12-25
 
 - Per-Space sampling ("10 s") was taking ~40 s per resample. Root cause: App Nap throttles main-run-loop timers while the window is occluded (another Space / background), the same behaviour `HotkeyManager` already guards against for its poll timer. Evidence: during a 00:00–00:03 enabled window, sample completions landed 49 s and 44 s apart; a timer-driven apply landed 61 s after the previous one; a wallpaper change made from another Space did not apply within 70 s.

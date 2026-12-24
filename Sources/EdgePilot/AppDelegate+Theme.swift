@@ -196,6 +196,25 @@ extension AppDelegate {
             && AppTheme.current.isDark == seed.isDark
     }
 
+    /// Seed to reuse without capturing, if any. Per-Space mode must not
+    /// reuse the file-identity cache: the desktop picture file is the
+    /// same on every Space (and a live wallpaper such as VinylPod does
+    /// not change the file at all), so an identity hit would replay
+    /// another Space's palette forever and never sample this Space.
+    func reusableWallpaperSeed(spaceID: UInt64, identity: String?) -> WallpaperPaletteSeed? {
+        guard let identity else { return nil }
+        // This Space's own sampled seed always wins, in both modes: it is
+        // the only entry that can describe a live wallpaper with no file.
+        if let seed = wallpaperSeedBySpace[spaceID],
+           WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], identity) {
+            return seed
+        }
+        // No seed for this Space yet: per-Space mode samples it now;
+        // event-only mode falls back to the shared file-identity cache.
+        if wallpapersPerSpace { return nil }
+        return cachedWallpaperSeed(for: identity)
+    }
+
     func cachedWallpaperSeed(for identity: String) -> WallpaperPaletteSeed? {
         if let exact = wallpaperSeedCache.first(where: { $0.identity == identity }) {
             return exact.seed
@@ -395,12 +414,12 @@ extension AppDelegate {
             lastSampleFileBySpace[sampleSpaceID], sampleFileIdentity) {
             return
         }
-        if let identity = sampleFileIdentity,
-           let cached = cachedWallpaperSeed(for: identity) {
-            lastSampleFileBySpace[sampleSpaceID] = identity
-            wallpaperSeedBySpace[sampleSpaceID] = cached
+        if let reusable = reusableWallpaperSeed(spaceID: sampleSpaceID, identity: sampleFileIdentity) {
+            lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
+            wallpaperSeedBySpace[sampleSpaceID] = reusable
             lastWallpaperThemeCheck = Date()
-            applyWallpaperPalette(cached, reason: "cached wallpaper")
+            applyWallpaperPalette(reusable,
+                                  reason: wallpapersPerSpace ? "Space palette" : "cached wallpaper")
             return
         }
         let now = Date()
@@ -442,6 +461,15 @@ extension AppDelegate {
             self.wallpaperThemeCheckInFlight = false
             guard self.wallpaperThemeEnabled,
                   self.themedDialogPanel == nil, !self.showingWelcome else { return }
+            // The user may have switched Spaces (or a newer sample may have
+            // started) while this capture was running. Applying a seed
+            // sampled on another Space paints that Space's palette over
+            // this one's; drop it and let the watcher/timer re-sample here.
+            guard generation == self.wallpaperRefreshGeneration,
+                  WallpaperTheme.activeSpaceID() == sampleSpaceID else {
+                Log.lifecycle("Wallpaper theme: sample discarded (superseded or Space changed)")
+                return
+            }
             guard let seed else {
                 if force {
                     let permission = CGPreflightScreenCaptureAccess() ? "on" : "off"
