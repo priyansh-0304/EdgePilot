@@ -5,6 +5,12 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Per-Space seeds expire so live wallpapers track song changes — 2026-12-25
+
+- With the multiple-Spaces toggle on, staying on the VinylPod desktop never updated the theme on track change: once a Space had a seed, timer ticks reused it forever (a live wallpaper changes colours with the playing track but touches no file, so neither the identity watcher nor the identity cache ever saw a change).
+- Fix: per-Space seeds now carry a sample date and are reused for only 15 s in per-Space mode; the next 10 s timer tick after expiry re-samples. Same-track resamples match and are kept silently, so no flicker; a new track's colours apply within ~20 s.
+- Verified live on VinylPod: resamples at 00:37:56, 00:38:18, 00:38:38 (steady ~20 s cadence, dot included), with the sampled hue following the then-current track's art (Heat Waves violet → Mean It warm orange). `swift test` 17/17.
+
 ## Live-wallpaper Spaces (VinylPod) are sampleable — 2026-12-25
 
 - Switching to the VinylPod desktop still never changed the theme: that Space reports as fullscreen-type, so `refreshWallpaperTheme`'s not-a-desktop guard returned silently forever — no sample, no log, however long the wait.

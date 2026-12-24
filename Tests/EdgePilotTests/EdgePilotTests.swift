@@ -161,8 +161,15 @@ struct EdgePilotTests {
         // so an identity hit would replay another Space's palette and
         // never sample this Space's actual picture).
         app.wallpapersPerSpace = true
+        app.lastWallpaperSampleDateBySpace[7] = Date()
         #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity)?.surfaceHue == 0.75)
         #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity) == nil)
+
+        // A stale per-Space seed expires in per-Space mode (live
+        // wallpapers change with the playing track, no file change), so
+        // the next timer tick re-samples instead of reusing forever.
+        app.lastWallpaperSampleDateBySpace[7] = Date.distantPast
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity) == nil)
 
         // Event-only mode still prefers this Space's own seed, and falls
         // back to the identity cache for Spaces never sampled.

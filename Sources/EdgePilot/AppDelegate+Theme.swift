@@ -205,8 +205,15 @@ extension AppDelegate {
         guard let identity else { return nil }
         // This Space's own sampled seed always wins, in both modes: it is
         // the only entry that can describe a live wallpaper with no file.
+        // In per-Space mode it expires quickly, though: there the timer
+        // is expected to re-sample on cadence (a playing track changes
+        // a live wallpaper's colours with no file change to notice).
         if let seed = wallpaperSeedBySpace[spaceID],
            WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], identity) {
+            if wallpapersPerSpace {
+                guard let sampledAt = lastWallpaperSampleDateBySpace[spaceID],
+                      Date().timeIntervalSince(sampledAt) < 15 else { return nil }
+            }
             return seed
         }
         // No seed for this Space yet: per-Space mode samples it now;
@@ -497,6 +504,7 @@ extension AppDelegate {
             if let current = lastWallpaperSeed, seed.matches(current) {
                 if let sampleFileIdentity {
                     lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
+                    lastWallpaperSampleDateBySpace[sampleSpaceID] = Date()
                     rememberWallpaperSeed(current, for: sampleFileIdentity)
                 }
                 Log.lifecycle("Wallpaper theme: sample matches current palette, kept")
@@ -504,6 +512,7 @@ extension AppDelegate {
             }
             if let sampleFileIdentity {
                 lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
+                lastWallpaperSampleDateBySpace[sampleSpaceID] = Date()
                 UserDefaults.standard.set(sampleFileIdentity,
                                           forKey: Self.wallpaperSampleIdentityKey)
                 rememberWallpaperSeed(seed, for: sampleFileIdentity)

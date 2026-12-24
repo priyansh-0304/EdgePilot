@@ -195,6 +195,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// back-and-forth switches settle instantly. Memory only: a relaunch
     /// samples afresh.
     var wallpaperSeedBySpace: [UInt64: WallpaperPaletteSeed] = [:]
+    /// When each Space's seed was actually sampled. Per-Space mode only
+    /// reuses a seed for a few seconds: a live wallpaper (VinylPod)
+    /// changes with the playing track without any file change, so reuse
+    /// must expire and the next timer tick re-sample.
+    var lastWallpaperSampleDateBySpace: [UInt64: Date] = [:]
     /// Palette seeds keyed by wallpaper identity, not just the Desktop, so
     /// changing wallpaper and returning to an earlier picture restores that
     /// picture's previous palette even within the same Space.
