@@ -397,7 +397,11 @@ extension AppDelegate {
 
         switch action {
         case .volume:
-            let level = min(1, max(0, currentVolume - scaled))
+            // Below 1% is the mute step, mirroring the brightness
+            // blackout zone: 1% is the quietest audible level and
+            // anything under it is silence.
+            let rawLevel = min(1, max(0, currentVolume - scaled))
+            let level = rawLevel < 0.01 ? 0 : rawLevel
             if SystemActions.setVolume(level) {
                 currentVolume = level
                 lastActionFailure = nil
@@ -421,9 +425,10 @@ extension AppDelegate {
                         currentBrightness = level
                         // The panel's own floor is still ~8 nits at 0. A
                         // click-through black cover gives the true "off"
-                        // the brightness scale promises, and disappears with
-                        // the process if anything goes wrong.
-                        brightnessBlackout.setActive(level <= 0.001)
+                        // the brightness scale promises — engaged as soon
+                        // as the level drops below 1% — and disappears
+                        // with the process if anything goes wrong.
+                        brightnessBlackout.setActive(level < 0.01)
                     }
                     lastActionFailure = nil
                     UserDefaults.standard.set(level, forKey: "edgePilotBrightness")

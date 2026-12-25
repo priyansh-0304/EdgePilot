@@ -158,6 +158,18 @@ extension AppDelegate {
             || WallpaperTheme.windowIsOnMultipleSpaces(window.windowNumber)
     }
 
+    /// Moves the window to the active Space when that Space is
+    /// full-screen-type (where AppKit's moveToActiveSpace refuses to
+    /// follow). Retried from the identity watcher, since at Space-change
+    /// notification time the active Space ID may still read as the
+    /// origin Space.
+    func moveWindowToActiveFullscreenSpaceIfNeeded() {
+        guard !windowIsOnMultipleSpaces(), WallpaperTheme.activeSpaceIsNotDesktop() else { return }
+        if !WallpaperTheme.moveWindowToActiveSpace(window.windowNumber) {
+            Log.lifecycle("Move window to active Space failed")
+        }
+    }
+
     func beginDemotePoll() {
         demotePollGeneration += 1
         let generation = demotePollGeneration
@@ -218,6 +230,10 @@ extension AppDelegate {
             demotePollGeneration += 1
             return
         }
+        // moveToActiveSpace stops at full-screen Spaces; move the window
+        // ourselves there so it is present (and themed) on live-wallpaper
+        // Desktops without needing an All-Desktops assignment.
+        moveWindowToActiveFullscreenSpaceIfNeeded()
         if windowIsOnMultipleSpaces() {
             // Avoid demoting against whichever app is active on another
             // Desktop.

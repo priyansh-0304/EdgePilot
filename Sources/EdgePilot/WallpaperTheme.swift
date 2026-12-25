@@ -108,6 +108,52 @@ enum WallpaperTheme {
         return spaceID == UInt64.max
     }
 
+    /// Moves a window to the active Space. AppKit's `.moveToActiveSpace`
+    /// refuses full-screen Spaces, so a window that should be present on
+    /// a live-wallpaper Desktop (VinylPod) needs this direct move via
+    /// SkyLight. Returns false when the private calls are unavailable.
+    @MainActor
+    static func moveWindowToActiveSpace(_ windowNumber: Int) -> Bool {
+        guard let handle = skyLightHandle, let connection = mainConnectionID,
+              let activeSpace = activeSpaceFunction else { return false }
+        let conn = connection()
+        let wid = UInt32(truncatingIfNeeded: windowNumber)
+        let spaceID = activeSpace(conn)
+        if let windowSpaces = windowSpacesFunction,
+           let spaces = windowSpaces(conn, wid) {
+            for index in 0..<CFArrayGetCount(spaces) {
+                guard let value = CFArrayGetValueAtIndex(spaces, index) else { continue }
+                if Unmanaged<NSNumber>.fromOpaque(value).takeUnretainedValue().uint64Value == spaceID {
+                    return true
+                }
+            }
+        }
+        if let symbol = dlsym(handle, "SLSSetWindowSpaces") ?? dlsym(handle, "CGSSetWindowSpaces") {
+            typealias SetSpaces = @convention(c) (UInt32, UInt32, CFArray) -> Int32
+            let setSpaces = unsafeBitCast(symbol, to: SetSpaces.self)
+            guard let spaces = CFArrayCreateMutable(nil, 0, nil) else { return false }
+            CFArrayAppendValue(spaces, Unmanaged.passUnretained(NSNumber(value: spaceID)).toOpaque())
+            let ok = setSpaces(conn, wid, spaces) == 0
+            if ok { Log.lifecycle("Moved window \(wid) to Space \(spaceID)") }
+            return ok
+        }
+        guard let addSymbol = dlsym(handle, "SLSAddWindowToSpace") ?? dlsym(handle, "CGSAddWindowToSpace"),
+              let removeSymbol = dlsym(handle, "SLSRemoveWindowFromSpace") ?? dlsym(handle, "CGSRemoveWindowFromSpace") else { return false }
+        typealias SpaceOp = @convention(c) (UInt32, UInt32, UInt64) -> Int32
+        let add = unsafeBitCast(addSymbol, to: SpaceOp.self)
+        let remove = unsafeBitCast(removeSymbol, to: SpaceOp.self)
+        guard add(conn, wid, spaceID) == 0 else { return false }
+        if let windowSpaces = windowSpacesFunction,
+           let spaces = windowSpaces(conn, wid) {
+            for index in 0..<CFArrayGetCount(spaces) {
+                guard let value = CFArrayGetValueAtIndex(spaces, index) else { continue }
+                let other = Unmanaged<NSNumber>.fromOpaque(value).takeUnretainedValue().uint64Value
+                if other != spaceID && other != UInt64.max { _ = remove(conn, wid, other) }
+            }
+        }
+        return true
+    }
+
     /// True when the active Space is not a normal desktop. ScreenCaptureKit
     /// cannot see the wallpaper window there and returns the app itself, so a
     /// sample would repaint EdgePilot in the app's colours until the next

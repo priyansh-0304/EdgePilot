@@ -544,7 +544,7 @@ final class BrightnessBlackout {
             Task { @MainActor in
                 guard let self else { return }
                 let lifted = self.builtinDisplayIDs.contains {
-                    (DisplayBrightness.builtinLevel($0) ?? 0) > 0.002
+                    (DisplayBrightness.builtinLevel($0) ?? 0) >= 0.01
                 }
                 if lifted { self.dismiss() }
             }
