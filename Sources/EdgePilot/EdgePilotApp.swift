@@ -94,6 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var invertDetailLabel: NSTextField?
     var startInputOn = false
     var hideFromDock = false
+    /// True while a Hide-from-Dock policy transition is settling; keeps
+    /// `windowDidResignKey` from resetting the temporarily floating level.
+    var dockTransitionInFlight = false
     var autoOffMinutes: Double = 0
     var lastGestureAt = Date()
     private var autoOffTimer: Timer?
@@ -740,7 +743,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         setPracticeCursorFrozen(false)
         if (notification.object as? NSWindow) === window {
             HoverButton.endLandingSuppression()
-            if !NSApp.isActive { window.level = .normal }
+            if !NSApp.isActive && !dockTransitionInFlight { window.level = .normal }
         }
     }
 
@@ -749,6 +752,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // system appearance before the wallpaper sample resolves. Re-pin the
         // palette first, so the window and HUD never flash black/white.
         refreshAppearanceNow()
+        // A Hide-from-Dock toggle briefly deactivates and re-activates us
+        // on purpose; rebuilding the window for a held-back palette inside
+        // that synthetic cycle flashes the content. Leave it stale for the
+        // next genuine activation instead.
+        if dockTransitionInFlight { return }
         // A palette change that arrived while another app was frontmost was
         // held back to avoid a window flash; apply it now that we're active.
         if windowPaletteStale {
@@ -776,7 +784,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        window.level = .normal
+        // During a Hide-from-Dock transition the window is temporarily
+        // floating; resetting here (the policy switch resigns us
+        // synchronously) would drop it behind the front app for a frame.
+        if !dockTransitionInFlight { window.level = .normal }
         setPracticeCursorFrozen(false)
     }
 

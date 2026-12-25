@@ -1039,3 +1039,10 @@ Cohesive subsystems extracted so far:
 - While hidden, the top-left app menu is absent (macOS ties it to `.regular`); status item and window work normally.
 
 **Verified:** `swift test` passes (14 tests), `Scripts/build-app.sh` installed. Settings page renders the new switch (screenshot). Live toggle-click/Desktop-transition checks were interrupted by the Mac locking and a concurrent wallpaper-test session using this machine; re-verify by toggling in Settings → Startup once unlocked.
+
+### Flicker fix (follow-up)
+
+- The LyricHalo-style pre-raise to `.floating` still flickered in EdgePilot because two EdgePilot-only handlers fired inside the synthetic deactivate/reactivate cycle: `applicationDidResignActive` unconditionally reset `window.level = .normal` (defeating the pre-raise), and the re-activation ran the stale-palette `rebuildWindowForPalette` cross-dissolve (visible in logs as "Wallpaper palette applied on activation" ~50 ms after each enable). Both are now guarded by `dockTransitionInFlight`; a palette held back during a toggle stays stale for the next genuine activation.
+- Also re-applies the themed Dock icon (`AppIcon.apply()`) after the policy transition settles, since the policy transform resets `applicationIconImage` to the bundled icon.
+
+**Verified:** `swift test` passes (17 tests), `Scripts/build-app.sh` installed. Live burst screenshots (40 ms cadence) in both toggle directions show no dip/rebuild frames, and the lifecycle log no longer shows a palette rebuild after toggling.

@@ -10,19 +10,31 @@ extension AppDelegate {
     }
 
     /// Switches between regular (Dock icon) and accessory (menu-bar only).
-    /// Changing policy deactivates the app and drops the window behind, so
-    /// when the toggle was clicked inside our own window, bring the windows
-    /// back forward. AppKit finishes the transition a moment after the
-    /// switch, so retry briefly until they settle. With no key window
-    /// (e.g. an imported archive), never steal focus. Windows still close
-    /// only manually; clicking another app later sends them to the back
-    /// normally without closing them.
+    /// Raise the visible windows above ordinary app windows BEFORE switching
+    /// policy: the switch deactivates the app synchronously, and a floating
+    /// window stays on top through that transition, so there is no dip frame
+    /// behind the front app. (`windowDidResignKey` resets the level to
+    /// normal on resign, so it is guarded by `dockTransitionInFlight`.)
+    /// Restored to normal once settled, and the themed Dock icon is
+    /// re-applied because the policy transform resets
+    /// `applicationIconImage` to the bundled icon. Only when toggled from
+    /// our own window — with no key window (e.g. an imported archive),
+    /// never steal focus. Windows still close only manually; clicking
+    /// another app later sends them to the back normally.
     func applyHideFromDockPolicy() {
         let keyWindow = NSApp.keyWindow
+        let visibleWindows = NSApp.windows.filter { $0.isVisible && $0.level == .normal }
+        if keyWindow != nil {
+            dockTransitionInFlight = true
+            for window in visibleWindows { window.level = .floating }
+        }
         NSApp.setActivationPolicy(hideFromDock ? .accessory : .regular)
         guard keyWindow != nil else { return }
         func bringWindowsForward() {
             NSApp.activate(ignoringOtherApps: true)
+            for window in visibleWindows where window.isVisible {
+                window.orderFrontRegardless()
+            }
             for window in NSApp.windows where window.isVisible && window.level == .normal {
                 window.orderFrontRegardless()
             }
@@ -30,7 +42,15 @@ extension AppDelegate {
         }
         DispatchQueue.main.async(execute: bringWindowsForward)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: bringWindowsForward)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: bringWindowsForward)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
+            bringWindowsForward()
+            for window in visibleWindows where window.level == .floating {
+                window.level = .normal
+            }
+            dockTransitionInFlight = false
+            AppIcon.apply()
+            bringWindowsForward()
+        }
     }
 
     @objc func changeAutoOffMinutes(_ sender: NSButton) {
