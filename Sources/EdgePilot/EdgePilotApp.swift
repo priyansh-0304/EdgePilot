@@ -486,9 +486,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // Like System Settings, the green button is a vertical zoom, not a
         // full-screen button. Wide full screen left the 700 pt trackpad map
         // stranded in empty space, so the window stays at the user's width.
-        // Keep the main window on the Desktop where it is opened. Live
-        // wallpaper overlays on other Desktops should remain unobstructed.
+        // Follow the active Desktop instead of staying on the opening
+        // one: the window is then present (and themed) on every Space,
+        // including live-wallpaper Desktops where it sits under the
+        // overlay. This replaces a manual All-Desktops assignment,
+        // whose window WindowServer composites above the destination
+        // Space's windows for ~0.5 s on every switch (a visible flash).
         window.collectionBehavior.insert(.fullScreenNone)
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.collectionBehavior.remove(.canJoinAllSpaces)
         window.delegate = self
         // Stock controls follow the selected palette; the custom surfaces use
         // the same choice through Ink.

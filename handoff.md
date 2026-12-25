@@ -5,6 +5,12 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Window follows the active Space instead of an All-Desktops assignment — 2026-12-25
+
+- With the window manually assigned to All Desktops, every Space switch flashed it in front of the destination Space's frontmost app for ~0.5 s. Burst-frame experiments (ordering/demote/hide attempts included, all reverted) showed WindowServer composites all-Desktops windows above the destination during the slide snapshot itself — app-side ordering cannot suppress the in-slide portion.
+- Fix: the main window now uses `.moveToActiveSpace` (and strips `.canJoinAllSpaces` at creation), so it is present and themed on every Space while belonging to exactly one at a time. The existing single-Space demote poll then settles it behind the frontmost app immediately on arrival; measured flash dropped from ~0.5 s (slide + tail) to the slide alone, with the window already behind Brave in the first post-slide frame.
+- Verified: burst screenshots on Desktop 1 → VinylPod → Desktop 1 (no post-slide front flash; VinylPod seed still sampled/applied while the window follows). `swift test` 17/17. Note: manually re-assigning All Desktops in Mission Control reintroduces the slide flash and is no longer needed.
+
 ## Live-wallpaper Spaces re-sample every tick — 2026-12-25
 
 - Follow-up to the seed-expiry change: while a live-wallpaper overlay is showing (VinylPod), per-Space mode no longer reuses the stored seed at all — every 10 s timer tick re-samples, so track changes land within ~10–12 s instead of ~20 s. Normal desktops keep the 15 s reuse window and stay capture-free between real changes.
