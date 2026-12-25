@@ -527,7 +527,8 @@ final class BrightnessBlackout {
             window.isOpaque = true
             window.backgroundColor = .black
             window.hasShadow = false
-            window.level = .mainMenu
+            // Above the menu bar (level 25): .mainMenu (24) left it visible.
+            window.level = .screenSaver
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
             window.ignoresMouseEvents = true
             // Feedback, not content for a screen recording.

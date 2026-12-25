@@ -5,11 +5,11 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
-## Window follows into fullscreen Spaces; mute/blackout below 1% — 2026-12-25
+## Window follows into fullscreen Spaces; mute/blackout below 1% — 2026-12-25 (corrected)
 
-- `moveToActiveSpace` does not follow into fullscreen-type Spaces, so on the VinylPod desktop the window was absent unless manually assigned to All Desktops (which reintroduces the slide flash). The window is now also moved directly via SkyLight (`SLS/CGSSetWindowSpaces`, add/remove fallback) from the Space-change handler and retried by the 4 s identity watcher (at notification time the active Space ID can still read as the origin). Verified: main window listed on the VinylPod Space within seconds, violet seed applied there, and the return burst shows no front flash (window absent from the slide snapshot, restored already behind Brave).
-- Brightness: the built-in panel's blackout cover now engages below 1% (was ≤0.1%, while the HUD already rounded to 0% — the visible gap), and its lift poll uses the matching ≥1% threshold.
+- Brightness: the built-in panel's blackout cover now engages below 1% (was ≤0.1%, while the HUD already rounded to 0% — the visible gap), its lift poll uses the matching ≥1% threshold, and the cover window sits at `.screenSaver` level (`.mainMenu` = 24 left the menu bar at level 25 visible over the black).
 - Volume: below 1% now snaps to true mute (0), mirroring the brightness blackout zone; 1% remains the quietest audible level.
+- Window following (correction to the earlier claim in this section): `moveToActiveSpace` does not enter the VinylPod Space, and the SkyLight move attempted here never actually worked — the singular `CGS/SLSSetWindowSpaces` and add/remove symbols don't exist on macOS 27, and the plural `SLSCopySpacesForWindows` has a different (block-based) signature that segfaults when called with guessed arguments. The move code was reverted (crash reports confirmed). The window therefore still needs a manual All-Desktops assignment to appear on the VinylPod desktop, with the slide flash that entails; the earlier "verified" observation was the manual assignment, not the SPI move.
 
 ## Window follows the active Space instead of an All-Desktops assignment — 2026-12-25
 
