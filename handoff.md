@@ -1058,3 +1058,13 @@ Cohesive subsystems extracted so far:
 - Also re-applies the themed Dock icon (`AppIcon.apply()`) after the policy transition settles, since the policy transform resets `applicationIconImage` to the bundled icon.
 
 **Verified:** `swift test` passes (17 tests), `Scripts/build-app.sh` installed. Live burst screenshots (40 ms cadence) in both toggle directions show no dip/rebuild frames, and the lifecycle log no longer shows a palette rebuild after toggling.
+
+## Brightness blackout, volume floor, and Space following
+
+- **Brightness at 0%:** `BrightnessBlackout` now covers each built-in display with a borderless black window above the menu bar and replaces the pointer with a fully transparent `NSCursor` (cursor rects + tracking area + `cursorUpdate`/`mouseMoved`); `CGDisplayHideCursor` returned success while the pointer stayed visible. Haptic ticks stay suppressed below 1% brightness so the only tick is reaching 1%.
+- **Volume:** Bluetooth volume maps 0% to hardware mute and 1%..100% to the 1/16..1 audible range, so mute is the quietest step and 1% remains audible.
+- **Space following:** The main window keeps `.moveToActiveSpace` on one Space at a time (no `.canJoinAllSpaces`). On Space changes, activation, launch, and the 4 s identity watcher, `moveWindowToActiveSpaceIfNeeded()` assigns EdgePilot's process to the active Space via `SLSProcessAssignToSpace` (normalizing stale multi-Space bindings) and falls back to `orderFrontRegardless()`. When active on a Desktop covered by a full-display live-wallpaper overlay (e.g. VinylPod, layer 25), the window is raised to overlayLayer + 1 and dropped back to `.normal` when inactive or on a normal Desktop; overlay detection only considers windows above the menu bar.
+- Removed the stale generated `build/EdgePilot/EdgePilot.app` leftover so `open -a EdgePilot` resolves to `/Applications/EdgePilot.app` (the old copy predated the Space changes).
+- Cleared the persisted All-Spaces binding for `com.priyansh.edgepilot` from `com.apple.spaces app-bindings` (backup: `com.apple.spaces.backup.plist` in the session temp directory) and cleared the live WindowServer binding with `SLSProcessAssignToSpace`.
+
+**Verified:** `swift test` passes (18 tests); `Scripts/build-app.sh` installed and strict code-sign passed. Live round trip 4 → 12 (VinylPod): window moved to `[12]`, raised to layer 26 while active and visible on the VinylPod Desktop; 12 → 4: moved back to `[4]`, layer 0, process stayed alive and visible. Small-window (300×200) cursor test confirmed the transparent cursor hides the pointer over the window without a full-screen blackout test.

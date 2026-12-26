@@ -158,15 +158,79 @@ extension AppDelegate {
             || WallpaperTheme.windowIsOnMultipleSpaces(window.windowNumber)
     }
 
-    /// Moves the window to the active Space when that Space is
-    /// full-screen-type (where AppKit's moveToActiveSpace refuses to
-    /// follow). Retried from the identity watcher, since at Space-change
-    /// notification time the active Space ID may still read as the
-    /// origin Space.
-    func moveWindowToActiveFullscreenSpaceIfNeeded() {
-        guard !windowIsOnMultipleSpaces(), WallpaperTheme.activeSpaceIsNotDesktop() else { return }
-        if !WallpaperTheme.moveWindowToActiveSpace(window.windowNumber) {
-            Log.lifecycle("Move window to active Space failed")
+    /// Moves the window onto the active Space when the user switches Spaces.
+    /// The window keeps `collectionBehavior` `.moveToActiveSpace` and belongs
+    /// to one Space at a time (no All-Desktops assignment, which flashed
+    /// during transitions). AppKit does not always follow (it refuses a
+    /// Desktop covered by a live-wallpaper overlay such as VinylPod), and a
+    /// WindowServer binding from an earlier run can leave the window on
+    /// several Spaces at launch, so assign the process to the active Space
+    /// directly and fall back to re-ordering the visible window.
+    func moveWindowToActiveSpaceIfNeeded() {
+        guard let window, window.isVisible, !window.isMiniaturized,
+              !missionControlPresenting() else { return }
+        if window.collectionBehavior.contains(.canJoinAllSpaces) {
+            window.collectionBehavior.remove(.canJoinAllSpaces)
+            window.collectionBehavior.insert(.moveToActiveSpace)
+        }
+        let space = WallpaperTheme.activeSpaceID()
+        guard space != 0 else { return }
+        let spaces = WallpaperTheme.windowSpaces(window.windowNumber)
+        if spaces.count == 1 && spaces.first == space { return }
+        if WallpaperTheme.assignProcessToActiveSpace() {
+            Log.lifecycle("Moved window \(window.windowNumber) from \(spaces) to active Space \(space)")
+            raiseAboveDesktopOverlayIfNeeded()
+            return
+        }
+        Log.lifecycle("Move window \(window.windowNumber) from \(spaces) to active Space \(space) via AppKit")
+        window.orderFrontRegardless()
+        raiseAboveDesktopOverlayIfNeeded()
+    }
+
+    /// Live-wallpaper apps (e.g. VinylPod) draw a full-display overlay above
+    /// normal windows on their Desktop; lift this window just above it while
+    /// EdgePilot is active so the window is visible there, and drop back to
+    /// normal on resign key. Matching the overlay layer keeps EdgePilot's own
+    /// status-bar HUD/dropdown panels above it.
+    func raiseAboveDesktopOverlayIfNeeded() {
+        // Hide-from-Dock temporarily floats the window through a synthetic
+        // deactivate/reactivate; leave that pre-raise alone.
+        guard !dockTransitionInFlight else { return }
+        guard NSApp.isActive || window.isKeyWindow else {
+            // Drop a lift left over from a live-wallpaper Desktop once the
+            // app is inactive (e.g. after returning to a normal Desktop).
+            window.level = .normal
+            return
+        }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var displayIDs = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard count > 0, CGGetActiveDisplayList(count, &displayIDs, &count) == .success else {
+            window.level = .normal
+            return
+        }
+        let displayFrames = displayIDs.prefix(Int(count)).map { CGDisplayBounds($0) }
+        let minimumOverlayLayer = Int(NSWindow.Level.mainMenu.rawValue)
+        var overlayLayer = Int(NSWindow.Level.normal.rawValue)
+        for info in windowListSnapshot() {
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  layer > minimumOverlayLayer,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let x = bounds["X"] as? CGFloat, let y = bounds["Y"] as? CGFloat,
+                  let width = bounds["Width"] as? CGFloat, let height = bounds["Height"] as? CGFloat
+            else { continue }
+            let frame = CGRect(x: x, y: y, width: width, height: height)
+            if WallpaperTheme.coversDisplay(frame, displays: displayFrames), layer > overlayLayer {
+                overlayLayer = layer
+            }
+        }
+        if overlayLayer > Int(NSWindow.Level.normal.rawValue) {
+            window.level = NSWindow.Level(rawValue: overlayLayer + 1)
+            window.orderFrontRegardless()
+        } else {
+            window.level = .normal
         }
     }
 
@@ -230,10 +294,19 @@ extension AppDelegate {
             demotePollGeneration += 1
             return
         }
-        // moveToActiveSpace stops at full-screen Spaces; move the window
-        // ourselves there so it is present (and themed) on live-wallpaper
-        // Desktops without needing an All-Desktops assignment.
-        moveWindowToActiveFullscreenSpaceIfNeeded()
+        // AppKit's moveToActiveSpace only follows on activation; move the
+        // window onto the new Space ourselves so it is present (and themed)
+        // on every Desktop while assigned to one Space at a time.
+        moveWindowToActiveSpaceIfNeeded()
+        // A window already on this Space (e.g. on an earlier visit) is not
+        // re-ordered above; re-apply the overlay lift while active.
+        raiseAboveDesktopOverlayIfNeeded()
+        // The Space ID can still read as the origin Space at notification
+        // time, so check once more after the transition settles.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.moveWindowToActiveSpaceIfNeeded()
+            self?.raiseAboveDesktopOverlayIfNeeded()
+        }
         if windowIsOnMultipleSpaces() {
             // Avoid demoting against whichever app is active on another
             // Desktop.

@@ -488,8 +488,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // stranded in empty space, so the window stays at the user's width.
         // Follow the active Desktop instead of staying on the opening
         // one: the window is then present (and themed) on every Space,
-        // including live-wallpaper Desktops where it sits under the
-        // overlay. This replaces a manual All-Desktops assignment,
+        // including live-wallpaper Desktops where it is lifted above the
+        // overlay while active. This replaces a manual All-Desktops assignment,
         // whose window WindowServer composites above the destination
         // Space's windows for ~0.5 s on every switch (a visible flash).
         window.collectionBehavior.insert(.fullScreenNone)
@@ -656,6 +656,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        moveWindowToActiveSpaceIfNeeded()
         Log.lifecycle("Main window shown")
         Log.lifecycle("Media keys available: \(MediaActions.canPostKeys), cursor guard available: \(CursorGuard.available)")
         hotkey.onTrigger = { [weak self] in self?.toggleInput(showFeedback: true) }
@@ -739,6 +740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // must not raise its description pill (see HoverButton).
         if (notification.object as? NSWindow) === window {
             HoverButton.beginLandingSuppression(in: window)
+            raiseAboveDesktopOverlayIfNeeded()
             freezePracticeCursorIfNeeded()
         }
     }
@@ -758,6 +760,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // system appearance before the wallpaper sample resolves. Re-pin the
         // palette first, so the window and HUD never flash black/white.
         refreshAppearanceNow()
+        moveWindowToActiveSpaceIfNeeded()
+        raiseAboveDesktopOverlayIfNeeded()
         // A Hide-from-Dock toggle briefly deactivates and re-activates us
         // on purpose; rebuilding the window for a held-back palette inside
         // that synthetic cycle flashes the content. Leave it stale for the

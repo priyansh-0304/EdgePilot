@@ -162,14 +162,17 @@ struct EdgePilotTests {
         // never sample this Space's actual picture).
         app.wallpapersPerSpace = true
         app.lastWallpaperSampleDateBySpace[7] = Date()
-        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity)?.surfaceHue == 0.75)
-        #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity) == nil)
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity,
+                                          hasFullDisplayOverlay: false)?.surfaceHue == 0.75)
+        #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity,
+                                          hasFullDisplayOverlay: false) == nil)
 
         // A stale per-Space seed expires in per-Space mode (live
         // wallpapers change with the playing track, no file change), so
         // the next timer tick re-samples instead of reusing forever.
         app.lastWallpaperSampleDateBySpace[7] = Date.distantPast
-        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity) == nil)
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity,
+                                          hasFullDisplayOverlay: false) == nil)
 
         // While a live-wallpaper overlay is showing, even a fresh seed
         // is not reused: every tick re-samples so track changes land
@@ -181,8 +184,10 @@ struct EdgePilotTests {
         // Event-only mode still prefers this Space's own seed, and falls
         // back to the identity cache for Spaces never sampled.
         app.wallpapersPerSpace = false
-        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity)?.surfaceHue == 0.75)
-        #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity)?.surfaceHue == 0.09)
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity,
+                                          hasFullDisplayOverlay: false)?.surfaceHue == 0.75)
+        #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity,
+                                          hasFullDisplayOverlay: false)?.surfaceHue == 0.09)
     }
 
     @Test @MainActor func deferredPaletteApplyDoesNotMutateInkUntilRebuild() {
@@ -210,6 +215,23 @@ struct EdgePilotTests {
         // (on-screen views still show it), with the new palette pending.
         #expect(Ink.wallpaper == nil)
         #expect(AppTheme.current == .dark)
+    }
+
+    @Test func bluetoothVolumeMappingKeepsOnePercentAudible() {
+        // Plain outputs keep the scalar unchanged.
+        #expect(SystemActions.hardwareVolume(forLogical: 0.25, quantized: false) == 0.25)
+        #expect(SystemActions.logicalVolume(fromHardware: 0.25, quantized: false) == 0.25)
+
+        // Bluetooth outputs: 0 is true mute, 1% maps to the first audible
+        // 1/16 step, and reads back as 1%.
+        #expect(SystemActions.hardwareVolume(forLogical: 0, quantized: true) == 0)
+        #expect(SystemActions.hardwareVolume(forLogical: 0.005, quantized: true) == 0)
+        let onePercent = SystemActions.hardwareVolume(forLogical: 0.01, quantized: true)
+        #expect(abs(onePercent - 1.0 / 16.0) < 0.0001)
+        #expect(abs(SystemActions.logicalVolume(fromHardware: onePercent, quantized: true) - 0.01) < 0.0001)
+        #expect(SystemActions.hardwareVolume(forLogical: 1, quantized: true) == 1)
+        let mid = SystemActions.hardwareVolume(forLogical: 0.5, quantized: true)
+        #expect(abs(SystemActions.logicalVolume(fromHardware: mid, quantized: true) - 0.5) < 0.0001)
     }
 
     @Test func hapticsDefaultToOnButRespectStoredChoice() {

@@ -86,10 +86,44 @@ enum WallpaperTheme {
         return unsafeBitCast(symbol, to: (@convention(c) (UInt32, UInt64) -> Int32).self)
     }()
 
-    private static let windowSpacesFunction: (@convention(c) (UInt32, UInt32) -> CFArray?)? = {
-        guard let skyLightHandle, let symbol = dlsym(skyLightHandle, "CGSGetWindowSpaces") else { return nil }
-        return unsafeBitCast(symbol, to: (@convention(c) (UInt32, UInt32) -> CFArray?).self)
+    private static let windowSpacesFunction: (@convention(c) (UInt32, Int32, CFArray) -> Unmanaged<CFArray>?)? = {
+        guard let skyLightHandle, let symbol = dlsym(skyLightHandle, "SLSCopySpacesForWindows") else { return nil }
+        return unsafeBitCast(symbol, to: (@convention(c) (UInt32, Int32, CFArray) -> Unmanaged<CFArray>?).self)
     }()
+
+    private static let processAssignToSpaceFunction: (@convention(c) (UInt32, Int32, UInt64) -> Int32)? = {
+        guard let skyLightHandle, let symbol = dlsym(skyLightHandle, "SLSProcessAssignToSpace") else { return nil }
+        return unsafeBitCast(symbol, to: (@convention(c) (UInt32, Int32, UInt64) -> Int32).self)
+    }()
+
+    /// Assigns this app's windows to the active Space via SkyLight.
+    /// AppKit's `.moveToActiveSpace` refuses to follow onto a Desktop
+    /// covered by a live-wallpaper overlay (e.g. VinylPod), while this
+    /// direct assignment moves the window there. Returns false when the
+    /// private call is unavailable or fails.
+    @MainActor
+    static func assignProcessToActiveSpace() -> Bool {
+        guard let connection = mainConnectionID, let activeSpace = activeSpaceFunction,
+              let assign = processAssignToSpaceFunction else { return false }
+        let conn = connection()
+        let space = activeSpace(conn)
+        guard space != 0 else { return false }
+        return assign(conn, ProcessInfo.processInfo.processIdentifier, space) == 0
+    }
+
+    /// Space IDs the window is assigned to, via SkyLight's copy-spaces call.
+    @MainActor
+    static func windowSpaces(_ windowNumber: Int) -> [UInt64] {
+        guard let connection = mainConnectionID, let windowSpaces = windowSpacesFunction else { return [] }
+        let identifiers = [NSNumber(value: UInt32(truncatingIfNeeded: windowNumber))] as CFArray
+        guard let spaces = windowSpaces(connection(), 0x7, identifiers)?.takeRetainedValue() else { return [] }
+        var result: [UInt64] = []
+        for index in 0..<CFArrayGetCount(spaces) {
+            guard let value = CFArrayGetValueAtIndex(spaces, index) else { continue }
+            result.append(Unmanaged<NSNumber>.fromOpaque(value).takeUnretainedValue().uint64Value)
+        }
+        return result
+    }
 
     /// True when the window belongs to more than one Space (assigned to
     /// several/all Desktops in Mission Control, or canJoinAllSpaces).
@@ -97,61 +131,9 @@ enum WallpaperTheme {
     /// instead of the full list, which also counts as multiple.
     @MainActor
     static func windowIsOnMultipleSpaces(_ windowNumber: Int) -> Bool {
-        guard let connection = mainConnectionID, let windowSpaces = windowSpacesFunction,
-              let spaces = windowSpaces(connection(), UInt32(truncatingIfNeeded: windowNumber))
-        else { return false }
-        let count = CFArrayGetCount(spaces)
-        if count > 1 { return true }
-        guard count == 1,
-              let value = CFArrayGetValueAtIndex(spaces, 0) else { return false }
-        let spaceID = Unmanaged<NSNumber>.fromOpaque(value).takeUnretainedValue().uint64Value
-        return spaceID == UInt64.max
-    }
-
-    /// Moves a window to the active Space. AppKit's `.moveToActiveSpace`
-    /// refuses full-screen Spaces, so a window that should be present on
-    /// a live-wallpaper Desktop (VinylPod) needs this direct move via
-    /// SkyLight. Returns false when the private calls are unavailable.
-    @MainActor
-    static func moveWindowToActiveSpace(_ windowNumber: Int) -> Bool {
-        guard let handle = skyLightHandle, let connection = mainConnectionID,
-              let activeSpace = activeSpaceFunction else { return false }
-        let conn = connection()
-        let wid = UInt32(truncatingIfNeeded: windowNumber)
-        let spaceID = activeSpace(conn)
-        if let windowSpaces = windowSpacesFunction,
-           let spaces = windowSpaces(conn, wid) {
-            for index in 0..<CFArrayGetCount(spaces) {
-                guard let value = CFArrayGetValueAtIndex(spaces, index) else { continue }
-                if Unmanaged<NSNumber>.fromOpaque(value).takeUnretainedValue().uint64Value == spaceID {
-                    return true
-                }
-            }
-        }
-        if let symbol = dlsym(handle, "SLSSetWindowSpaces") ?? dlsym(handle, "CGSSetWindowSpaces") {
-            typealias SetSpaces = @convention(c) (UInt32, UInt32, CFArray) -> Int32
-            let setSpaces = unsafeBitCast(symbol, to: SetSpaces.self)
-            guard let spaces = CFArrayCreateMutable(nil, 0, nil) else { return false }
-            CFArrayAppendValue(spaces, Unmanaged.passUnretained(NSNumber(value: spaceID)).toOpaque())
-            let ok = setSpaces(conn, wid, spaces) == 0
-            if ok { Log.lifecycle("Moved window \(wid) to Space \(spaceID)") }
-            return ok
-        }
-        guard let addSymbol = dlsym(handle, "SLSAddWindowToSpace") ?? dlsym(handle, "CGSAddWindowToSpace"),
-              let removeSymbol = dlsym(handle, "SLSRemoveWindowFromSpace") ?? dlsym(handle, "CGSRemoveWindowFromSpace") else { return false }
-        typealias SpaceOp = @convention(c) (UInt32, UInt32, UInt64) -> Int32
-        let add = unsafeBitCast(addSymbol, to: SpaceOp.self)
-        let remove = unsafeBitCast(removeSymbol, to: SpaceOp.self)
-        guard add(conn, wid, spaceID) == 0 else { return false }
-        if let windowSpaces = windowSpacesFunction,
-           let spaces = windowSpaces(conn, wid) {
-            for index in 0..<CFArrayGetCount(spaces) {
-                guard let value = CFArrayGetValueAtIndex(spaces, index) else { continue }
-                let other = Unmanaged<NSNumber>.fromOpaque(value).takeUnretainedValue().uint64Value
-                if other != spaceID && other != UInt64.max { _ = remove(conn, wid, other) }
-            }
-        }
-        return true
+        let spaces = windowSpaces(windowNumber)
+        if spaces.count > 1 { return true }
+        return spaces.first == UInt64.max
     }
 
     /// True when the active Space is not a normal desktop. ScreenCaptureKit
@@ -182,7 +164,10 @@ enum WallpaperTheme {
             displayRects = ids.map { CGDisplayBounds($0) }
         }
         return displays.contains { window in
-            guard (window[kCGWindowLayer as String] as? Int ?? 0) > 0,
+            // Only windows above the menu bar can cover full display like a
+            // live wallpaper (Dock, WindowManager, Notification Center are
+            // below it and must not count as overlays).
+            guard (window[kCGWindowLayer as String] as? Int ?? 0) > Int(NSWindow.Level.mainMenu.rawValue),
                   (window[kCGWindowOwnerPID as String] as? pid_t) != ownPID,
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let x = bounds["X"] as? Double, let y = bounds["Y"] as? Double,

@@ -595,7 +595,7 @@ extension AppDelegate {
     }
 
     func checkWallpaperIdentityChanged() {
-        moveWindowToActiveFullscreenSpaceIfNeeded()
+        moveWindowToActiveSpaceIfNeeded()
         // A sample already in flight will store this Space's identity; a
         // second capture here would only race it.
         guard wallpaperThemeEnabled, !wallpaperThemeCheckInFlight,

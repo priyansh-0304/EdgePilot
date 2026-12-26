@@ -486,8 +486,8 @@ final class LevelHUD {
 
 /// Covers only the built-in panel with black while its brightness is at zero.
 /// DisplayServices cannot go below the panel's ~8-nit hardware floor, so a
-/// borderless click-through window supplies the actual black. It is removed by
-/// any brightness increase, the input toggle, or app termination; because it
+/// borderless window supplies the actual black. It is removed by any
+/// brightness increase, the input toggle, or app termination; because it
 /// belongs to the process, a crash takes it down too.
 @MainActor
 final class BrightnessBlackout {
@@ -496,6 +496,49 @@ final class BrightnessBlackout {
     private var localKeyMonitor: Any?
     private var poll: Timer?
     private var builtinDisplayIDs: [CGDirectDisplayID] = []
+
+    /// Invisible cursor used while the blackout covers the display.
+    /// `CGDisplayHideCursor` reports success but leaves the pointer visible
+    /// over the black window, so replace the cursor instead.
+    private static let transparentCursor: NSCursor = {
+        let side = 32
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                   isPlanar: false, colorSpaceName: .deviceRGB,
+                                   bytesPerRow: 0, bitsPerPixel: 0)!
+        memset(rep.bitmapData!, 0, rep.bytesPerRow * rep.pixelsHigh)
+        rep.size = NSSize(width: side, height: side)
+        let image = NSImage(size: rep.size)
+        image.addRepresentation(rep)
+        return NSCursor(image: image, hotSpot: NSPoint(x: side / 2, y: side / 2))
+    }()
+
+    private final class BlackoutWindow: NSWindow {
+        override var canBecomeKey: Bool { true }
+    }
+
+    private final class BlackoutCursorView: NSView {
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: BrightnessBlackout.transparentCursor)
+        }
+        override func cursorUpdate(with event: NSEvent) {
+            BrightnessBlackout.transparentCursor.set()
+        }
+        override func mouseEntered(with event: NSEvent) {
+            BrightnessBlackout.transparentCursor.set()
+        }
+        override func mouseMoved(with event: NSEvent) {
+            BrightnessBlackout.transparentCursor.set()
+        }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            for area in trackingAreas { removeTrackingArea(area) }
+            addTrackingArea(NSTrackingArea(rect: bounds,
+                                           options: [.mouseMoved, .mouseEnteredAndExited,
+                                                     .cursorUpdate, .activeAlways, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+    }
 
     func setActive(_ active: Bool) {
         if active { show() } else { dismiss() }
@@ -508,9 +551,13 @@ final class BrightnessBlackout {
         keyMonitor = nil
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         localKeyMonitor = nil
-        for window in windows { window.orderOut(nil) }
+        for window in windows {
+            window.contentView = nil
+            window.orderOut(nil)
+        }
         windows.removeAll()
         builtinDisplayIDs.removeAll()
+        NSCursor.arrow.set()
     }
 
     private func show() {
@@ -519,25 +566,31 @@ final class BrightnessBlackout {
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
                   CGDisplayIsBuiltin(CGDirectDisplayID(number.uint32Value)) != 0 else { continue }
             let displayID = CGDirectDisplayID(number.uint32Value)
-            let window = NSWindow(contentRect: screen.frame,
-                                  styleMask: [.borderless],
-                                  backing: .buffered,
-                                  defer: false,
-                                  screen: screen)
+            let window = BlackoutWindow(contentRect: screen.frame,
+                                        styleMask: [.borderless],
+                                        backing: .buffered,
+                                        defer: false,
+                                        screen: screen)
             window.isOpaque = true
             window.backgroundColor = .black
             window.hasShadow = false
             // Above the menu bar (level 25): .mainMenu (24) left it visible.
             window.level = .screenSaver
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-            window.ignoresMouseEvents = true
+            window.ignoresMouseEvents = false
+            window.acceptsMouseMovedEvents = true
+            window.contentView = BlackoutCursorView(frame: NSRect(origin: .zero, size: screen.frame.size))
             // Feedback, not content for a screen recording.
             window.sharingType = .none
             window.orderFrontRegardless()
+            if NSApp.isActive { window.makeKey() }
             windows.append(window)
             builtinDisplayIDs.append(displayID)
         }
         guard !windows.isEmpty else { return }
+        // A black screen still showing the pointer is not a blackout; replace
+        // it with a transparent cursor for as long as the cover is up.
+        Self.transparentCursor.set()
         // The hardware brightness keys are handled by the system, not by
         // EdgePilot, so watch the panel itself: raising brightness any way at
         // all has to remove the cover, or the screen would look stuck black.

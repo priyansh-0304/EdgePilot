@@ -35,15 +35,66 @@ enum SystemActions {
             guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
             return Double(value)
         }
+        let scalar: Double?
         if let value = read(kAudioDevicePropertyVolumeScalar, element: kAudioObjectPropertyElementMain) {
-            return value
+            scalar = value
+        } else if let left = read(kAudioDevicePropertyVolumeScalar, element: 1),
+                  let right = read(kAudioDevicePropertyVolumeScalar, element: 2) {
+            scalar = (left + right) / 2
+        } else {
+            scalar = read(kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                          element: kAudioObjectPropertyElementMain)
         }
-        if let left = read(kAudioDevicePropertyVolumeScalar, element: 1),
-           let right = read(kAudioDevicePropertyVolumeScalar, element: 2) {
-            return (left + right) / 2
+        guard let scalar else { return nil }
+        return logicalVolume(fromHardware: Float(scalar), device: device)
+    }
+
+    /// Bluetooth stacks quantise absolute volume (macOS's own volume keys step
+    /// in 1/16ths). On a plain 0-1 scalar the bottom 1-3% round to mute, so the
+    /// HUD promised sound while the earbuds were silent. Map logical 1...100%
+    /// onto the audible range 1/16...1 for those devices; 0 stays true mute.
+    private static let bluetoothAudibleFloor: Float = 1.0 / 16.0
+
+    private static func usesAudibleFloor(_ device: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var transport: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &transport) == noErr else {
+            return false
         }
-        return read(kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-                    element: kAudioObjectPropertyElementMain)
+        return transport == kAudioDeviceTransportTypeBluetooth
+            || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
+
+    /// Logical level (0...1, 1% = 0.01) to the scalar written to CoreAudio.
+    static func hardwareVolume(forLogical level: Double, quantized: Bool) -> Float {
+        let logical = Float(min(1, max(0, level)))
+        guard quantized else { return logical }
+        guard logical >= 0.01 else { return 0 }
+        let floor = bluetoothAudibleFloor
+        return min(1, floor + (logical - 0.01) / 0.99 * (1 - floor))
+    }
+
+    /// Device scalar read back from CoreAudio to the logical level shown.
+    static func logicalVolume(fromHardware scalar: Float, quantized: Bool) -> Double {
+        let hardware = min(1, max(0, scalar))
+        guard quantized else { return Double(hardware) }
+        guard hardware > 0 else { return 0 }
+        let floor = bluetoothAudibleFloor
+        let logical = 0.01 + max(0, hardware - floor) / (1 - floor) * 0.99
+        return Double(min(1, max(0.01, logical)))
+    }
+
+    private static func hardwareVolume(forLogical level: Double, device: AudioDeviceID) -> Float {
+        hardwareVolume(forLogical: level, quantized: usesAudibleFloor(device))
+    }
+
+    private static func logicalVolume(fromHardware scalar: Float, device: AudioDeviceID) -> Double {
+        logicalVolume(fromHardware: scalar, quantized: usesAudibleFloor(device))
     }
 
     /// Resolved write path for a device's output volume: master if it exists,
@@ -68,7 +119,7 @@ enum SystemActions {
     static func setVolume(_ value: Double) -> Bool {
         guard let device = defaultOutputDevice(),
               volumeControl(for: device) != nil else { return false }
-        let scalar = Float(min(1, max(0, value)))
+        let scalar = hardwareVolume(forLogical: value, device: device)
         volumeLock.lock()
         pendingVolume = (device, scalar)
         let start = !volumeDraining

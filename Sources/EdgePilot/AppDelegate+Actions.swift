@@ -255,6 +255,12 @@ extension AppDelegate {
         // Practice uses the same ticks so sensitivity can be judged by feel;
         // they still respect the Haptics switch.
         guard hapticsEnabled else { return }
+        // Below 1% there is no tick; reaching 1% is the last step that does.
+        // Record the sub-1% state so climbing back to 1% still ticks.
+        if level < 0.01 {
+            lastHapticLevels[action] = 0
+            return
+        }
         // 1% detents: 5% meant a very slow move changed the level but never
         // crossed a detent, so low volume/brightness swipes felt silent.
         let quantized = (level * 100).rounded() / 100
@@ -266,7 +272,7 @@ extension AppDelegate {
         if let last = lastHapticAt[action], now - last < 0.03 { return }
         lastHapticAt[action] = now
         lastHapticLevels[action] = quantized
-        let atEdge = level <= 0.001 || level >= 0.999
+        let atEdge = level >= 0.999
         // Pattern 1 is the lightest actuator click; use it for ordinary steps
         // and reserve 2 for the ends of the range. MTActuator works from a
         // background app, where the public performer was silent.
