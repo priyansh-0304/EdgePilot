@@ -499,7 +499,9 @@ final class BrightnessBlackout {
 
     /// Invisible cursor used while the blackout covers the display.
     /// `CGDisplayHideCursor` reports success but leaves the pointer visible
-    /// over the black window, so replace the cursor instead.
+    /// for a background app; AppKit only honors the cursor for a key window.
+    /// The blackout is a non-activating panel that becomes key without
+    /// replacing the frontmost app, so the pointer can still be replaced.
     private static let transparentCursor: NSCursor = {
         let side = 32
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
@@ -513,7 +515,7 @@ final class BrightnessBlackout {
         return NSCursor(image: image, hotSpot: NSPoint(x: side / 2, y: side / 2))
     }()
 
-    private final class BlackoutWindow: NSWindow {
+    private final class BlackoutWindow: NSPanel {
         override var canBecomeKey: Bool { true }
     }
 
@@ -567,10 +569,13 @@ final class BrightnessBlackout {
                   CGDisplayIsBuiltin(CGDirectDisplayID(number.uint32Value)) != 0 else { continue }
             let displayID = CGDirectDisplayID(number.uint32Value)
             let window = BlackoutWindow(contentRect: screen.frame,
-                                        styleMask: [.borderless],
+                                        styleMask: [.borderless, .nonactivatingPanel],
                                         backing: .buffered,
                                         defer: false,
                                         screen: screen)
+            window.isFloatingPanel = true
+            window.becomesKeyOnlyIfNeeded = false
+            window.hidesOnDeactivate = false
             window.isOpaque = true
             window.backgroundColor = .black
             window.hasShadow = false
@@ -583,7 +588,9 @@ final class BrightnessBlackout {
             // Feedback, not content for a screen recording.
             window.sharingType = .none
             window.orderFrontRegardless()
-            if NSApp.isActive { window.makeKey() }
+            // The key window owns the cursor; being key without activating
+            // EdgePilot is what lets a background gesture hide the pointer.
+            window.makeKey()
             windows.append(window)
             builtinDisplayIDs.append(displayID)
         }
