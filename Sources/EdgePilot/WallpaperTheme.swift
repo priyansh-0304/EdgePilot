@@ -197,6 +197,10 @@ enum WallpaperTheme {
         return url.absoluteString + "|" + stamp
     }
 
+    static func shouldReuseSharedSeed(wallpapersPerSpace: Bool, hasFullDisplayOverlay: Bool) -> Bool {
+        !wallpapersPerSpace && !hasFullDisplayOverlay
+    }
+
     /// Compares two `fileIdentity()` values. A wallpaper inside another app's
     /// container can hide its modification date intermittently (`|?`), which
     /// made the same picture look changed every 4 s. When either side lacks

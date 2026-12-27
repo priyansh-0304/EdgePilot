@@ -118,6 +118,65 @@ struct EdgePilotTests {
         #expect(app.wallpaperTimerActivity == nil)
     }
 
+    @Test func sharedWallpaperSeedIsNotReusedForLiveOverlaySpaces() {
+        #expect(WallpaperTheme.shouldReuseSharedSeed(wallpapersPerSpace: false,
+                                                    hasFullDisplayOverlay: false))
+        #expect(!WallpaperTheme.shouldReuseSharedSeed(wallpapersPerSpace: false,
+                                                     hasFullDisplayOverlay: true))
+        #expect(!WallpaperTheme.shouldReuseSharedSeed(wallpapersPerSpace: true,
+                                                     hasFullDisplayOverlay: false))
+    }
+
+    @Test @MainActor func commandHidesMainWindowWithoutHidingApplication() {
+        let app = AppDelegate()
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 320, height: 240),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        app.window = window
+        let wasApplicationHidden = NSApp.isHidden
+        defer { window.orderOut(nil) }
+
+        window.orderFrontRegardless()
+        app.hideMainWindow(nil)
+
+        #expect(!window.isVisible)
+        #expect(NSApp.isHidden == wasApplicationHidden)
+    }
+
+    @Test func hiddenSpaceSwitchStillRefreshesThemeWithoutMovingWindow() {
+        #expect(SpaceChangePolicy.shouldRefreshTheme(isEnabled: true))
+        #expect(!SpaceChangePolicy.shouldManageWindow(isApplicationHidden: true,
+                                                      isVisible: true,
+                                                      isMissionControlPresenting: false))
+        #expect(!SpaceChangePolicy.shouldManageWindow(isApplicationHidden: false,
+                                                      isVisible: false,
+                                                      isMissionControlPresenting: false))
+        #expect(!SpaceChangePolicy.shouldApplyPalette(isWindowVisible: true, isOnActiveSpace: false))
+        #expect(SpaceChangePolicy.shouldApplyPalette(isWindowVisible: false, isOnActiveSpace: false))
+        #expect(!SpaceChangePolicy.shouldDeferPaletteRebuild(isApplicationHidden: false,
+                                                            isWindowVisible: false,
+                                                            isOnActiveSpace: false,
+                                                            isMissionControlPresenting: false))
+        #expect(SpaceChangePolicy.shouldDeferPaletteRebuild(isApplicationHidden: true,
+                                                           isWindowVisible: false,
+                                                           isOnActiveSpace: false,
+                                                           isMissionControlPresenting: false))
+        #expect(SpaceChangePolicy.shouldDemoteMovedWindow(isApplicationActive: false,
+                                                          isWindowKey: false))
+        #expect(!SpaceChangePolicy.shouldDemoteMovedWindow(isApplicationActive: true,
+                                                           isWindowKey: false))
+        #expect(SpaceChangePolicy.shouldSuppressMovedWindow(isApplicationActive: false,
+                                                            isWindowKey: false))
+        #expect(!SpaceChangePolicy.shouldSuppressMovedWindow(isApplicationActive: true,
+                                                             isWindowKey: false))
+        #expect(!SpaceChangePolicy.canRestoreMovedWindow(isOnActiveSpace: false,
+                                                        zOrderSettled: true))
+        #expect(!SpaceChangePolicy.canRestoreMovedWindow(isOnActiveSpace: true,
+                                                        zOrderSettled: false))
+        #expect(SpaceChangePolicy.canRestoreMovedWindow(isOnActiveSpace: true,
+                                                       zOrderSettled: true))
+        #expect(!SpaceChangePolicy.shouldRefreshTheme(isEnabled: false))
+    }
+
     @Test func fullDisplayOverlayCoverPredicate() {
         let display = CGRect(x: 0, y: 0, width: 1470, height: 956)
         // A live-wallpaper window covering the whole display counts…
@@ -188,6 +247,10 @@ struct EdgePilotTests {
                                           hasFullDisplayOverlay: false)?.surfaceHue == 0.75)
         #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity,
                                           hasFullDisplayOverlay: false)?.surfaceHue == 0.09)
+        // A live-wallpaper Space has different pixels despite sharing the
+        // same desktop-image URL, so never borrow another Space's file seed.
+        #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity,
+                                          hasFullDisplayOverlay: true) == nil)
     }
 
     @Test @MainActor func deferredPaletteApplyDoesNotMutateInkUntilRebuild() {

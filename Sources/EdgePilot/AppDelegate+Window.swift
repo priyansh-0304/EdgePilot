@@ -320,6 +320,14 @@ extension AppDelegate {
     /// First-launch hero: the live diagram with an animated demo loop, so
     /// the very first thing a new user does is play with the trackpad map.
 
+    @objc func hideMainWindow(_ sender: Any?) {
+        guard let window, window.isVisible else { return }
+        saveWindowFrame()
+        window.orderOut(sender)
+        windowPaletteStale = true
+        Log.lifecycle("Main window hidden; EdgePilot remains running for edge controls")
+    }
+
     func presentMainWindow() {
         guard let window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }

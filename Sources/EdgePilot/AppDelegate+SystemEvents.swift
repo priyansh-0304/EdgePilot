@@ -1,6 +1,40 @@
 import AppKit
 import QuartzCore
 
+enum SpaceChangePolicy {
+    static func shouldManageWindow(isApplicationHidden: Bool, isVisible: Bool,
+                                   isMissionControlPresenting: Bool) -> Bool {
+        !isApplicationHidden && isVisible && !isMissionControlPresenting
+    }
+
+    static func shouldRefreshTheme(isEnabled: Bool) -> Bool {
+        isEnabled
+    }
+
+    static func shouldApplyPalette(isWindowVisible: Bool, isOnActiveSpace: Bool) -> Bool {
+        !isWindowVisible || isOnActiveSpace
+    }
+
+    static func shouldDeferPaletteRebuild(isApplicationHidden: Bool, isWindowVisible: Bool,
+                                          isOnActiveSpace: Bool,
+                                          isMissionControlPresenting: Bool) -> Bool {
+        isApplicationHidden || isMissionControlPresenting
+            || (isWindowVisible && !isOnActiveSpace)
+    }
+
+    static func shouldDemoteMovedWindow(isApplicationActive: Bool, isWindowKey: Bool) -> Bool {
+        !isApplicationActive && !isWindowKey
+    }
+
+    static func shouldSuppressMovedWindow(isApplicationActive: Bool, isWindowKey: Bool) -> Bool {
+        shouldDemoteMovedWindow(isApplicationActive: isApplicationActive, isWindowKey: isWindowKey)
+    }
+
+    static func canRestoreMovedWindow(isOnActiveSpace: Bool, zOrderSettled: Bool) -> Bool {
+        isOnActiveSpace && zOrderSettled
+    }
+}
+
 extension AppDelegate {
     func checkAutoOff() {
         guard inputEnabled, autoOffMinutes > 0,
@@ -105,6 +139,20 @@ extension AppDelegate {
                                     kCGNullWindowID) as? [[String: Any]]) ?? []
     }
 
+    func logMainWindowStack(_ phase: String) {
+        let windows = windowListSnapshot()
+        let layerZero = windows.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
+        let mainIndex = layerZero.firstIndex {
+            ($0[kCGWindowNumber as String] as? Int) == window.windowNumber
+        }
+        let topOwners = layerZero.prefix(4).map {
+            let owner = $0[kCGWindowOwnerName as String] as? String ?? "?"
+            let number = $0[kCGWindowNumber as String] as? Int ?? -1
+            return "\(owner)#\(number)"
+        }
+        Log.lifecycle("Palette z-order \(phase): active \(NSApp.isActive), key \(window.isKeyWindow), visible \(window.isVisible), level \(window.level.rawValue), mainIndex \(mainIndex.map(String.init) ?? "-"), top \(topOwners)")
+    }
+
     func demoteWindowIfRaisedBehindActiveApp(listed: [[String: Any]]) -> Bool {
         guard !NSApp.isActive, window.isVisible, !window.isMiniaturized,
               let frontmost = NSWorkspace.shared.frontmostApplication,
@@ -167,7 +215,7 @@ extension AppDelegate {
     /// several Spaces at launch, so assign the process to the active Space
     /// directly and fall back to re-ordering the visible window.
     func moveWindowToActiveSpaceIfNeeded() {
-        guard let window, window.isVisible, !window.isMiniaturized,
+        guard let window, !NSApp.isHidden, window.isVisible, !window.isMiniaturized,
               !missionControlPresenting() else { return }
         if window.collectionBehavior.contains(.canJoinAllSpaces) {
             window.collectionBehavior.remove(.canJoinAllSpaces)
@@ -177,14 +225,44 @@ extension AppDelegate {
         guard space != 0 else { return }
         let spaces = WallpaperTheme.windowSpaces(window.windowNumber)
         if spaces.count == 1 && spaces.first == space { return }
+        if SpaceChangePolicy.shouldSuppressMovedWindow(isApplicationActive: NSApp.isActive,
+                                                       isWindowKey: window.isKeyWindow),
+           moveAlphaToRestore == nil {
+            moveAlphaToRestore = window.alphaValue
+            window.alphaValue = 0
+            let recovery = DispatchWorkItem { [weak self] in
+                self?.restoreMovedWindowAlphaIfNeeded()
+            }
+            moveAlphaRestoreWorkItem = recovery
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: recovery)
+        }
         if WallpaperTheme.assignProcessToActiveSpace() {
             Log.lifecycle("Moved window \(window.windowNumber) from \(spaces) to active Space \(space)")
-            raiseAboveDesktopOverlayIfNeeded()
+            repairWindowOrderingAfterSpaceMove()
             return
         }
         Log.lifecycle("Move window \(window.windowNumber) from \(spaces) to active Space \(space) via AppKit")
         window.orderFrontRegardless()
+        repairWindowOrderingAfterSpaceMove()
+    }
+
+    func repairWindowOrderingAfterSpaceMove() {
         raiseAboveDesktopOverlayIfNeeded()
+        guard SpaceChangePolicy.shouldDemoteMovedWindow(isApplicationActive: NSApp.isActive,
+                                                        isWindowKey: window.isKeyWindow) else {
+            restoreMovedWindowAlphaIfNeeded()
+            return
+        }
+        _ = demoteWindowIfRaisedBehindActiveApp()
+        if moveAlphaToRestore != nil { beginDemotePoll() }
+    }
+
+    func restoreMovedWindowAlphaIfNeeded() {
+        moveAlphaRestoreWorkItem?.cancel()
+        moveAlphaRestoreWorkItem = nil
+        guard let alpha = moveAlphaToRestore else { return }
+        moveAlphaToRestore = nil
+        window.alphaValue = alpha
     }
 
     /// Live-wallpaper apps (e.g. VinylPod) draw a full-display overlay above
@@ -243,10 +321,12 @@ extension AppDelegate {
                 guard let self, self.demotePollGeneration == generation else { return }
                 let listed = self.windowListSnapshot()
                 if self.missionControlPresenting(listed: listed) {
+                    self.restoreMovedWindowAlphaIfNeeded()
                     self.demotePollGeneration += 1
                     return
                 }
                 if multiSpace, !self.window.isOnActiveSpace {
+                    self.restoreMovedWindowAlphaIfNeeded()
                     self.demotePollGeneration += 1
                     return
                 }
@@ -260,8 +340,10 @@ extension AppDelegate {
                        let height = bounds["Height"] as? CGFloat {
                         self.lastSettledWindowSize = CGSize(width: width, height: height)
                     }
+                    self.restoreMovedWindowAlphaIfNeeded()
                     self.demotePollGeneration += 1
                 } else if NSApp.isActive || step == 119 {
+                    self.restoreMovedWindowAlphaIfNeeded()
                     self.demotePollGeneration += 1
                 }
             }
@@ -280,64 +362,42 @@ extension AppDelegate {
 
     @objc func systemSpaceChanged(_ notification: Notification) {
         lastSpaceChange = Date()
-        // A dropdown left open belongs to the Space it was opened on.
+        spaceChangeGeneration += 1
+        let generation = spaceChangeGeneration
         hideStatusDropdown()
-        // Mission Control posts a Space change for its second phase. Palette
-        // work (rebuild, capture, even ordering queries) then would replace
-        // the content view or stall surface commits mid-animation and snap
-        // this window's thumbnail. Defer everything until occlusion/
-        // activation outside Mission Control. Occlusion is checked first:
-        // while the expose shield covers the screen the window is occluded,
-        // so this path needs no window-list query at the shield moment.
-        if !window.occlusionState.contains(.visible) || missionControlPresenting() {
+
+        let presentingMissionControl = missionControlPresenting()
+        guard SpaceChangePolicy.shouldManageWindow(
+            isApplicationHidden: NSApp.isHidden,
+            isVisible: window.isVisible && window.occlusionState.contains(.visible),
+            isMissionControlPresenting: presentingMissionControl) else {
+            // Hidden/occluded windows must not be ordered forward, but the
+            // active Desktop still changed. Keep theme tracking alive and
+            // defer only the palette application until the window returns.
             windowPaletteStale = true
             demotePollGeneration += 1
+            if SpaceChangePolicy.shouldRefreshTheme(isEnabled: wallpaperThemeEnabled) {
+                lastWallpaperThemeCheck = .distantPast
+                refreshWallpaperThemeForSettledSpace(generation: generation)
+            }
             return
         }
-        // AppKit's moveToActiveSpace only follows on activation; move the
-        // window onto the new Space ourselves so it is present (and themed)
-        // on every Desktop while assigned to one Space at a time.
+
         moveWindowToActiveSpaceIfNeeded()
-        // A window already on this Space (e.g. on an earlier visit) is not
-        // re-ordered above; re-apply the overlay lift while active.
         raiseAboveDesktopOverlayIfNeeded()
-        // The Space ID can still read as the origin Space at notification
-        // time, so check once more after the transition settles.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.moveWindowToActiveSpaceIfNeeded()
             self?.raiseAboveDesktopOverlayIfNeeded()
         }
         if windowIsOnMultipleSpaces() {
-            // Avoid demoting against whichever app is active on another
-            // Desktop.
             demotePollGeneration += 1
         } else {
-            // Correct any stale ordering while leaving the window visible
-            // throughout the Desktop transition.
             _ = demoteWindowIfRaisedBehindActiveApp()
-            // The raise can begin before this notification (final transition
-            // frames); poll briefly to catch it whenever it lands.
             beginDemotePoll()
         }
-        // Re-pin before anything asynchronous: leaving a full-screen Space
-        // can otherwise show the window in the system appearance for a beat.
         refreshAppearanceNow()
-        guard wallpaperThemeEnabled else { return }
+        guard SpaceChangePolicy.shouldRefreshTheme(isEnabled: wallpaperThemeEnabled) else { return }
         lastWallpaperThemeCheck = .distantPast
-        // Detect the picture change here, even in event-only mode ("No"),
-        // instead of waiting for the 4 s identity watcher: the check is a
-        // file stat, so the palette update starts on the switch. When this
-        // Space's picture is unchanged, its cached palette is reapplied
-        // without any capture at all.
-        let spaceID = WallpaperTheme.activeSpaceID()
-        let identity = WallpaperTheme.fileIdentity()
-        lastWallpaperIdentitySpace = spaceID
-        if let cached = wallpaperSeedBySpace[spaceID],
-           identity == nil || WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], identity) {
-            applyWallpaperPalette(cached, reason: "Space palette")
-            return
-        }
-        // A Space's picture is static, not crossfading, so no settle wait.
-        refreshWallpaperTheme(force: true)
+        refreshWallpaperThemeForSettledSpace(generation: generation)
     }
 }

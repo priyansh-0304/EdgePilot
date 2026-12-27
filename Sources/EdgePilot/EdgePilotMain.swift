@@ -46,8 +46,8 @@ enum EdgePilotMain {
                                    action: #selector(AppDelegate.showSettingsFromMenu),
                                    keyEquivalent: ","))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "Hide EdgePilot",
-                                   action: #selector(NSApplication.hide(_:)),
+        appMenu.addItem(NSMenuItem(title: "Hide EdgePilot Window",
+                                   action: #selector(AppDelegate.hideMainWindow(_:)),
                                    keyEquivalent: "h"))
         let hideOthers = NSMenuItem(title: "Hide Others",
                                     action: #selector(NSApplication.hideOtherApplications(_:)),

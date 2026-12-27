@@ -211,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         var seed: WallpaperPaletteSeed
     }
     var wallpaperSeedCache: [CachedWallpaperSeed] = []
-    static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV4"
+    static let wallpaperSeedCacheKey = "edgePilotWallpaperSeedCacheV5"
     static let wallpaperSeedCacheLimit = 24
     /// Space seen by the last identity-watcher tick. A Space switch shows a
     /// static picture, so it can skip the crossfade settle wait that an
@@ -230,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// with the old palette) mixed with surfaces created meanwhile from
     /// the new one.
     enum PendingPalette {
-        case wallpaper(WallpaperPaletteSeed)
+        case wallpaper(WallpaperPaletteSeed, persistForLaunch: Bool)
         case fixed(AppTheme)
     }
     var pendingPalette: PendingPalette?
@@ -247,10 +247,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// switch snaps instead of fading, because the window has only just
     /// appeared and a fade reads like the window vanishing.
     var lastSpaceChange = Date.distantPast
+    var spaceChangeGeneration = 0
     /// Picture identity behind the stored palette, so a launch with an
     /// unchanged wallpaper can reuse it without capturing the screen (the
     /// capture is what shows the purple Screen Recording dot at startup).
-    static let wallpaperSampleIdentityKey = "edgePilotWallpaperSampleIdentity"
+    static let wallpaperSampleIdentityKey = "edgePilotWallpaperSampleIdentityV2"
     /// Screen Recording state at the last sample. Granting it while Auto is
     /// on changes what a sample can read, so it must not be treated as an
     /// unchanged picture.
@@ -313,6 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// the Space notification fires, and the poll below runs from the
     /// earlier occlusion-visible signal.
     var demotePollGeneration = 0
+    var moveAlphaToRestore: CGFloat?
+    var moveAlphaRestoreWorkItem: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Honor the persisted Hide-from-Dock choice (already applied in
@@ -692,8 +695,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 let identity = WallpaperTheme.fileIdentity()
                 let storedIdentity = UserDefaults.standard.string(
                     forKey: Self.wallpaperSampleIdentityKey)
-                if !wallpapersPerSpace, let identity,
-                   let seed = WallpaperPaletteSeed.load(),
+                if WallpaperTheme.shouldReuseSharedSeed(
+                    wallpapersPerSpace: wallpapersPerSpace,
+                    hasFullDisplayOverlay: WallpaperTheme.hasFullDisplayOverlay()),
+                   let identity, let seed = WallpaperPaletteSeed.load(),
                    WallpaperTheme.identityMatches(identity, storedIdentity) {
                     let spaceID = WallpaperTheme.activeSpaceID()
                     lastSampleFileBySpace[spaceID] = identity

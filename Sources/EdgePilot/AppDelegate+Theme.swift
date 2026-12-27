@@ -180,10 +180,11 @@ extension AppDelegate {
     }
 
     /// Generates and applies the full palette from the sampled wallpaper.
-    func applyWallpaperPalette(_ seed: WallpaperPaletteSeed, reason: String) {
+    func applyWallpaperPalette(_ seed: WallpaperPaletteSeed, reason: String,
+                               persistForLaunch: Bool = true) {
         if inkWallpaperMatches(seed) && !windowPaletteStale { return }
         lastWallpaperSeed = seed
-        pendingPalette = .wallpaper(seed)
+        pendingPalette = .wallpaper(seed, persistForLaunch: persistForLaunch)
         rebuildWindowForPalette(
             note: "Wallpaper palette h \(String(format: "%.2f/%.2f", seed.surfaceHue, seed.accentHue)) "
                 + "s \(String(format: "%.2f/%.2f", seed.surfaceSaturation, seed.accentSaturation)) "
@@ -222,9 +223,14 @@ extension AppDelegate {
             }
             return seed
         }
-        // No seed for this Space yet: per-Space mode samples it now;
-        // event-only mode falls back to the shared file-identity cache.
-        if wallpapersPerSpace { return nil }
+        // No seed for this Space yet: per-Space mode samples it now. A
+        // full-display overlay (live wallpaper) also needs a Space-local
+        // sample in event-only mode; its image differs despite the shared
+        // desktop-image file identity.
+        guard WallpaperTheme.shouldReuseSharedSeed(
+            wallpapersPerSpace: wallpapersPerSpace,
+            hasFullDisplayOverlay: hasFullDisplayOverlay ?? WallpaperTheme.hasFullDisplayOverlay())
+        else { return nil }
         return cachedWallpaperSeed(for: identity)
     }
 
@@ -256,34 +262,32 @@ extension AppDelegate {
         // applicationDidFinishLaunching has built the window; the launch
         // path applies the palette again once the window exists.
         guard window != nil, content != nil else { return }
-        // While Mission Control is presenting, rebuilding replaces the
-        // content view and WindowServer snaps the fresh surface straight
-        // to its final thumbnail slot instead of interpolating like every
-        // other window. Defer via the stale flag (applied on activation).
-        if missionControlPresenting() {
-            windowPaletteStale = true
-            return
-        }
-        // A window on another Space is not on screen; defer until its Space
-        // is active again. A window on the active Space keeps tracking the
-        // wallpaper even when another app is frontmost, so the theme is
-        // already right when the user looks at it.
-        guard window.isOnActiveSpace else {
+        // A closed window can be rebuilt in the background so its first
+        // visible frame uses the latest palette. A hidden app, Mission Control,
+        // or a visible window on another Space still defers the rebuild.
+        guard !SpaceChangePolicy.shouldDeferPaletteRebuild(
+            isApplicationHidden: NSApp.isHidden,
+            isWindowVisible: window.isVisible,
+            isOnActiveSpace: window.isOnActiveSpace,
+            isMissionControlPresenting: missionControlPresenting()) else {
             windowPaletteStale = true
             return
         }
         windowPaletteStale = false
+        let diagnoseWindowStack = note.hasPrefix("Wallpaper palette")
+        if diagnoseWindowStack { logMainWindowStack("before rebuild") }
         // The rebuild is really happening now: commit the pending palette
         // to the global tokens. Before this point a deferred apply left
         // Ink/AppTheme untouched, matching the views still on screen.
         if let pending = pendingPalette {
             pendingPalette = nil
             switch pending {
-            case .wallpaper(let seed):
+            case .wallpaper(let seed, let persistForLaunch):
                 Ink.wallpaper = seed.palette
-                // Remember the seed so the first frame after a relaunch is
-                // already wallpaper-coloured, before the next sample.
-                seed.save()
+                // Only a desktop picture can seed the next launch globally;
+                // a live-wallpaper overlay is Space-specific even when its
+                // backing wallpaper URL is shared with other Desktops.
+                if persistForLaunch { seed.save() }
                 AppTheme.current = seed.isDark ? .dark : .light
             case .fixed(let theme):
                 Ink.wallpaper = nil
@@ -333,6 +337,7 @@ extension AppDelegate {
             self.pendingThemePickerSlideFrom = slideFrom
             self.buildWindow()
             self.pendingThemePickerSlideFrom = nil
+            if diagnoseWindowStack { self.logMainWindowStack("after content rebuild") }
             // Replacing the content view can drop key status, which on an
             // active app hands the front slot to another window. The window
             // was frontmost before the rebuild; keep it there.
@@ -346,6 +351,23 @@ extension AppDelegate {
                 self.window.setFrame(frame, display: true)
             }
             self.restoreScroll(scrollOrigin)
+            // Rebuilding content can disturb WindowServer stacking after the
+            // Space-transition demote poll has already ended. If another app
+            // is frontmost, repair ordering immediately and watch briefly for
+            // a late server-side raise.
+            if self.window.isVisible,
+               SpaceChangePolicy.shouldDemoteMovedWindow(isApplicationActive: NSApp.isActive,
+                                                        isWindowKey: wasKey) {
+                _ = self.demoteWindowIfRaisedBehindActiveApp()
+                self.beginDemotePoll()
+            }
+            if diagnoseWindowStack {
+                self.logMainWindowStack("after palette demote")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                    guard let self, self.paletteGeneration == generation else { return }
+                    self.logMainWindowStack("120ms after palette rebuild")
+                }
+            }
             var overlay: NSImageView?
             if !reduceMotion, let snapshotImage {
                 let view = NSImageView(image: snapshotImage)
@@ -431,16 +453,20 @@ extension AppDelegate {
         // EdgePilot forward does not capture again for the same picture.
         let sampleSpaceID = WallpaperTheme.activeSpaceID()
         let sampleFileIdentity = WallpaperTheme.fileIdentity()
+        let sampleHasFullDisplayOverlay = WallpaperTheme.hasFullDisplayOverlay()
         if onlyIfChanged, WallpaperTheme.identityMatches(
             lastSampleFileBySpace[sampleSpaceID], sampleFileIdentity) {
             return
         }
-        if let reusable = reusableWallpaperSeed(spaceID: sampleSpaceID, identity: sampleFileIdentity) {
+        if let reusable = reusableWallpaperSeed(spaceID: sampleSpaceID,
+                                                identity: sampleFileIdentity,
+                                                hasFullDisplayOverlay: sampleHasFullDisplayOverlay) {
             lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
             wallpaperSeedBySpace[sampleSpaceID] = reusable
             lastWallpaperThemeCheck = Date()
             applyWallpaperPalette(reusable,
-                                  reason: wallpapersPerSpace ? "Space palette" : "cached wallpaper")
+                                  reason: wallpapersPerSpace ? "Space palette" : "cached wallpaper",
+                                  persistForLaunch: !sampleHasFullDisplayOverlay)
             return
         }
         let now = Date()
@@ -498,7 +524,7 @@ extension AppDelegate {
                 }
                 return
             }
-            Log.lifecycle("Wallpaper theme: sampled h \(String(format: "%.2f/%.2f", seed.surfaceHue, seed.accentHue)) for Space \(sampleSpaceID)")
+            Log.lifecycle("Wallpaper theme: sampled h \(String(format: "%.2f/%.2f", seed.surfaceHue, seed.accentHue)) for Space \(sampleSpaceID), overlay \(sampleHasFullDisplayOverlay)")
             // A sample matching the palette already on screen is either
             // the same picture re-sampled or EdgePilot's own window
             // leaking into the capture mid-transition (its colours are
@@ -511,22 +537,28 @@ extension AppDelegate {
                 if let sampleFileIdentity {
                     lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
                     lastWallpaperSampleDateBySpace[sampleSpaceID] = Date()
-                    rememberWallpaperSeed(current, for: sampleFileIdentity)
+                    if !sampleHasFullDisplayOverlay {
+                        rememberWallpaperSeed(current, for: sampleFileIdentity)
+                    }
                 }
+                wallpaperSeedBySpace[sampleSpaceID] = current
                 Log.lifecycle("Wallpaper theme: sample matches current palette, kept")
                 return
             }
             if let sampleFileIdentity {
                 lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
                 lastWallpaperSampleDateBySpace[sampleSpaceID] = Date()
-                UserDefaults.standard.set(sampleFileIdentity,
-                                          forKey: Self.wallpaperSampleIdentityKey)
-                rememberWallpaperSeed(seed, for: sampleFileIdentity)
+                if !sampleHasFullDisplayOverlay {
+                    UserDefaults.standard.set(sampleFileIdentity,
+                                              forKey: Self.wallpaperSampleIdentityKey)
+                    rememberWallpaperSeed(seed, for: sampleFileIdentity)
+                }
             }
             wallpaperSeedBySpace[sampleSpaceID] = seed
             lastWallpaperSamplePermission = CGPreflightScreenCaptureAccess()
             // A failed sample keeps the last generated palette on screen.
-            self.applyWallpaperPalette(seed, reason: "wallpaper")
+            self.applyWallpaperPalette(seed, reason: "wallpaper",
+                                       persistForLaunch: !sampleHasFullDisplayOverlay)
             if settleConfirm {
                 // A change noticed while Mission Control is open samples
                 // the overview (blurred desktop, window thumbnails), not
@@ -538,6 +570,42 @@ extension AppDelegate {
                     self.refreshWallpaperTheme(force: true)
                 }
             }
+        }
+    }
+
+    /// Waits until the Space transition and any prior capture have settled,
+    /// then applies that Space's cached seed or samples it. This runs even if
+    /// EdgePilot is hidden; palette rebuilding remains deferred until unhide.
+    func refreshWallpaperThemeForSettledSpace(generation: Int, attempt: Int = 0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self,
+                  self.spaceChangeGeneration == generation,
+                  self.wallpaperThemeEnabled else { return }
+            let paletteReady = SpaceChangePolicy.shouldApplyPalette(
+                isWindowVisible: self.window.isVisible,
+                isOnActiveSpace: self.window.isOnActiveSpace)
+            guard !self.missionControlPresenting(), !self.wallpaperThemeCheckInFlight,
+                  paletteReady else {
+                guard attempt < 20 else {
+                    Log.lifecycle("Space theme deferred: window/desktop did not settle")
+                    return
+                }
+                self.refreshWallpaperThemeForSettledSpace(generation: generation,
+                                                          attempt: attempt + 1)
+                return
+            }
+            let spaceID = WallpaperTheme.activeSpaceID()
+            guard spaceID != 0 else { return }
+            let identity = WallpaperTheme.fileIdentity()
+            let overlayShowing = WallpaperTheme.hasFullDisplayOverlay()
+            self.lastWallpaperIdentitySpace = spaceID
+            if let cached = self.wallpaperSeedBySpace[spaceID],
+               identity == nil || WallpaperTheme.identityMatches(self.lastSampleFileBySpace[spaceID], identity) {
+                self.applyWallpaperPalette(cached, reason: "Space palette",
+                                           persistForLaunch: !overlayShowing)
+                return
+            }
+            self.refreshWallpaperTheme(force: true)
         }
     }
 
@@ -606,9 +674,20 @@ extension AppDelegate {
         // avoids sampling a crossfade blend.
         let spaceChanged = lastWallpaperIdentitySpace != spaceID
         lastWallpaperIdentitySpace = spaceID
+        if spaceChanged {
+            Log.lifecycle("Wallpaper watcher detected Space \(spaceID) change while hidden \(NSApp.isHidden)")
+            if let cached = wallpaperSeedBySpace[spaceID],
+               WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], fileIdentity) {
+                applyWallpaperPalette(cached, reason: "Space palette",
+                                      persistForLaunch: !WallpaperTheme.hasFullDisplayOverlay())
+            } else {
+                refreshWallpaperTheme(force: true)
+            }
+            return
+        }
         guard !WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], fileIdentity) else {
             return
         }
-        refreshWallpaperTheme(force: true, settleConfirm: !spaceChanged)
+        refreshWallpaperTheme(force: true, settleConfirm: true)
     }
 }
