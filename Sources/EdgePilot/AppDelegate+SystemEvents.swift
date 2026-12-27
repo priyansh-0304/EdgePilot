@@ -7,6 +7,14 @@ enum SpaceChangePolicy {
         !isApplicationHidden && isVisible && !isMissionControlPresenting
     }
 
+    /// A closed or hidden main window must stay out of the window server even
+    /// when the app becomes active, a Space has a live-wallpaper overlay, or
+    /// a palette rebuild finishes.
+    static func shouldOrderMainWindow(isApplicationHidden: Bool, isWindowVisible: Bool,
+                                      isMiniaturized: Bool) -> Bool {
+        !isApplicationHidden && isWindowVisible && !isMiniaturized
+    }
+
     static func shouldRefreshTheme(isEnabled: Bool) -> Bool {
         isEnabled
     }
@@ -139,20 +147,6 @@ extension AppDelegate {
                                     kCGNullWindowID) as? [[String: Any]]) ?? []
     }
 
-    func logMainWindowStack(_ phase: String) {
-        let windows = windowListSnapshot()
-        let layerZero = windows.filter { ($0[kCGWindowLayer as String] as? Int) == 0 }
-        let mainIndex = layerZero.firstIndex {
-            ($0[kCGWindowNumber as String] as? Int) == window.windowNumber
-        }
-        let topOwners = layerZero.prefix(4).map {
-            let owner = $0[kCGWindowOwnerName as String] as? String ?? "?"
-            let number = $0[kCGWindowNumber as String] as? Int ?? -1
-            return "\(owner)#\(number)"
-        }
-        Log.lifecycle("Palette z-order \(phase): active \(NSApp.isActive), key \(window.isKeyWindow), visible \(window.isVisible), level \(window.level.rawValue), mainIndex \(mainIndex.map(String.init) ?? "-"), top \(topOwners)")
-    }
-
     func demoteWindowIfRaisedBehindActiveApp(listed: [[String: Any]]) -> Bool {
         guard !NSApp.isActive, window.isVisible, !window.isMiniaturized,
               let frontmost = NSWorkspace.shared.frontmostApplication,
@@ -206,6 +200,18 @@ extension AppDelegate {
             || WallpaperTheme.windowIsOnMultipleSpaces(window.windowNumber)
     }
 
+    /// WindowServer's committed alpha for the main window. An NSWindow alpha
+    /// write is batched with the next AppKit transaction, while the SkyLight
+    /// Space assignment below is applied immediately; checking this value
+    /// keeps the move from landing while the window is still visible.
+    func windowServerAlphaForMainWindow() -> Double? {
+        let listed = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []
+        guard let entry = listed.first(where: {
+            ($0[kCGWindowNumber as String] as? Int) == window.windowNumber
+        }) else { return nil }
+        return entry[kCGWindowAlpha as String] as? Double
+    }
+
     /// Moves the window onto the active Space when the user switches Spaces.
     /// The window keeps `collectionBehavior` `.moveToActiveSpace` and belongs
     /// to one Space at a time (no All-Desktops assignment, which flashed
@@ -214,8 +220,12 @@ extension AppDelegate {
     /// WindowServer binding from an earlier run can leave the window on
     /// several Spaces at launch, so assign the process to the active Space
     /// directly and fall back to re-ordering the visible window.
-    func moveWindowToActiveSpaceIfNeeded() {
-        guard let window, !NSApp.isHidden, window.isVisible, !window.isMiniaturized,
+    func moveWindowToActiveSpaceIfNeeded(alphaCommitVerified: Bool = false) {
+        guard let window,
+              SpaceChangePolicy.shouldOrderMainWindow(
+                  isApplicationHidden: NSApp.isHidden,
+                  isWindowVisible: window.isVisible,
+                  isMiniaturized: window.isMiniaturized),
               !missionControlPresenting() else { return }
         if window.collectionBehavior.contains(.canJoinAllSpaces) {
             window.collectionBehavior.remove(.canJoinAllSpaces)
@@ -225,25 +235,70 @@ extension AppDelegate {
         guard space != 0 else { return }
         let spaces = WallpaperTheme.windowSpaces(window.windowNumber)
         if spaces.count == 1 && spaces.first == space { return }
-        if SpaceChangePolicy.shouldSuppressMovedWindow(isApplicationActive: NSApp.isActive,
-                                                       isWindowKey: window.isKeyWindow),
-           moveAlphaToRestore == nil {
+        let shouldSuppress = SpaceChangePolicy.shouldSuppressMovedWindow(
+            isApplicationActive: NSApp.isActive, isWindowKey: window.isKeyWindow)
+        if shouldSuppress, moveAlphaToRestore == nil {
             moveAlphaToRestore = window.alphaValue
+            moveAlphaSuppressedAt = Date()
             window.alphaValue = 0
+            window.displayIfNeeded()
+            CATransaction.flush()
+            Log.lifecycle("Space move: suppressed main window alpha from \(moveAlphaToRestore ?? -1) to 0 for Space \(space)")
             let recovery = DispatchWorkItem { [weak self] in
                 self?.restoreMovedWindowAlphaIfNeeded()
             }
             moveAlphaRestoreWorkItem = recovery
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: recovery)
         }
+        if shouldSuppress, !alphaCommitVerified {
+            let serverAlpha = windowServerAlphaForMainWindow() ?? 0
+            if serverAlpha > 0.01 {
+                Log.lifecycle("Space move: waiting for WindowServer alpha 0 (currently \(String(format: "%.1f", serverAlpha)))")
+                scheduleSpaceMoveAfterAlphaCommit()
+                return
+            }
+        }
         if WallpaperTheme.assignProcessToActiveSpace() {
             Log.lifecycle("Moved window \(window.windowNumber) from \(spaces) to active Space \(space)")
             repairWindowOrderingAfterSpaceMove()
+            if pendingPalette != nil || windowPaletteStale {
+                rebuildWindowForPalette(note: "Wallpaper palette applied after Space move")
+            }
             return
         }
         Log.lifecycle("Move window \(window.windowNumber) from \(spaces) to active Space \(space) via AppKit")
         window.orderFrontRegardless()
         repairWindowOrderingAfterSpaceMove()
+    }
+
+    /// Retries the pending Space assignment once WindowServer reports the
+    /// suppressed window at alpha 0, so the move cannot show a frame at full
+    /// opacity on the destination Space.
+    func scheduleSpaceMoveAfterAlphaCommit() {
+        pendingSpaceMoveGeneration += 1
+        let generation = pendingSpaceMoveGeneration
+        scheduleSpaceMoveAfterAlphaCommit(generation: generation, attempt: 0)
+    }
+
+    private func scheduleSpaceMoveAfterAlphaCommit(generation: Int, attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { [weak self] in
+            guard let self, self.pendingSpaceMoveGeneration == generation else { return }
+            guard SpaceChangePolicy.shouldOrderMainWindow(
+                isApplicationHidden: NSApp.isHidden,
+                isWindowVisible: self.window.isVisible,
+                isMiniaturized: self.window.isMiniaturized) else {
+                self.restoreMovedWindowAlphaIfNeeded()
+                return
+            }
+            let serverAlpha = self.windowServerAlphaForMainWindow() ?? 0
+            let stillSuppressed = SpaceChangePolicy.shouldSuppressMovedWindow(
+                isApplicationActive: NSApp.isActive, isWindowKey: self.window.isKeyWindow)
+            if stillSuppressed, serverAlpha > 0.01, attempt < 20 {
+                self.scheduleSpaceMoveAfterAlphaCommit(generation: generation, attempt: attempt + 1)
+                return
+            }
+            self.moveWindowToActiveSpaceIfNeeded(alphaCommitVerified: true)
+        }
     }
 
     func repairWindowOrderingAfterSpaceMove() {
@@ -261,8 +316,12 @@ extension AppDelegate {
         moveAlphaRestoreWorkItem?.cancel()
         moveAlphaRestoreWorkItem = nil
         guard let alpha = moveAlphaToRestore else { return }
+        pendingSpaceMoveGeneration += 1
+        let heldMS = moveAlphaSuppressedAt.map { Date().timeIntervalSince($0) * 1000 } ?? 0
         moveAlphaToRestore = nil
+        moveAlphaSuppressedAt = nil
         window.alphaValue = alpha
+        Log.lifecycle("Space move: restored main window alpha \(alpha) after \(String(format: "%.0f", heldMS)) ms")
     }
 
     /// Live-wallpaper apps (e.g. VinylPod) draw a full-display overlay above
@@ -274,6 +333,10 @@ extension AppDelegate {
         // Hide-from-Dock temporarily floats the window through a synthetic
         // deactivate/reactivate; leave that pre-raise alone.
         guard !dockTransitionInFlight else { return }
+        guard SpaceChangePolicy.shouldOrderMainWindow(
+            isApplicationHidden: NSApp.isHidden,
+            isWindowVisible: window.isVisible,
+            isMiniaturized: window.isMiniaturized) else { return }
         guard NSApp.isActive || window.isKeyWindow else {
             // Drop a lift left over from a live-wallpaper Desktop once the
             // app is inactive (e.g. after returning to a normal Desktop).
@@ -331,7 +394,10 @@ extension AppDelegate {
                     return
                 }
                 let settled = self.demoteWindowIfRaisedBehindActiveApp(listed: listed)
-                if settled && self.window.isOnActiveSpace {
+                let minimumSuppressionElapsed = self.moveAlphaSuppressedAt.map {
+                    Date().timeIntervalSince($0) >= 0.30
+                } ?? true
+                if settled && self.window.isOnActiveSpace, minimumSuppressionElapsed {
                     if let entry = listed.first(where: {
                            ($0[kCGWindowNumber as String] as? Int) == self.window.windowNumber
                        }),

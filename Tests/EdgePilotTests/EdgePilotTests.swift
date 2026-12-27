@@ -150,6 +150,18 @@ struct EdgePilotTests {
         #expect(!SpaceChangePolicy.shouldManageWindow(isApplicationHidden: false,
                                                       isVisible: false,
                                                       isMissionControlPresenting: false))
+        #expect(SpaceChangePolicy.shouldOrderMainWindow(isApplicationHidden: false,
+                                                        isWindowVisible: true,
+                                                        isMiniaturized: false))
+        #expect(!SpaceChangePolicy.shouldOrderMainWindow(isApplicationHidden: true,
+                                                         isWindowVisible: true,
+                                                         isMiniaturized: false))
+        #expect(!SpaceChangePolicy.shouldOrderMainWindow(isApplicationHidden: false,
+                                                         isWindowVisible: false,
+                                                         isMiniaturized: false))
+        #expect(!SpaceChangePolicy.shouldOrderMainWindow(isApplicationHidden: false,
+                                                         isWindowVisible: true,
+                                                         isMiniaturized: true))
         #expect(!SpaceChangePolicy.shouldApplyPalette(isWindowVisible: true, isOnActiveSpace: false))
         #expect(SpaceChangePolicy.shouldApplyPalette(isWindowVisible: false, isOnActiveSpace: false))
         #expect(!SpaceChangePolicy.shouldDeferPaletteRebuild(isApplicationHidden: false,

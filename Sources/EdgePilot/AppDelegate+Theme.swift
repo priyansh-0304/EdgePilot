@@ -274,8 +274,6 @@ extension AppDelegate {
             return
         }
         windowPaletteStale = false
-        let diagnoseWindowStack = note.hasPrefix("Wallpaper palette")
-        if diagnoseWindowStack { logMainWindowStack("before rebuild") }
         // The rebuild is really happening now: commit the pending palette
         // to the global tokens. Before this point a deferred apply left
         // Ink/AppTheme untouched, matching the views still on screen.
@@ -337,11 +335,16 @@ extension AppDelegate {
             self.pendingThemePickerSlideFrom = slideFrom
             self.buildWindow()
             self.pendingThemePickerSlideFrom = nil
-            if diagnoseWindowStack { self.logMainWindowStack("after content rebuild") }
             // Replacing the content view can drop key status, which on an
             // active app hands the front slot to another window. The window
-            // was frontmost before the rebuild; keep it there.
-            if wasKey, NSApp.isActive, !self.window.isKeyWindow {
+            // was frontmost before the rebuild; keep it there. Only if it is
+            // still meant to be on screen: hiding or closing it during the
+            // async rebuild must not order it back in.
+            if wasKey, NSApp.isActive, !self.window.isKeyWindow,
+               SpaceChangePolicy.shouldOrderMainWindow(
+                   isApplicationHidden: NSApp.isHidden,
+                   isWindowVisible: self.window.isVisible,
+                   isMiniaturized: self.window.isMiniaturized) {
                 self.window.makeKeyAndOrderFront(nil)
             }
             // Restoring the same frame is enough; only resize when the
@@ -360,13 +363,6 @@ extension AppDelegate {
                                                         isWindowKey: wasKey) {
                 _ = self.demoteWindowIfRaisedBehindActiveApp()
                 self.beginDemotePoll()
-            }
-            if diagnoseWindowStack {
-                self.logMainWindowStack("after palette demote")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-                    guard let self, self.paletteGeneration == generation else { return }
-                    self.logMainWindowStack("120ms after palette rebuild")
-                }
             }
             var overlay: NSImageView?
             if !reduceMotion, let snapshotImage {

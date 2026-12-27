@@ -315,7 +315,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// earlier occlusion-visible signal.
     var demotePollGeneration = 0
     var moveAlphaToRestore: CGFloat?
+    var moveAlphaSuppressedAt: Date?
     var moveAlphaRestoreWorkItem: DispatchWorkItem?
+    var pendingSpaceMoveGeneration = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Honor the persisted Hide-from-Dock choice (already applied in
