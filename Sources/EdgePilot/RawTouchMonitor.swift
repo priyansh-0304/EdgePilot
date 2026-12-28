@@ -153,6 +153,7 @@ final class RawTouchMonitor {
     /// as palms: no presence, no cursor freeze, no corners, no HUD.
     var activationMode = "always"
     var activationModifierFlags: UInt = 0
+    var screenLocked = false
     /// Practice previews are key-free, so the gate never applies there.
     var practiceMode = false
 
@@ -668,7 +669,7 @@ final class RawTouchMonitor {
     private func activationKeyHeld() -> Bool {
         switch activationMode {
         case "fn":
-            return CGEventSource.keyState(.combinedSessionState, key: 63)
+            return ActivationKeyState.fnHeld(screenLocked: screenLocked)
         case "modifier":
             guard activationModifierFlags != 0 else { return true }
             return UInt(CGEventSource.flagsState(.combinedSessionState).rawValue) & activationModifierFlags != 0

@@ -56,6 +56,22 @@ enum WallpaperTheme {
         return seed(from: values)
     }
 
+    /// True when every online display is asleep. During dark wake the Mac is
+    /// running but the display is still off, and ScreenCaptureKit cannot see
+    /// the desktop.
+    @MainActor
+    static func displayIsAsleep() -> Bool {
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else {
+            return CGDisplayIsAsleep(CGMainDisplayID()) != 0
+        }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &ids, &count) == .success, count > 0 else {
+            return CGDisplayIsAsleep(CGMainDisplayID()) != 0
+        }
+        return ids.prefix(Int(count)).allSatisfy { CGDisplayIsAsleep($0) != 0 }
+    }
+
     /// Active Space identifier via SkyLight's CGSGetActiveSpace, or 0 when
     /// unavailable. `desktopImageURL(for:)` does not follow the active Space
     /// (verified: same file in every Space), so per-Space sample caching

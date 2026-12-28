@@ -1,6 +1,23 @@
 import AppKit
 import CoreGraphics
 
+/// Fn key-state lookup. `CGEventSource.keyState` reports Fn as released while
+/// the lock screen is up, but the combined-session flags still carry
+/// `.maskSecondaryFn` there. Outside the lock screen function-key events can
+/// also leave that flag set without Fn held, so the flag is only a lock-screen
+/// fallback.
+enum ActivationKeyState {
+    static func fnHeld(screenLocked: Bool) -> Bool {
+        fnHeld(keyState: CGEventSource.keyState(.combinedSessionState, key: 63),
+               flags: CGEventSource.flagsState(.combinedSessionState),
+               screenLocked: screenLocked)
+    }
+
+    static func fnHeld(keyState: Bool, flags: CGEventFlags, screenLocked: Bool) -> Bool {
+        keyState || (screenLocked && flags.contains(.maskSecondaryFn))
+    }
+}
+
 /// How edges and corners are gated: always, while fn is held, or while a
 /// chosen modifier is held. fn is chosen over Option because Option
 /// already means "fire the secondary action" here; other modifiers are
@@ -21,6 +38,8 @@ final class ActivationGate {
 
     /// Whether practice mode is active; practice ignores the gate entirely.
     var isPracticeMode: () -> Bool = { false }
+    /// Whether the lock screen is up; enables the Fn flag fallback there.
+    var isScreenLocked: () -> Bool = { false }
     /// Mirrors the gate into the raw touch monitor.
     var applyToMonitor: (_ mode: Mode, _ modifier: NSEvent.ModifierFlags?, _ practice: Bool) -> Void = { _, _, _ in }
     /// Called when a held key is released while a gesture is gated.
@@ -90,7 +109,7 @@ final class ActivationGate {
         case .always:
             return true
         case .fn:
-            return CGEventSource.keyState(.combinedSessionState, key: 63)
+            return ActivationKeyState.fnHeld(screenLocked: isScreenLocked())
         case .modifier:
             guard let modifier else { return true }
             return UInt(CGEventSource.flagsState(.combinedSessionState).rawValue)

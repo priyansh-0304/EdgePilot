@@ -127,19 +127,22 @@ struct EdgePilotTests {
                                                      hasFullDisplayOverlay: false))
     }
 
-    @Test @MainActor func commandHidesMainWindowWithoutHidingApplication() {
+    @Test @MainActor func commandHidesMainWindowAndReleasesMenuBar() {
         let app = AppDelegate()
         let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 320, height: 240),
                               styleMask: [.titled], backing: .buffered, defer: false)
         app.window = window
         let wasApplicationHidden = NSApp.isHidden
-        defer { window.orderOut(nil) }
+        defer {
+            window.orderOut(nil)
+            if !wasApplicationHidden { NSApp.unhide(nil) }
+        }
 
         window.orderFrontRegardless()
         app.hideMainWindow(nil)
 
         #expect(!window.isVisible)
-        #expect(NSApp.isHidden == wasApplicationHidden)
+        #expect(NSApp.isHidden)
     }
 
     @Test func hiddenSpaceSwitchStillRefreshesThemeWithoutMovingWindow() {
@@ -253,16 +256,83 @@ struct EdgePilotTests {
         #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity, hasFullDisplayOverlay: false)?.surfaceHue == 0.75)
 
         // Event-only mode still prefers this Space's own seed, and falls
-        // back to the identity cache for Spaces never sampled.
+        // back to the identity cache for Spaces never sampled — except
+        // under a live-wallpaper overlay, whose pixels change despite the
+        // unchanged desktop-image file.
         app.wallpapersPerSpace = false
         #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity,
                                           hasFullDisplayOverlay: false)?.surfaceHue == 0.75)
+        #expect(app.reusableWallpaperSeed(spaceID: 7, identity: identity,
+                                          hasFullDisplayOverlay: true) == nil)
         #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity,
                                           hasFullDisplayOverlay: false)?.surfaceHue == 0.09)
         // A live-wallpaper Space has different pixels despite sharing the
         // same desktop-image URL, so never borrow another Space's file seed.
         #expect(app.reusableWallpaperSeed(spaceID: 8, identity: identity,
                                           hasFullDisplayOverlay: true) == nil)
+    }
+
+    @Test func darkWakeAndLockDeferWallpaperCaptureUntilUnlock() {
+        var state = WallpaperWakeState()
+        // Dark wake while the display is still asleep: remember the wake, do
+        // not try to capture.
+        state.noteWake()
+        let darkWake = state.takePendingCapture(displayAsleep: true, screenLocked: false)
+        #expect(!darkWake)
+        // Display woke but the screen is still locked (lid-open before
+        // password): keep waiting instead of capturing the lock screen.
+        let lockedWake = state.takePendingCapture(displayAsleep: false, screenLocked: true)
+        #expect(!lockedWake)
+        // Unlock: exactly one fresh sample, then quiet until the next wake.
+        let unlocked = state.takePendingCapture(displayAsleep: false, screenLocked: false)
+        let again = state.takePendingCapture(displayAsleep: false, screenLocked: false)
+        #expect(unlocked)
+        #expect(!again)
+    }
+
+    @Test func wakeCaptureRetriesBrieflyThenStops() {
+        var state = WallpaperWakeState()
+        state.noteWake()
+        let tookPending = state.takePendingCapture(displayAsleep: false, screenLocked: false)
+        #expect(tookPending)
+        let firstRetry = state.consumeRetry()
+        let secondRetry = state.consumeRetry()
+        let noMoreRetries = state.consumeRetry()
+        #expect(firstRetry)
+        #expect(secondRetry)
+        #expect(!noMoreRetries)
+
+        // A successful wake sample clears the retry allowance.
+        state.noteWake()
+        let tookAfterNewWake = state.takePendingCapture(displayAsleep: false, screenLocked: false)
+        #expect(tookAfterNewWake)
+        state.markCaptureSucceeded()
+        let afterSuccess = state.consumeRetry()
+        #expect(!afterSuccess)
+    }
+
+    @Test func unchangedWallpaperSkipsCaptureButLiveOverlayRefreshes() {
+        #expect(WallpaperRefreshPolicy.shouldDeferCapture(displayAsleep: true, screenLocked: false))
+        #expect(WallpaperRefreshPolicy.shouldDeferCapture(displayAsleep: false, screenLocked: true))
+        #expect(!WallpaperRefreshPolicy.shouldDeferCapture(displayAsleep: false, screenLocked: false))
+
+        // Unchanged ordinary wallpaper: activation/periodic checks skip.
+        #expect(WallpaperRefreshPolicy.shouldSkipForUnchangedIdentity(
+            onlyIfChanged: true, hasFullDisplayOverlay: false, identityMatches: true))
+        #expect(!WallpaperRefreshPolicy.shouldSkipForUnchangedIdentity(
+            onlyIfChanged: true, hasFullDisplayOverlay: false, identityMatches: false))
+        // A live-wallpaper overlay keeps changing pixels even when the file
+        // identity is unchanged, so it must still be re-sampled.
+        #expect(!WallpaperRefreshPolicy.shouldSkipForUnchangedIdentity(
+            onlyIfChanged: true, hasFullDisplayOverlay: true, identityMatches: true))
+
+        // Post-wake and overlay samples cannot reuse a cached seed.
+        #expect(WallpaperRefreshPolicy.shouldBypassSeedCache(afterWake: true,
+                                                             hasFullDisplayOverlay: false))
+        #expect(WallpaperRefreshPolicy.shouldBypassSeedCache(afterWake: false,
+                                                             hasFullDisplayOverlay: true))
+        #expect(!WallpaperRefreshPolicy.shouldBypassSeedCache(afterWake: false,
+                                                              hasFullDisplayOverlay: false))
     }
 
     @Test @MainActor func deferredPaletteApplyDoesNotMutateInkUntilRebuild() {
@@ -307,6 +377,19 @@ struct EdgePilotTests {
         #expect(SystemActions.hardwareVolume(forLogical: 1, quantized: true) == 1)
         let mid = SystemActions.hardwareVolume(forLogical: 0.5, quantized: true)
         #expect(abs(SystemActions.logicalVolume(fromHardware: mid, quantized: true) - 0.5) < 0.0001)
+    }
+
+    @Test func muteToggleRestoresHardwareMutedLevel() {
+        #expect(SystemActions.muteToggle(volume: 0.55, isMuted: false, rememberedVolume: 0.2)
+                == .mute(previousVolume: 0.55))
+        // The system mute property can be set while the scalar stays at 55%:
+        // one EdgePilot unmute must both restore the scalar and clear mute.
+        #expect(SystemActions.muteToggle(volume: 0.55, isMuted: true, rememberedVolume: 0.2)
+                == .unmute(target: 0.55))
+        #expect(SystemActions.muteToggle(volume: 0, isMuted: false, rememberedVolume: 0.55)
+                == .unmute(target: 0.55))
+        #expect(SystemActions.muteToggle(volume: 0, isMuted: false, rememberedVolume: 0)
+                == .unmute(target: 0.05))
     }
 
     @Test func hapticsDefaultToOnButRespectStoredChoice() {
@@ -488,5 +571,55 @@ struct EdgePilotTests {
         #expect(
             Shortcut.carbonModifiers([.command, .shift]) == UInt32(cmdKey | shiftKey)
         )
+    }
+}
+
+@Suite("Lock-screen media policy")
+struct LockScreenPolicyTests {
+    @Test func lockScreenAllowsOnlyMediaTransport() {
+        for corner in CornerAction.allCases {
+            let allowed = corner == .playPause || corner == .previousTrack
+                || corner == .nextTrack || corner == .volume
+            #expect(LockScreenPolicy.allows(corner: corner) == allowed,
+                    "\(corner) lock-screen allowance")
+        }
+        for secondary in SecondaryEdgeAction.allCases {
+            let allowed = secondary == .playPause || secondary == .mute
+                || secondary == .keyboardToggle
+            #expect(LockScreenPolicy.allows(secondary: secondary) == allowed,
+                    "\(secondary) lock-screen allowance")
+        }
+        for edge in EdgeAction.allCases {
+            #expect(!LockScreenPolicy.allows(edge: edge), "\(edge) should be blocked while locked")
+        }
+    }
+
+    @Test func lockStateReadsSessionDictionary() {
+        #expect(!LockScreenState.isLocked(session: nil))
+        #expect(!LockScreenState.isLocked(session: [:]))
+        #expect(!LockScreenState.isLocked(session: ["CGSSessionScreenIsLocked": false]))
+        #expect(LockScreenState.isLocked(session: ["CGSSessionScreenIsLocked": true]))
+    }
+
+    @Test func lockScreenBrightnessIsClampedToAtLeastOnePercent() {
+        #expect(LockScreenPolicy.minimumBrightness == 0.01)
+        #expect(LockScreenPolicy.clampedBrightness(0) == 0.01)
+        #expect(LockScreenPolicy.clampedBrightness(0.005) == 0.01)
+        #expect(LockScreenPolicy.clampedBrightness(0.01) == 0.01)
+        #expect(LockScreenPolicy.clampedBrightness(0.5) == 0.5)
+        #expect(LockScreenPolicy.clampedBrightness(1) == 1)
+        #expect(LockScreenPolicy.clampedBrightness(1.5) == 1)
+    }
+
+    @Test func fnGateUsesFlagFallbackOnlyOnLockScreen() {
+        // `CGEventSource.keyState` for Fn reports released on the lock
+        // screen, but the combined-session flags still carry Fn there.
+        #expect(ActivationKeyState.fnHeld(keyState: true, flags: [], screenLocked: false))
+        #expect(ActivationKeyState.fnHeld(keyState: false, flags: [.maskSecondaryFn], screenLocked: true))
+        // Outside the lock screen function-key events can leave the Fn flag
+        // set without Fn held, so it must not satisfy the gate.
+        #expect(!ActivationKeyState.fnHeld(keyState: false, flags: [.maskSecondaryFn], screenLocked: false))
+        #expect(!ActivationKeyState.fnHeld(keyState: false, flags: [.maskAlternate], screenLocked: true))
+        #expect(!ActivationKeyState.fnHeld(keyState: false, flags: [], screenLocked: true))
     }
 }

@@ -134,10 +134,17 @@ enum MediaActions {
     }
 
     @discardableResult
-    static func skip(forward: Bool) -> Bool {
+    static func skip(forward: Bool, lockSafe: Bool = false) -> Bool {
         // A new track/video invalidates position/duration until re-queried.
         invalidateCache()
         invalidateBrowserCache()
+        if lockSafe {
+            // Synthetic keys and Automation can't be used while the lock
+            // screen owns input. Only the system now-playing command is safe.
+            guard sendRemote(forward ? nextTrack : previousTrack) else { return false }
+            Log.input("Skip via MediaRemote \(forward ? "next" : "previous") (lock screen)")
+            return true
+        }
         if let target = mediaTarget {
             // Browsers ignore MediaRemote next/previous. YouTube binds Shift+N
             // and Shift+P to the next and previous video in the queue.
@@ -157,7 +164,18 @@ enum MediaActions {
     }
 
     @discardableResult
-    static func playPause() -> Bool {
+    static func playPause(lockSafe: Bool = false) -> Bool {
+        if lockSafe {
+            // Only MediaRemote is safe while the lock screen owns input.
+            let command = assumedPlaying ? pauseCommand : togglePlayPause
+            assumedPlaying.toggle()
+            if sendRemote(command) {
+                Log.input("Play/pause via MediaRemote \(command == pauseCommand ? "pause" : "toggle") (lock screen)")
+                return true
+            }
+            Log.failure("Play/pause unavailable on the lock screen")
+            return false
+        }
         // Scriptable players give a real toggle, so no guessed state.
         if let target = mediaTarget {
             if target.browser, sendRemote(togglePlayPause) {
@@ -240,7 +258,9 @@ enum MediaActions {
     private static func runScript(_ source: String, label: String) -> Bool {
         guard !automationDenied else { return false }
         automationQueue.async {
-            guard let script = NSAppleScript(source: source) else { return }
+            // Never trigger Automation while the lock screen owns input.
+            guard !LockScreenState.isCurrentlyLocked(),
+                  let script = NSAppleScript(source: source) else { return }
             var error: NSDictionary?
             script.executeAndReturnError(&error)
             if let error {
@@ -295,7 +315,7 @@ enum MediaActions {
         let source = "tell application \"\(app)\" to return (player position as text) & \",\" & (duration of current track as text)"
         automationQueue.asyncAfter(deadline: .now() + 0.3) {
             refreshPending = false
-            guard !automationDenied,
+            guard !automationDenied, !LockScreenState.isCurrentlyLocked(),
                   let script = NSAppleScript(source: source) else { return }
             var error: NSDictionary?
             let result = script.executeAndReturnError(&error)
@@ -317,7 +337,9 @@ enum MediaActions {
         browserRefreshPending = true
         automationQueue.asyncAfter(deadline: .now() + 0.15) {
             browserRefreshPending = false
-            guard let seek = queryBrowserSeek(pid: pid) else { return }
+            // Accessibility queries stay off the lock screen too.
+            guard !LockScreenState.isCurrentlyLocked(),
+                  let seek = queryBrowserSeek(pid: pid) else { return }
             browserPosition = seek.position
             browserDuration = seek.duration
             browserPID = pid

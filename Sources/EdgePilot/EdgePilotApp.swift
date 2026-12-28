@@ -181,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     let themedDialogInset: CGFloat = 30
     var wallpaperThemeTimer: Timer?
     var wallpaperThemeCheckInFlight = false
+    var wallpaperWakeState = WallpaperWakeState()
     var lastWallpaperThemeCheck = Date.distantPast
     var wallpaperIdentityTimer: Timer?
     /// Held while the wallpaper timers run so App Nap does not throttle
@@ -279,6 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     let profilesStorageKey = "edgePilotAppProfiles"
     var lastActionFailure: String?
     var inputEnabled = false
+    /// Set from the lock-screen notifications (and refreshed on wake). While
+    /// locked, only lock-safe media transport gestures are allowed through.
+    var screenIsLocked = false
     /// Practice can run its own monitoring while the user's input switch stays
     /// off, so rehearsing never turns real gestures on.
     var practiceMonitoring = false
@@ -534,6 +538,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             name: NSWorkspace.didWakeNotification,
             object: nil
         )
+        // didWake can be a dark wake with the display still asleep; this is
+        // the real display-on event, after which ScreenCaptureKit can see
+        // the desktop (subject to the lock screen).
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(systemScreensDidWake(_:)),
+            name: NSWorkspace.screensDidWakeNotification,
+            object: nil
+        )
         // Each Space can show its own desktop picture, and switching Space
         // does not post the wallpaper notification.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -550,6 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             name: NSWindow.didChangeOcclusionStateNotification,
             object: window
         )
+        startLockScreenMonitoring()
         rawTouchMonitor.onDelta = { [weak self] edgeName, delta in
             DispatchQueue.main.async {
                 guard let self, let edge = Edge(rawValue: edgeName) else { return }
@@ -737,7 +751,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // foreground activation on reopen; re-apply accessory so the Dock
         // icon does not reappear while Hide from Dock is on.
         if hideFromDock { NSApp.setActivationPolicy(.accessory) }
-        if !flag { presentMainWindow() }
+        if !flag || NSApp.isHidden { presentMainWindow() }
         return true
     }
 
@@ -763,6 +777,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        refreshScreenLockState()
         // Leaving a full-screen app (or waking) can make AppKit re-read the
         // system appearance before the wallpaper sample resolves. Re-pin the
         // palette first, so the window and HUD never flash black/white.
@@ -797,6 +812,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if selectedPage == "Settings",
            settingsWallpaperWarningShown != wallpaperPermissionNeeded() {
             rebuildSettingsPreservingScroll()
+        }
+    }
+
+    func applicationDidUnhide(_ notification: Notification) {
+        refreshAppearanceNow()
+        // A palette that arrived while the app was hidden was held back;
+        // apply it now even if activation never fired a second time.
+        if windowPaletteStale || pendingPalette != nil {
+            rebuildWindowForPalette(note: "Wallpaper palette applied after unhide")
         }
     }
 

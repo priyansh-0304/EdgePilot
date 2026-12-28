@@ -496,6 +496,7 @@ final class BrightnessBlackout {
     private var localKeyMonitor: Any?
     private var poll: Timer?
     private var builtinDisplayIDs: [CGDirectDisplayID] = []
+    private var cursorObservers: [NSObjectProtocol] = []
 
     /// Invisible cursor used while the blackout covers the display.
     /// `CGDisplayHideCursor` reports success but leaves the pointer visible
@@ -553,6 +554,10 @@ final class BrightnessBlackout {
         keyMonitor = nil
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         localKeyMonitor = nil
+        for observer in cursorObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        cursorObservers.removeAll()
         for window in windows {
             window.contentView = nil
             window.orderOut(nil)
@@ -598,6 +603,11 @@ final class BrightnessBlackout {
         // A black screen still showing the pointer is not a blackout; replace
         // it with a transparent cursor for as long as the cover is up.
         Self.transparentCursor.set()
+        // AppKit only honors a custom cursor while the panel is key and the app
+        // is active. If another app takes activation while the cover is up,
+        // re-key the panel and reclaim the cursor so the pointer cannot
+        // reappear over the blackout.
+        observeCursorVisibility()
         // The hardware brightness keys are handled by the system, not by
         // EdgePilot, so watch the panel itself: raising brightness any way at
         // all has to remove the cover, or the screen would look stuck black.
@@ -620,6 +630,36 @@ final class BrightnessBlackout {
             self?.dismiss()
             return event
         }
+    }
+
+    private func observeCursorVisibility() {
+        let center = NotificationCenter.default
+        let appNames: [Notification.Name] = [
+            NSApplication.didResignActiveNotification,
+            NSApplication.didBecomeActiveNotification
+        ]
+        for name in appNames {
+            cursorObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.keepCursorHidden()
+            })
+        }
+        for window in windows {
+            cursorObservers.append(center.addObserver(forName: NSWindow.didResignKeyNotification,
+                                                      object: window, queue: .main) { [weak self] _ in
+                self?.keepCursorHidden()
+            })
+        }
+    }
+
+    private func keepCursorHidden() {
+        guard !windows.isEmpty else { return }
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        for window in windows where !window.isKeyWindow {
+            window.makeKey()
+        }
+        Self.transparentCursor.set()
     }
 }
 

@@ -325,11 +325,28 @@ extension AppDelegate {
         saveWindowFrame()
         window.orderOut(sender)
         windowPaletteStale = true
+        // Hiding only the window left EdgePilot active with a stale app menu
+        // bar at top left. Hide the application too so the previous app gets
+        // the menu bar back; the status item and edge gestures keep running.
+        NSApp.hide(nil)
         Log.lifecycle("Main window hidden; EdgePilot remains running for edge controls")
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === window { saveWindowFrame() }
+        return true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window, (notification.object as? NSWindow) === window else { return }
+        windowPaletteStale = true
+        NSApp.hide(nil)
+        Log.lifecycle("Main window closed; EdgePilot remains running for edge controls")
     }
 
     func presentMainWindow() {
         guard let window else { return }
+        NSApp.unhide(nil)
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -346,6 +363,12 @@ extension AppDelegate {
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         if NSApp.isActive, window.isOnActiveSpace {
+            // A palette deferred while the window was closed or the app was
+            // hidden must be applied on reopen even if activation never
+            // transitions again.
+            if windowPaletteStale || pendingPalette != nil {
+                rebuildWindowForPalette(note: "Wallpaper palette applied on window open")
+            }
             return
         }
         guard attempt < 40 else {

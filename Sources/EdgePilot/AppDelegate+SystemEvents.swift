@@ -422,8 +422,20 @@ extension AppDelegate {
     }
 
     @objc func systemDidWake(_ notification: Notification) {
+        refreshScreenLockState()
         lastWallpaperThemeCheck = .distantPast
-        refreshWallpaperTheme(force: true, onlyIfChanged: !wallpapersPerSpace)
+        // didWake also fires on dark wake while the display is still off.
+        // Queue one fresh post-wake sample; attemptPendingWakeCapture only
+        // runs it after display wake and unlock.
+        wallpaperWakeState.noteWake()
+        attemptPendingWakeCapture()
+    }
+
+    @objc func systemScreensDidWake(_ notification: Notification) {
+        refreshScreenLockState()
+        lastWallpaperThemeCheck = .distantPast
+        wallpaperWakeState.noteWake()
+        attemptPendingWakeCapture()
     }
 
     @objc func systemSpaceChanged(_ notification: Notification) {

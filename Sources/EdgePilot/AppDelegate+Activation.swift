@@ -88,6 +88,7 @@ extension AppDelegate {
 
     func configureActivationGate() {
         activationGate.isPracticeMode = { [weak self] in self?.practiceModeEnabled ?? false }
+        activationGate.isScreenLocked = { [weak self] in self?.screenIsLocked ?? false }
         activationGate.applyToMonitor = { [weak self] mode, modifier, practice in
             guard let self else { return }
             self.rawTouchMonitor.activationMode = mode.rawValue

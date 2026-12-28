@@ -4,6 +4,10 @@ import CoreGraphics
 extension AppDelegate {
     func runCornerAction(_ corner: TrackpadCorner) {
         guard let action = cornerAssignments[corner] else { return }
+        if screenIsLocked, !LockScreenPolicy.allows(corner: action) {
+            Log.input("Blocked corner action \(action.rawValue) on the lock screen")
+            return
+        }
         lastGestureAt = Date()
         if practiceModeEnabled {
             inputStatus.stringValue = "Practice: \(action.title)"
@@ -54,24 +58,27 @@ extension AppDelegate {
         case .volume:
             toggleMute(position: volumeControlEdge)
         case .previousTrack:
-            if MediaActions.skip(forward: false) {
+            if MediaActions.skip(forward: false, lockSafe: screenIsLocked) {
                 inputStatus.stringValue = "Previous track"
             } else {
                 reportFailure("Allow Accessibility for track keys",
+                              lockedMessage: "Previous track unavailable on the lock screen",
                               symbol: "backward.end.fill", position: .right)
             }
         case .nextTrack:
-            if MediaActions.skip(forward: true) {
+            if MediaActions.skip(forward: true, lockSafe: screenIsLocked) {
                 inputStatus.stringValue = "Next track"
             } else {
                 reportFailure("Allow Accessibility for track keys",
+                              lockedMessage: "Next track unavailable on the lock screen",
                               symbol: "forward.end.fill", position: .right)
             }
         case .playPause:
-            if MediaActions.playPause() {
+            if MediaActions.playPause(lockSafe: screenIsLocked) {
                 inputStatus.stringValue = "Play / pause"
             } else {
                 reportFailure("Allow Accessibility for media keys",
+                              lockedMessage: "Play/pause unavailable on the lock screen",
                               symbol: "playpause.fill", position: .right)
             }
         case .tileLeft:
@@ -177,27 +184,47 @@ extension AppDelegate {
     }
 
     func toggleMute(position: Edge) {
-        if currentVolume > 0.001 {
-            volumeBeforeMute = currentVolume
-            guard SystemActions.setVolume(0) else {
-                reportFailure("Output device has no scalar volume control",
-                              symbol: "speaker.slash.fill", position: position)
-                return
+        guard let level = SystemActions.currentOutputLevel() else {
+            reportFailure("Output device has no scalar volume control",
+                          lockedMessage: "Mute/unmute unavailable on the lock screen",
+                          symbol: "speaker.slash.fill", position: position)
+            return
+        }
+        switch SystemActions.muteToggle(volume: level.volume,
+                                        isMuted: level.muted,
+                                        rememberedVolume: volumeBeforeMute) {
+        case .mute(let previous):
+            volumeBeforeMute = previous
+            // Use the hardware mute flag so the Mac's own volume keys can
+            // unmute and adjust the level normally. Zeroing only the scalar
+            // left the keys unable to bring sound back; fall back to that
+            // only for devices without a settable mute property.
+            if !SystemActions.setOutputMuted(true) {
+                guard SystemActions.setVolume(0) else {
+                    reportFailure("Output device has no scalar volume control",
+                                  lockedMessage: "Mute/unmute unavailable on the lock screen",
+                                  symbol: "speaker.slash.fill", position: position)
+                    return
+                }
             }
             currentVolume = 0
             UserDefaults.standard.set(0.0, forKey: "edgePilotVolume")
-            levelHUD.show(symbol: "speaker.slash.fill", value: 0, position: position)
+            if !screenIsLocked {
+                levelHUD.show(symbol: "speaker.slash.fill", value: 0, position: position)
+            }
             inputStatus.stringValue = "Muted"
-        } else {
-            let target = max(0.05, volumeBeforeMute)
+        case .unmute(let target):
             guard SystemActions.setVolume(target) else {
                 reportFailure("Output device has no scalar volume control",
+                              lockedMessage: "Mute/unmute unavailable on the lock screen",
                               symbol: currentOutputSymbol, position: position)
                 return
             }
             currentVolume = target
             UserDefaults.standard.set(target, forKey: "edgePilotVolume")
-            levelHUD.show(symbol: currentOutputSymbol, value: target, position: position)
+            if !screenIsLocked {
+                levelHUD.show(symbol: currentOutputSymbol, value: target, position: position)
+            }
             inputStatus.stringValue = "Unmuted"
         }
         refreshChipMeters()
@@ -348,6 +375,20 @@ extension AppDelegate {
         // The app switcher's own synthetic Tabs count as typing; ignore the
         // guard while its suppression window is active (see RawTouchMonitor).
         if typingRecently(), Date() > rawTouchMonitor.suppressTypingUntil { return }
+        let modifierFlags = CGEventSource.flagsState(.combinedSessionState)
+        // The lock screen cannot draw our HUDs, so continuous edge actions
+        // (volume, brightness, keyboard, scrub) stay off while locked. Only
+        // the lock-safe media transport secondary may run.
+        if screenIsLocked {
+            guard !isMomentum, !practiceModeEnabled,
+                  modifierFlags.contains(.maskAlternate),
+                  LockScreenPolicy.allows(secondary: effectiveSecondary(for: edge)),
+                  !secondaryFiredEdges.contains(edge) else { return }
+            secondaryFiredEdges.insert(edge)
+            lastGestureAt = Date()
+            runSecondaryAction(edge: edge)
+            return
+        }
         lastGestureAt = Date()
         // Freeze on every applied delta as well as on edge presence, so a
         // missed presence transition cannot let the pointer drift mid-swipe.
@@ -356,7 +397,6 @@ extension AppDelegate {
         // stuck until the watchdog (the 2–4 s freeze reported after flicks).
         if !isMomentum, inputEnabled, !usingPointerFallback { cursorGuard.freeze() }
         if !isMomentum { cancelMomentum(edge) }
-        let modifierFlags = CGEventSource.flagsState(.combinedSessionState)
         // Option + swipe fires the edge's secondary action once per touch
         // instead of the continuous adjustment.
         if !isMomentum, modifierFlags.contains(.maskAlternate) {
@@ -551,6 +591,10 @@ extension AppDelegate {
     /// action instead of the primary continuous adjustment.
     func runSecondaryAction(edge: Edge) {
         let secondary = effectiveSecondary(for: edge)
+        if screenIsLocked, !LockScreenPolicy.allows(secondary: secondary) {
+            Log.input("Blocked secondary action \(secondary.rawValue) on the lock screen")
+            return
+        }
         Log.lifecycle("Secondary \(secondary.rawValue) on \(edge.rawValue) (practice \(practiceModeEnabled))")
         lastGestureAt = Date()
         if practiceModeEnabled {
@@ -583,9 +627,10 @@ extension AppDelegate {
             if !applied { applied = keyboardBrightness.set(target) }
             currentKeyboard = target
             UserDefaults.standard.set(target, forKey: "edgePilotKeyboard")
-            levelHUD.show(symbol: "light.max", value: target, position: edge)
-            hapticGeneric()
-            // confirmed from these logs.
+            if !screenIsLocked {
+                levelHUD.show(symbol: "light.max", value: target, position: edge)
+                hapticGeneric()
+            }
             var readback = keyboardBrightness.level() ?? target
             // CoreBrightness can refuse a set that races the previous fade.
             // Verify and retry once before reporting a failure.
@@ -596,17 +641,21 @@ extension AppDelegate {
             }
             let reached = target == 1 ? readback > 0.05 : readback <= 0.05
             guard applied || reached else {
-                reportFailure("Keyboard light is unavailable", symbol: "light.max", position: edge)
+                reportFailure("Keyboard light is unavailable",
+                              lockedMessage: "Keyboard light unavailable on the lock screen",
+                              symbol: "light.max", position: edge)
                 return
             }
             inputStatus.stringValue = target > 0 ? "Keyboard light on" : "Keyboard light off"
             refreshChipMeters()
             Log.input("Keyboard light \(target > 0 ? "on" : "off") from \(String(format: "%.2f", actual)), readback \(String(format: "%.2f", readback))")
         case .playPause:
-            if MediaActions.playPause() {
+            if MediaActions.playPause(lockSafe: screenIsLocked) {
                 inputStatus.stringValue = "Play / pause"
             } else {
-                reportFailure("Allow Accessibility for media keys", symbol: "playpause.fill", position: edge)
+                reportFailure("Allow Accessibility for media keys",
+                              lockedMessage: "Play/pause unavailable on the lock screen",
+                              symbol: "playpause.fill", position: edge)
             }
         case .switchOutput:
             switchAudioOutput(position: edge)

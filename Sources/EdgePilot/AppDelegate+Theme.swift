@@ -205,19 +205,20 @@ extension AppDelegate {
     func reusableWallpaperSeed(spaceID: UInt64, identity: String?,
                                hasFullDisplayOverlay: Bool? = nil) -> WallpaperPaletteSeed? {
         guard let identity else { return nil }
+        let overlayShowing = hasFullDisplayOverlay ?? WallpaperTheme.hasFullDisplayOverlay()
+        // While a live-wallpaper overlay is showing there is no reuse at
+        // all, in either mode: every tick re-samples, so a track change
+        // lands within one tick instead of replaying a seed even though
+        // the desktop-image file never changes.
+        if overlayShowing { return nil }
         // This Space's own sampled seed always wins, in both modes: it is
         // the only entry that can describe a live wallpaper with no file.
         // In per-Space mode it expires quickly, though: there the timer
         // is expected to re-sample on cadence (a playing track changes
         // a live wallpaper's colours with no file change to notice).
-        // While a live-wallpaper overlay is showing there is no reuse at
-        // all: every tick re-samples, so a track change lands within
-        // one tick instead of waiting out the expiry.
         if let seed = wallpaperSeedBySpace[spaceID],
            WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], identity) {
             if wallpapersPerSpace {
-                let overlayShowing = hasFullDisplayOverlay ?? WallpaperTheme.hasFullDisplayOverlay()
-                if overlayShowing { return nil }
                 guard let sampledAt = lastWallpaperSampleDateBySpace[spaceID],
                       Date().timeIntervalSince(sampledAt) < 15 else { return nil }
             }
@@ -229,7 +230,7 @@ extension AppDelegate {
         // desktop-image file identity.
         guard WallpaperTheme.shouldReuseSharedSeed(
             wallpapersPerSpace: wallpapersPerSpace,
-            hasFullDisplayOverlay: hasFullDisplayOverlay ?? WallpaperTheme.hasFullDisplayOverlay())
+            hasFullDisplayOverlay: overlayShowing)
         else { return nil }
         return cachedWallpaperSeed(for: identity)
     }
@@ -429,9 +430,22 @@ extension AppDelegate {
     /// Samples the desktop picture and applies the generated palette. Called
     /// on launch, on wallpaper changes, after wake, and when EdgePilot becomes
     /// active (which is also how the app picks up a Screen Recording grant).
-    func refreshWallpaperTheme(force: Bool = false, onlyIfChanged: Bool = false, settleConfirm: Bool = false) {
+    func refreshWallpaperTheme(force: Bool = false, onlyIfChanged: Bool = false,
+                               settleConfirm: Bool = false, afterWake: Bool = false) {
         guard wallpaperThemeEnabled, !showingWelcome, themedDialogPanel == nil else { return }
-        guard !wallpaperThemeCheckInFlight else { return }
+        // A dark wake runs with the display off, and the lock screen hides
+        // the desktop picture. Capturing there returns nil or a bad sample
+        // and can consume the wake trigger; remember it and wait for the
+        // display to wake and the screen to unlock.
+        if WallpaperRefreshPolicy.shouldDeferCapture(displayAsleep: WallpaperTheme.displayIsAsleep(),
+                                                     screenLocked: screenIsLocked) {
+            if force || afterWake { wallpaperWakeState.markPending() }
+            return
+        }
+        guard !wallpaperThemeCheckInFlight else {
+            if afterWake { wallpaperWakeState.markPending() }
+            return
+        }
         // A full-screen app's Space has no wallpaper window for ScreenCaptureKit
         // to see, so it returns the app itself. That is what repainted the UI
         // black/white 1–2 s after the Input banner appeared (and after leaving
@@ -442,19 +456,27 @@ extension AppDelegate {
         // thumbnail surface; defer (the stale path applies it afterwards).
         guard !missionControlPresenting() else {
             windowPaletteStale = true
+            if afterWake { wallpaperWakeState.markPending() }
             return
         }
         // Event-only mode (one picture everywhere): activation/wake checks
         // first compare this Space's sampled file identity, so bringing
         // EdgePilot forward does not capture again for the same picture.
+        // Live-wallpaper overlays are the exception: their pixels change
+        // with no change to the underlying desktop-image file.
         let sampleSpaceID = WallpaperTheme.activeSpaceID()
         let sampleFileIdentity = WallpaperTheme.fileIdentity()
         let sampleHasFullDisplayOverlay = WallpaperTheme.hasFullDisplayOverlay()
-        if onlyIfChanged, WallpaperTheme.identityMatches(
-            lastSampleFileBySpace[sampleSpaceID], sampleFileIdentity) {
+        if WallpaperRefreshPolicy.shouldSkipForUnchangedIdentity(
+            onlyIfChanged: onlyIfChanged,
+            hasFullDisplayOverlay: sampleHasFullDisplayOverlay,
+            identityMatches: WallpaperTheme.identityMatches(
+                lastSampleFileBySpace[sampleSpaceID], sampleFileIdentity)) {
             return
         }
-        if let reusable = reusableWallpaperSeed(spaceID: sampleSpaceID,
+        if !WallpaperRefreshPolicy.shouldBypassSeedCache(
+            afterWake: afterWake, hasFullDisplayOverlay: sampleHasFullDisplayOverlay),
+           let reusable = reusableWallpaperSeed(spaceID: sampleSpaceID,
                                                 identity: sampleFileIdentity,
                                                 hasFullDisplayOverlay: sampleHasFullDisplayOverlay) {
             lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
@@ -475,6 +497,7 @@ extension AppDelegate {
         let generation = wallpaperRefreshGeneration
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.finishWallpaperCapture() }
             var seed = await WallpaperTheme.sample()
             // A picture change crossfades over ~1 s: a sample taken in the
             // first moments blends old and new pictures (verified: a blend
@@ -501,7 +524,6 @@ extension AppDelegate {
                     seed = await WallpaperTheme.sample()
                 }
             }
-            self.wallpaperThemeCheckInFlight = false
             guard self.wallpaperThemeEnabled,
                   self.themedDialogPanel == nil, !self.showingWelcome else { return }
             // The user may have switched Spaces (or a newer sample may have
@@ -514,7 +536,17 @@ extension AppDelegate {
                 return
             }
             guard let seed else {
-                if force {
+                if afterWake, self.wallpaperWakeState.consumeRetry() {
+                    let attempt = WallpaperWakeState.maxRetries
+                        - self.wallpaperWakeState.retriesRemaining
+                    let delay = attempt == 1 ? 0.7 : 1.5
+                    Log.lifecycle("Wallpaper theme: capture not ready after wake; retry \(attempt)")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        guard let self, self.wallpaperThemeEnabled else { return }
+                        self.wallpaperWakeState.markPending()
+                        self.attemptPendingWakeCapture()
+                    }
+                } else if force {
                     let permission = CGPreflightScreenCaptureAccess() ? "on" : "off"
                     Log.lifecycle("Wallpaper theme: no sample (Screen Recording \(permission))")
                 }
@@ -538,6 +570,7 @@ extension AppDelegate {
                     }
                 }
                 wallpaperSeedBySpace[sampleSpaceID] = current
+                if afterWake { self.wallpaperWakeState.markCaptureSucceeded() }
                 Log.lifecycle("Wallpaper theme: sample matches current palette, kept")
                 return
             }
@@ -552,6 +585,7 @@ extension AppDelegate {
             }
             wallpaperSeedBySpace[sampleSpaceID] = seed
             lastWallpaperSamplePermission = CGPreflightScreenCaptureAccess()
+            if afterWake { self.wallpaperWakeState.markCaptureSucceeded() }
             // A failed sample keeps the last generated palette on screen.
             self.applyWallpaperPalette(seed, reason: "wallpaper",
                                        persistForLaunch: !sampleHasFullDisplayOverlay)
@@ -567,6 +601,49 @@ extension AppDelegate {
                 }
             }
         }
+    }
+
+    /// Clears the in-flight flag and immediately services a wake/unlock that
+    /// arrived while the previous capture was still running.
+    func finishWallpaperCapture() {
+        wallpaperThemeCheckInFlight = false
+        guard wallpaperWakeState.pendingFreshCapture, wallpaperThemeEnabled else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.attemptPendingWakeCapture()
+        }
+    }
+
+    /// Starts the fresh post-wake capture once the display is awake and the
+    /// screen is unlocked. Dark wakes and lock-screen notifications only
+    /// leave `pendingFreshCapture` set; they must not consume a capture.
+    func attemptPendingWakeCapture(attempt: Int = 0) {
+        guard wallpaperThemeEnabled, wallpaperWakeState.pendingFreshCapture else { return }
+        let displayAsleep = WallpaperTheme.displayIsAsleep()
+        if WallpaperRefreshPolicy.shouldDeferCapture(displayAsleep: displayAsleep,
+                                                     screenLocked: screenIsLocked) {
+            // While locked, the unlock notification will call us again. If
+            // only the display flag is lagging right after display wake,
+            // re-check briefly before relying on another notification.
+            if displayAsleep, !screenIsLocked, attempt < 6 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    self?.attemptPendingWakeCapture(attempt: attempt + 1)
+                }
+            }
+            return
+        }
+        guard !wallpaperThemeCheckInFlight, !showingWelcome, themedDialogPanel == nil,
+              spaceAllowsWallpaperSampling(), !missionControlPresenting() else {
+            guard attempt < 6 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.attemptPendingWakeCapture(attempt: attempt + 1)
+            }
+            return
+        }
+        guard wallpaperWakeState.takePendingCapture(displayAsleep: displayAsleep,
+                                                    screenLocked: screenIsLocked) else { return }
+        lastWallpaperThemeCheck = .distantPast
+        Log.lifecycle("Wallpaper theme: sampling after wake/unlock")
+        refreshWallpaperTheme(force: true, afterWake: true)
     }
 
     /// Waits until the Space transition and any prior capture have settled,
@@ -662,8 +739,10 @@ extension AppDelegate {
         moveWindowToActiveSpaceIfNeeded()
         // A sample already in flight will store this Space's identity; a
         // second capture here would only race it.
-        guard wallpaperThemeEnabled, !wallpaperThemeCheckInFlight,
-              let fileIdentity = WallpaperTheme.fileIdentity() else { return }
+        guard wallpaperThemeEnabled, !wallpaperThemeCheckInFlight else { return }
+        let fileIdentity = WallpaperTheme.fileIdentity()
+        let overlayShowing = WallpaperTheme.hasFullDisplayOverlay()
+        guard fileIdentity != nil || overlayShowing else { return }
         let spaceID = WallpaperTheme.activeSpaceID()
         // A Space switch presents a static picture, so only an in-place
         // picture edit (same Space across ticks) needs the settle wait that
@@ -672,18 +751,25 @@ extension AppDelegate {
         lastWallpaperIdentitySpace = spaceID
         if spaceChanged {
             Log.lifecycle("Wallpaper watcher detected Space \(spaceID) change while hidden \(NSApp.isHidden)")
-            if let cached = wallpaperSeedBySpace[spaceID],
+            if !overlayShowing,
+               let cached = wallpaperSeedBySpace[spaceID],
                WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], fileIdentity) {
                 applyWallpaperPalette(cached, reason: "Space palette",
-                                      persistForLaunch: !WallpaperTheme.hasFullDisplayOverlay())
+                                      persistForLaunch: true)
             } else {
                 refreshWallpaperTheme(force: true)
             }
             return
         }
-        guard !WallpaperTheme.identityMatches(lastSampleFileBySpace[spaceID], fileIdentity) else {
-            return
+        let identityMatches = WallpaperTheme.identityMatches(
+            lastSampleFileBySpace[spaceID], fileIdentity)
+        if !identityMatches {
+            refreshWallpaperTheme(force: true, settleConfirm: true)
+        } else if overlayShowing {
+            // A live wallpaper changes pixels while its backing file stays
+            // identical; keep sampling on the watcher cadence (throttled by
+            // refreshWallpaperTheme) instead of letting identity hide it.
+            refreshWallpaperTheme()
         }
-        refreshWallpaperTheme(force: true, settleConfirm: true)
     }
 }

@@ -5,6 +5,23 @@ import Darwin
 enum SystemActions {
     nonisolated(unsafe) private static var inputBeforeMute: Float = 0.5
 
+    enum MuteToggle: Equatable {
+        case mute(previousVolume: Double)
+        case unmute(target: Double)
+    }
+
+    /// Chooses mute vs unmute from the live hardware state, not the cached
+    /// app volume: the Mac's own mute key leaves the scalar at its old level
+    /// while setting `kAudioDevicePropertyMute`, and restoring only the
+    /// scalar then keeps playing silence.
+    static func muteToggle(volume: Double, isMuted: Bool, rememberedVolume: Double) -> MuteToggle {
+        if isMuted || volume <= 0.001 {
+            let target = volume > 0.001 ? volume : max(0.05, min(1, rememberedVolume))
+            return .unmute(target: target)
+        }
+        return .mute(previousVolume: volume)
+    }
+
     /// The default output device, or nil when CoreAudio has none.
     private static func defaultOutputDevice() -> AudioDeviceID? {
         var address = AudioObjectPropertyAddress(
@@ -19,11 +36,9 @@ enum SystemActions {
         return device
     }
 
-    /// Reads the live output level so the meter matches the system at launch.
-    static func currentVolume() -> Double? {
-        guard let device = defaultOutputDevice() else { return nil }
+    private static func readOutputScalar(_ device: AudioDeviceID) -> Float? {
         func read(_ selector: AudioObjectPropertySelector,
-                  element: AudioObjectPropertyElement) -> Double? {
+                  element: AudioObjectPropertyElement) -> Float? {
             var address = AudioObjectPropertyAddress(
                 mSelector: selector,
                 mScope: kAudioDevicePropertyScopeOutput,
@@ -33,20 +48,103 @@ enum SystemActions {
             var value: Float = 0
             var size = UInt32(MemoryLayout<Float>.size)
             guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
-            return Double(value)
+            return value
         }
-        let scalar: Double?
         if let value = read(kAudioDevicePropertyVolumeScalar, element: kAudioObjectPropertyElementMain) {
-            scalar = value
-        } else if let left = read(kAudioDevicePropertyVolumeScalar, element: 1),
-                  let right = read(kAudioDevicePropertyVolumeScalar, element: 2) {
-            scalar = (left + right) / 2
-        } else {
-            scalar = read(kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-                          element: kAudioObjectPropertyElementMain)
+            return value
         }
-        guard let scalar else { return nil }
-        return logicalVolume(fromHardware: Float(scalar), device: device)
+        if let left = read(kAudioDevicePropertyVolumeScalar, element: 1),
+           let right = read(kAudioDevicePropertyVolumeScalar, element: 2) {
+            return (left + right) / 2
+        }
+        return read(kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                    element: kAudioObjectPropertyElementMain)
+    }
+
+    private static func muteValue(_ device: AudioDeviceID,
+                                  element: AudioObjectPropertyElement) -> UInt32? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: element
+        )
+        guard AudioObjectHasProperty(device, &address) else { return nil }
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value
+    }
+
+    private static func isOutputMuted(_ device: AudioDeviceID) -> Bool? {
+        if let value = muteValue(device, element: kAudioObjectPropertyElementMain) {
+            return value != 0
+        }
+        let channels = [AudioObjectPropertyElement(1), AudioObjectPropertyElement(2)]
+            .compactMap { muteValue(device, element: $0) }
+        return channels.isEmpty ? nil : channels.contains { $0 != 0 }
+    }
+
+    /// Sets or clears the system mute property on a device. Writing a
+    /// non-zero scalar does not clear this flag by itself, so without it the
+    /// UI reports sound while the output stays silent until Control Center
+    /// toggles mute. Returns false when the device has no settable mute flag.
+    @discardableResult
+    private static func setOutputMuted(_ muted: Bool, device: AudioDeviceID) -> Bool {
+        func settable(_ element: AudioObjectPropertyElement) -> Bool {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(device, &address) else { return false }
+            var flag = DarwinBoolean(false)
+            guard AudioObjectIsPropertySettable(device, &address, &flag) == noErr else { return false }
+            return flag.boolValue
+        }
+        let elements: [AudioObjectPropertyElement]
+        if settable(kAudioObjectPropertyElementMain) {
+            elements = [kAudioObjectPropertyElementMain]
+        } else {
+            elements = [AudioObjectPropertyElement(1), AudioObjectPropertyElement(2)].filter(settable)
+        }
+        guard !elements.isEmpty else { return false }
+        let value: UInt32 = muted ? 1 : 0
+        var applied = false
+        for element in elements {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyMute,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            var write = value
+            if AudioObjectSetPropertyData(device, &address, 0, nil,
+                                          UInt32(MemoryLayout<UInt32>.size), &write) == noErr {
+                applied = true
+            }
+        }
+        return applied
+    }
+
+    /// Toggles the hardware mute flag on the default output without touching
+    /// the scalar level. The Mac's volume keys treat this as a normal mute,
+    /// so pressing them unmutes and steps the level as expected.
+    @discardableResult
+    static func setOutputMuted(_ muted: Bool) -> Bool {
+        guard let device = defaultOutputDevice() else { return false }
+        return setOutputMuted(muted, device: device)
+    }
+
+    /// Live scalar level and system mute flag for the default output device.
+    static func currentOutputLevel() -> (volume: Double, muted: Bool)? {
+        guard let device = defaultOutputDevice(), let scalar = readOutputScalar(device) else { return nil }
+        return (logicalVolume(fromHardware: scalar, device: device),
+                isOutputMuted(device) ?? false)
+    }
+
+    /// Reads the live output level so the meter matches the system at launch.
+    static func currentVolume() -> Double? {
+        guard let level = currentOutputLevel() else { return nil }
+        return level.muted ? 0 : level.volume
     }
 
     /// Bluetooth stacks quantise absolute volume (macOS's own volume keys step
@@ -210,6 +308,12 @@ enum SystemActions {
             volumeLock.lock()
             volumeControls.removeValue(forKey: device)
             volumeLock.unlock()
+            return
+        }
+        // Any audible level written by EdgePilot also releases the system
+        // mute property left behind by the Mac's own mute key/Control Center.
+        if value > 0 {
+            setOutputMuted(false, device: device)
         }
     }
 
