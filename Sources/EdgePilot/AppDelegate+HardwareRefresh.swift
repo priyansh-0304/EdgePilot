@@ -196,6 +196,7 @@ extension AppDelegate {
 
     func refreshVisibleMediaHUD() {
         guard !screenIsLocked, !practiceModeEnabled,
+              Date().timeIntervalSince(mediaScrubLastDeltaAt) > 0.4,
               let timeText = MediaActions.cachedTimeText,
               let fraction = MediaActions.cachedFraction else { return }
         levelHUD.refreshScrub(valueText: timeText, fill: fraction)

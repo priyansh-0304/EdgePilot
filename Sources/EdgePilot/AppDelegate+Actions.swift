@@ -475,7 +475,7 @@ extension AppDelegate {
                 case .keyboard:
                     refreshKeyboardFromHardware(reason: "gesture start", updateHUD: false)
                 case .media:
-                    mediaScrubPreview.reset()
+                    mediaScrubPreview.reset(actual: MediaActions.cachedFraction)
                 case .off, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .appSwitcher:
                     break
                 }
@@ -562,29 +562,30 @@ extension AppDelegate {
             levelHUD.show(symbol: "light.max", value: actual, position: edge, kind: .keyboard)
             hapticTick(action: .keyboard, level: actual)
         case .media:
-            mediaAccumulator += scaled
-            guard abs(mediaAccumulator) >= 0.05 else { return }
-            let forward = mediaAccumulator > 0
-            let steps = min(3, max(1, Int(abs(mediaAccumulator) / 0.05)))
-            for _ in 0..<steps {
-                guard MediaActions.scrub(forward: forward) else {
+            mediaScrubLastDeltaAt = Date()
+            _ = mediaScrubPreview.move(by: scaled)
+            if let seekDelta = mediaScrubPreview.takeSeekDelta() {
+                guard let applied = MediaActions.scrub(byFraction: seekDelta) else {
                     reportFailure("Allow Accessibility for browser media or Automation for Music and Spotify",
                                   symbol: "waveform", position: edge)
                     return
                 }
+                mediaScrubPreview.commitSeek(applied: applied)
+                hapticScrub()
             }
-            mediaAccumulator = 0
-            if let timeText = MediaActions.cachedTimeText, let fraction = MediaActions.cachedFraction {
-                mediaScrubPreview.sync(actual: fraction)
-                levelHUD.showScrub(valueText: timeText, fill: fraction, position: edge)
+            let fraction = mediaScrubPreview.fraction
+            if let duration = MediaActions.displayedDuration {
+                let position = fraction * duration
+                levelHUD.showScrub(
+                    valueText: "\(MediaActions.formatTime(position)) / \(MediaActions.formatTime(duration))",
+                    fill: fraction, position: edge)
             } else {
-                // The position query lands asynchronously; move the meter
-                // right away so the scrub itself has visible feedback.
-                let fill = mediaScrubPreview.advance(forward: forward, steps: steps)
-                levelHUD.showScrub(valueText: forward ? "»" : "«", fill: fill, position: edge)
+                // The position query lands asynchronously; drive the meter
+                // from swipe distance until the duration is known.
+                levelHUD.showScrub(valueText: scaled >= 0 ? "»" : "«",
+                                   fill: fraction, position: edge)
             }
-            hapticScrub()
-            inputStatus.stringValue = forward ? "Scrubbing forward" : "Scrubbing backward"
+            inputStatus.stringValue = scaled >= 0 ? "Scrubbing forward" : "Scrubbing backward"
         case .nextWindow, .previousWindow,
              .snippet, .emoji, .dictation, .appSwitcher:
             break // handled above (discrete latch or live switcher)
@@ -928,22 +929,18 @@ extension AppDelegate {
             hapticTick(action: .keyboard, level: level)
         case .media:
             // Practice scrubbing runs against a fixed five-minute demo
-            // timeline, starting at 0:00, using the same accumulator
-            // thresholds as real scrubbing so the bar and timer move
-            // exactly as they would for a real track. Nothing is sought.
-            if previewPosition == nil { previewPosition = 0 }
-            previewMediaAccumulator += scaled
+            // timeline, starting at 0:00. Swipe distance maps to a fraction
+            // of the demo track like the real scrub, so fast swipes and
+            // momentum move the slider the same way. Nothing is sought.
+            let previous = previewPosition ?? 0
+            let position = min(300, max(0, previous + scaled * 300))
+            previewPosition = position
+            previewMediaAccumulator += (position - previous) / 300
             var stepped = false
             if abs(previewMediaAccumulator) >= 0.05 {
-                let steps = min(3, max(1, Int(abs(previewMediaAccumulator) / 0.05)))
-                if var position = previewPosition {
-                    position += (previewMediaAccumulator > 0 ? 15.0 : -15.0) * Double(steps)
-                    previewPosition = min(300, max(0, position))
-                }
                 previewMediaAccumulator = 0
                 stepped = true
             }
-            let position = previewPosition ?? 0
             let demoText = "\(MediaActions.formatTime(position)) / \(MediaActions.formatTime(300))"
             levelHUD.showScrub(valueText: demoText, fill: position / 300, position: edge)
             if stepped { hapticScrub() }

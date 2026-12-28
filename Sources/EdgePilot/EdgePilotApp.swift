@@ -65,7 +65,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var currentBrightness = 0.5
     var currentVolume = 0.5
     var currentKeyboard = 0.5
-    var mediaAccumulator = 0.0
     var volumeBeforeMute = 0.5
     var sensitivity = 1.0
     var sensitivityLabel: NSTextField?
@@ -174,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var hardwareRefreshedEdges: Set<Edge> = []
     var hardwareGestureLastAt: [Edge: Date] = [:]
     var mediaScrubPreview = MediaScrubPreview()
+    var mediaScrubLastDeltaAt = Date.distantPast
     var hardwareHUDPollTimer: Timer?
     var hasCompletedLaunch = false
     var activationRefreshArmed = false

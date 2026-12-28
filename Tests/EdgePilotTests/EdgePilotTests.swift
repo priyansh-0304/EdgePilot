@@ -327,23 +327,44 @@ struct EdgePilotTests {
             force: true, afterWake: false, spaceAllowsSampling: true))
     }
 
-    @Test func mediaScrubPreviewMovesImmediatelyAndStaysInRange() {
+    @Test func mediaScrubPreviewMovesProportionallyAndBatchesSeeks() {
         var preview = MediaScrubPreview()
+        // No cached position: starts mid-track. A cached position seeds the
+        // slider so the HUD resumes where playback actually is.
+        preview.reset(actual: nil)
         #expect(preview.fraction == 0.5)
-        let forward = preview.advance(forward: true, steps: 1)
-        #expect(forward > 0.5)
-        let backward = preview.advance(forward: false, steps: 1)
-        #expect(abs(backward - 0.5) < 0.0001)
-        preview.sync(actual: 0.9)
-        #expect(preview.fraction == 0.9)
-        _ = preview.advance(forward: true, steps: 3)
+        preview.reset(actual: 0.3)
+        #expect(preview.fraction == 0.3)
+        #expect(preview.sentFraction == 0.3)
+
+        // Small moves slide the bar immediately without sending a seek.
+        #expect(abs(preview.move(by: 0.02) - 0.02) < 0.0001)
+        #expect(abs(preview.fraction - 0.32) < 0.0001)
+        #expect(preview.takeSeekDelta() == nil)
+        // Crossing the threshold sends the whole pending movement at once,
+        // so a fast swipe is not truncated to a few fixed steps.
+        #expect(abs(preview.move(by: 0.5) - 0.5) < 0.0001)
+        let seek = preview.takeSeekDelta()
+        #expect(seek != nil && abs(seek! - 0.52) < 0.0001)
+        // A coarse seek (rounded up) moves the sent anchor past the slider;
+        // the next seek waits for the slider to catch up.
+        preview.commitSeek(applied: 0.55)
+        #expect(abs(preview.sentFraction - 0.85) < 0.0001)
+        #expect(preview.takeSeekDelta() == nil)
+
+        // Clamping at the ends applies the same limit to what is sent.
+        #expect(abs(preview.move(by: 1.0) - 0.18) < 0.0001)
         #expect(preview.fraction == 1)
-        preview.reset()
-        #expect(preview.fraction == 0.5)
-        _ = preview.advance(forward: false, steps: 3)
-        _ = preview.advance(forward: false, steps: 3)
-        _ = preview.advance(forward: false, steps: 3)
-        #expect(preview.fraction == 0)
+        #expect(abs(preview.takeSeekDelta()! - 0.15) < 0.0001)
+        preview.commitSeek(applied: 0.15)
+        #expect(preview.move(by: 0.5) == 0)
+        #expect(preview.takeSeekDelta() == nil)
+
+        // Reversing mid-gesture sends a negative delta once it crosses too.
+        #expect(abs(preview.move(by: -0.07) + 0.07) < 0.0001)
+        #expect(abs(preview.takeSeekDelta()! + 0.07) < 0.0001)
+        preview.commitSeek(applied: -0.07)
+        #expect(preview.takeSeekDelta() == nil)
     }
 
     @Test func unchangedWallpaperSkipsCaptureButLiveOverlayRefreshes() {

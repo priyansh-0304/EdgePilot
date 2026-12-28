@@ -36,7 +36,6 @@ extension AppDelegate {
             releaseGatedGesture()
             clampBrightnessForLockScreen()
             lastHapticLevels.removeAll()
-            mediaAccumulator = 0
         } else {
             Log.lifecycle("Screen unlocked")
             levelHUD.releaseAll()

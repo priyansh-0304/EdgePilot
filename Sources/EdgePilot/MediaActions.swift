@@ -7,24 +7,39 @@ import IOKit.hidsystem
 
 /// Media control for the now-playing app. Browsers rarely accept MediaRemote
 /// commands, so synthetic arrow keys are used when Accessibility is granted.
-/// Visual scrub feedback used until the target's real position/duration
-/// query lands. The meter starts mid-range so both directions visibly move
-/// from the very first scrub batch instead of sitting at zero.
+/// Tracks the scrub HUD slider during one swipe. Swipe distance maps to a
+/// fraction of the track, like volume/brightness map distance to a level:
+/// the slider moves on every delta (including momentum), while seek commands
+/// are only sent once the pending visual movement reaches a small threshold.
 struct MediaScrubPreview {
     private(set) var fraction: Double = 0.5
+    private(set) var sentFraction: Double = 0.5
 
-    mutating func reset() {
-        fraction = 0.5
+    mutating func reset(actual: Double?) {
+        let seed = min(1, max(0, actual ?? 0.5))
+        fraction = seed
+        sentFraction = seed
     }
 
-    mutating func advance(forward: Bool, steps: Int) -> Double {
-        let step = 0.08 * Double(min(3, max(1, steps)))
-        fraction = min(1, max(0, fraction + (forward ? step : -step)))
-        return fraction
+    /// Moves the slider by `delta` and returns the clamped movement applied.
+    mutating func move(by delta: Double) -> Double {
+        let before = fraction
+        fraction = min(1, max(0, fraction + delta))
+        return fraction - before
     }
 
-    mutating func sync(actual: Double) {
-        fraction = min(1, max(0, actual))
+    /// Signed visual movement owed to the player once it reaches `threshold`.
+    /// Nil below the threshold. The caller commits what the player actually
+    /// applied so coarse seek steps (5 s arrows) accumulate their remainder
+    /// instead of drifting away from the slider.
+    mutating func takeSeekDelta(threshold: Double = 0.05) -> Double? {
+        let pending = fraction - sentFraction
+        guard abs(pending) >= threshold else { return nil }
+        return pending
+    }
+
+    mutating func commitSeek(applied delta: Double) {
+        sentFraction = min(1, max(0, sentFraction + delta))
     }
 }
 
@@ -117,6 +132,10 @@ enum MediaActions {
         return min(1, max(0, time.position / time.duration))
     }
 
+    static var displayedDuration: Double? {
+        displayedTime?.duration
+    }
+
     static var cachedTimeText: String? {
         guard let time = displayedTime else { return nil }
         return "\(Self.formatTime(time.position)) / \(Self.formatTime(time.duration))"
@@ -170,8 +189,16 @@ enum MediaActions {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
+    /// Seeks by a signed fraction of the current track (positive = forward)
+    /// and returns the signed fraction actually applied, or nil on failure.
+    /// Scriptable players and browsers use their known duration so swipe
+    /// distance maps to the track proportional to the HUD slider; without a
+    /// duration the previous fixed-step mapping is kept.
     @discardableResult
-    static func scrub(forward: Bool) -> Bool {
+    static func scrub(byFraction delta: Double) -> Double? {
+        let forward = delta > 0
+        let fraction = abs(delta)
+        let sign = forward ? 1.0 : -1.0
         let target = mediaTarget
         noteTarget(target)
         if let target {
@@ -186,25 +213,55 @@ enum MediaActions {
                 if browserWindowTitle(pid: target.pid) != browserTitle {
                     invalidateBrowserCache()
                 }
-                guard canPostKeys, post(forward ? 124 : 123, to: target.pid) else { return false }
+                guard canPostKeys else { return nil }
+                let knownDuration = browserPID == target.pid && browserDuration > 0
+                    ? browserDuration : nil
+                // Arrow keys seek in fixed 5 s steps; convert the requested
+                // fraction of the track into that many presses, one batch at
+                // a time so a fast swipe can cover a large part of a video.
+                let presses: Int
+                if let knownDuration {
+                    presses = max(1, Int((fraction * knownDuration / 5).rounded()))
+                } else {
+                    presses = max(1, Int((fraction / 0.05).rounded()))
+                }
+                for _ in 0..<presses {
+                    guard post(forward ? 124 : 123, to: target.pid) else { return nil }
+                }
+                let appliedSeconds = 5 * Double(presses)
                 if browserPID == target.pid, browserDuration > 0 {
                     let base = browserEstimatedPosition ?? projectedBrowserPosition
-                    let moved = base + (forward ? 5 : -5)
+                    let moved = base + sign * appliedSeconds
                     browserEstimatedPosition = min(browserDuration, max(0, moved))
                 }
                 scheduleBrowserRefresh(pid: target.pid)
-                return true
+                return sign * (knownDuration.map { appliedSeconds / $0 } ?? fraction)
             }
             if let player = scriptablePlayer(target.bundleID) {
-                if scriptScrub(player, forward: forward) { return true }
+                let knownDuration = cachedPlayerName == player && cachedDuration > 0
+                    ? cachedDuration : nil
+                let seconds = knownDuration.map { fraction * $0 } ?? fraction / 0.05 * 15
+                let amount = max(1, Int(seconds.rounded()))
+                if scriptScrub(player, amount: amount, forward: forward) {
+                    return knownDuration.map { sign * Double(amount) / $0 } ?? (sign * fraction)
+                }
                 // Automation was denied; MediaRemote scrub is a no-op on this
                 // macOS, so surface the missing permission instead.
-                if automationDenied { return false }
+                if automationDenied { return nil }
             }
         }
-        if sendRemote(forward ? forward15 : rewind15) { return true }
-        if canPostKeys, postMediaKey(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND) { return true }
-        return false
+        let steps = min(10, max(1, Int((fraction / 0.05).rounded())))
+        var sent = false
+        for _ in 0..<steps where sendRemote(forward ? forward15 : rewind15) {
+            sent = true
+        }
+        if sent { return sign * fraction }
+        if canPostKeys {
+            for _ in 0..<steps where postMediaKey(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND) {
+                sent = true
+            }
+        }
+        return sent ? sign * fraction : nil
     }
 
     @discardableResult
@@ -372,20 +429,20 @@ enum MediaActions {
                          label: "Skip via \(app) script")
     }
 
-    private static func scriptScrub(_ app: String, forward: Bool) -> Bool {
+    private static func scriptScrub(_ app: String, amount: Int, forward: Bool) -> Bool {
         // Clamp at zero: a negative position errors and the seek is lost.
         let operation = forward ? "+" : "-"
         let source = """
         tell application "\(app)"
-            set newPosition to (player position) \(operation) 15
+            set newPosition to (player position) \(operation) \(amount)
             if newPosition < 0 then set newPosition to 0
             set player position to newPosition
         end tell
         """
-        let queued = runScript(source, label: "Scrub via \(app) script")
+        let queued = runScript(source, label: "Scrub via \(app) script (\(amount)s)")
         if queued {
             let base = estimatedPosition ?? projectedTrackPosition
-            let moved = max(0, base + (forward ? 15 : -15))
+            let moved = max(0, base + (forward ? Double(amount) : -Double(amount)))
             estimatedPosition = cachedDuration > 0 ? min(moved, cachedDuration) : moved
             cachedPlayerName = app
             scheduleTrackRefresh(app)
