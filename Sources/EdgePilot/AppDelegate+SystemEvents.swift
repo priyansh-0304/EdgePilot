@@ -429,6 +429,7 @@ extension AppDelegate {
         // runs it after display wake and unlock.
         wallpaperWakeState.noteWake()
         attemptPendingWakeCapture()
+        scheduleSystemRefresh(reason: "wake", delay: 0.2)
     }
 
     @objc func systemScreensDidWake(_ notification: Notification) {
@@ -436,6 +437,7 @@ extension AppDelegate {
         lastWallpaperThemeCheck = .distantPast
         wallpaperWakeState.noteWake()
         attemptPendingWakeCapture()
+        scheduleSystemRefresh(reason: "display wake", delay: 0.2)
     }
 
     @objc func systemSpaceChanged(_ notification: Notification) {

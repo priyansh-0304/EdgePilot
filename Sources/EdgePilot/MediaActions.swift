@@ -19,9 +19,6 @@ enum MediaActions {
     private static let togglePlayPause = 2
     private static let pauseCommand = 1
 
-    /// The state getter is gated, so this is the last state we asked for.
-    nonisolated(unsafe) private static var assumedPlaying = true
-
     static var canPostKeys: Bool { AXIsProcessTrusted() }
 
     // Last position/duration reported by a scriptable player, updated
@@ -30,24 +27,54 @@ enum MediaActions {
     // confirming query is still in flight; the next query result
     // reconciles it.
     nonisolated(unsafe) private static var cachedPosition: Double = 0
+    nonisolated(unsafe) private static var cachedPositionDate = Date.distantPast
     nonisolated(unsafe) private static var cachedDuration: Double = 0
     nonisolated(unsafe) private static var estimatedPosition: Double?
     nonisolated(unsafe) private static var cachedPlayerName: String?
     nonisolated(unsafe) private static var refreshPending = false
+    nonisolated(unsafe) private static var queuedTrackRefreshApp: String?
+    nonisolated(unsafe) private static var cacheGeneration: UInt64 = 0
 
     // Same idea for browsers, whose seek slider is read through
     // Accessibility ("10 Minutes 37 Seconds of 26 Minutes 36 Seconds").
     // Arrow-key seeks move YouTube by 5s, which the estimate mirrors until
     // the next slider reading reconciles it.
     nonisolated(unsafe) private static var browserPosition: Double = 0
+    nonisolated(unsafe) private static var browserPositionDate = Date.distantPast
     nonisolated(unsafe) private static var browserDuration: Double = 0
     nonisolated(unsafe) private static var browserEstimatedPosition: Double?
     nonisolated(unsafe) private static var browserPID: pid_t = 0
     nonisolated(unsafe) private static var browserRefreshPending = false
+    nonisolated(unsafe) private static var queuedBrowserRefreshPID: pid_t?
+    nonisolated(unsafe) private static var browserCacheGeneration: UInt64 = 0
     // The window title the reading came from. The same browser PID serves
     // every tab, so a title change (new video/site) invalidates the cache
     // immediately at the next scrub instead of after a timed expiry.
     nonisolated(unsafe) private static var browserTitle: String?
+    nonisolated(unsafe) private static var lastTargetKey: String?
+
+    /// Called on the main queue when a delayed position/duration reading
+    /// lands, so a visible scrub HUD can show the reconciled time.
+    nonisolated(unsafe) static var onTimeCacheUpdated: (() -> Void)?
+
+    /// Advances a cached position by the time since it was read so the first
+    /// estimate after a pause in scrubbing starts near the live position.
+    static func projectedPosition(position: Double, updatedAt: Date, duration: Double,
+                                  now: Date = Date()) -> Double {
+        guard duration > 0 else { return max(0, position) }
+        let elapsed = max(0, now.timeIntervalSince(updatedAt))
+        return min(duration, max(0, position + elapsed))
+    }
+
+    private static var projectedTrackPosition: Double {
+        projectedPosition(position: cachedPosition, updatedAt: cachedPositionDate,
+                          duration: cachedDuration)
+    }
+
+    private static var projectedBrowserPosition: Double {
+        projectedPosition(position: browserPosition, updatedAt: browserPositionDate,
+                          duration: browserDuration)
+    }
 
     /// Position/duration to display, for whichever kind of target is
     /// current: a scriptable player, or a browser with a slider reading.
@@ -55,10 +82,10 @@ enum MediaActions {
         if let target = mediaTarget {
             if !target.browser, let name = cachedPlayerName, cachedDuration > 0,
                scriptablePlayer(target.bundleID) == name {
-                return (estimatedPosition ?? cachedPosition, cachedDuration)
+                return (estimatedPosition ?? projectedTrackPosition, cachedDuration)
             }
             if target.browser, target.pid == browserPID, browserDuration > 0 {
-                return (browserEstimatedPosition ?? browserPosition, browserDuration)
+                return (browserEstimatedPosition ?? projectedBrowserPosition, browserDuration)
             }
         }
         return nil
@@ -75,18 +102,42 @@ enum MediaActions {
     }
 
     private static func invalidateCache() {
+        cacheGeneration &+= 1
         cachedPosition = 0
+        cachedPositionDate = .distantPast
         cachedDuration = 0
         estimatedPosition = nil
         cachedPlayerName = nil
     }
 
     private static func invalidateBrowserCache() {
+        browserCacheGeneration &+= 1
         browserPosition = 0
+        browserPositionDate = .distantPast
         browserDuration = 0
         browserEstimatedPosition = nil
         browserPID = 0
         browserTitle = nil
+    }
+
+    /// Drops cached times when the media target changes (a different player
+    /// or browser window), so switching back never revives an old track's
+    /// position/duration.
+    private static func noteTarget(
+        _ target: (pid: pid_t, browser: Bool, bundleID: String, path: String)?
+    ) {
+        let key: String
+        if let target {
+            key = target.browser
+                ? "browser:\(target.pid)"
+                : "player:\(scriptablePlayer(target.bundleID) ?? target.bundleID)"
+        } else {
+            key = "none"
+        }
+        guard key != lastTargetKey else { return }
+        lastTargetKey = key
+        invalidateCache()
+        invalidateBrowserCache()
     }
 
     static func formatTime(_ seconds: Double) -> String {
@@ -100,7 +151,9 @@ enum MediaActions {
 
     @discardableResult
     static func scrub(forward: Bool) -> Bool {
-        if let target = mediaTarget {
+        let target = mediaTarget
+        noteTarget(target)
+        if let target {
             if target.browser {
                 // Browser seeks report nothing back; never show a previous
                 // player's stale position over them. The seek slider is
@@ -114,7 +167,7 @@ enum MediaActions {
                 }
                 guard canPostKeys, post(forward ? 124 : 123, to: target.pid) else { return false }
                 if browserPID == target.pid, browserDuration > 0 {
-                    let base = browserEstimatedPosition ?? browserPosition
+                    let base = browserEstimatedPosition ?? projectedBrowserPosition
                     let moved = base + (forward ? 5 : -5)
                     browserEstimatedPosition = min(browserDuration, max(0, moved))
                 }
@@ -155,6 +208,7 @@ enum MediaActions {
                 }
             } else if let player = scriptablePlayer(target.bundleID),
                       scriptSkip(player, forward: forward) {
+                scheduleTrackRefresh(player)
                 return true
             }
         }
@@ -163,45 +217,58 @@ enum MediaActions {
         return false
     }
 
+    /// Command to send for a known playback state. Pause (1) works
+    /// everywhere; play (0) is ignored by Spotify, while toggle (2) starts
+    /// playback there and in Music.
+    static func playPauseCommand(isPlaying: Bool) -> Int {
+        isPlaying ? pauseCommand : togglePlayPause
+    }
+
+    nonisolated(unsafe) private static var playPauseQueryPending = false
+    private typealias AnyApplicationIsPlaying = @convention(c) (DispatchQueue, @convention(block) (Bool) -> Void) -> Void
+
+    /// Asks MediaRemote whether anything is playing, then sends the right
+    /// command. The state getter is gated, but the any-application getter is
+    /// available (including on the lock screen) and its block callback is
+    /// safe when typed as a block rather than a C function pointer.
+    private static func mediaRemotePlayPause(lockSafe: Bool) -> Bool {
+        guard let remoteHandle,
+              let symbol = dlsym(remoteHandle, "MRMediaRemoteGetAnyApplicationIsPlaying") else {
+            return sendRemote(togglePlayPause)
+        }
+        guard !playPauseQueryPending else { return true }
+        playPauseQueryPending = true
+        let query = unsafeBitCast(symbol, to: AnyApplicationIsPlaying.self)
+        let completion: @convention(block) (Bool) -> Void = { playing in
+            DispatchQueue.main.async {
+                playPauseQueryPending = false
+                let command = playPauseCommand(isPlaying: playing)
+                guard sendRemote(command) else {
+                    Log.failure("Play/pause MediaRemote command failed")
+                    return
+                }
+                Log.input("Play/pause via MediaRemote \(command == pauseCommand ? "pause" : "toggle")\(lockSafe ? " (lock screen)" : "")")
+            }
+        }
+        query(DispatchQueue.main, completion)
+        return true
+    }
+
     @discardableResult
     static func playPause(lockSafe: Bool = false) -> Bool {
-        if lockSafe {
-            // Only MediaRemote is safe while the lock screen owns input.
-            let command = assumedPlaying ? pauseCommand : togglePlayPause
-            assumedPlaying.toggle()
-            if sendRemote(command) {
-                Log.input("Play/pause via MediaRemote \(command == pauseCommand ? "pause" : "toggle") (lock screen)")
-                return true
-            }
-            Log.failure("Play/pause unavailable on the lock screen")
-            return false
-        }
         // Scriptable players give a real toggle, so no guessed state.
-        if let target = mediaTarget {
-            if target.browser, sendRemote(togglePlayPause) {
-                Log.input("Play/pause via MediaRemote toggle (browser)")
-                return true
-            }
-            if !target.browser, let player = scriptablePlayer(target.bundleID),
-               scriptPlayPause(player) {
-                return true
-            }
-        }
-        // Synthetic media keys are ignored on current macOS. The now-playing
-        // state getter is gated too, so track the last command we sent.
-        // Pause (1) works everywhere; play (0) is ignored by Spotify, but
-        // toggle (2) starts playback there and in Music.
-        let command = assumedPlaying ? pauseCommand : togglePlayPause
-        assumedPlaying.toggle()
-        if sendRemote(command) {
-            Log.input("Play/pause via MediaRemote \(command == pauseCommand ? "pause" : "toggle")")
+        if !lockSafe, let target = mediaTarget, !target.browser,
+           let player = scriptablePlayer(target.bundleID),
+           scriptPlayPause(player) {
             return true
         }
-        if canPostKeys, postMediaKey(NX_KEYTYPE_PLAY) {
+        if mediaRemotePlayPause(lockSafe: lockSafe) { return true }
+        if !lockSafe, canPostKeys, postMediaKey(NX_KEYTYPE_PLAY) {
             Log.input("Play/pause via media key")
             return true
         }
-        Log.failure("Play/pause had no working media path")
+        Log.failure(lockSafe ? "Play/pause unavailable on the lock screen"
+                             : "Play/pause had no working media path")
         return false
     }
 
@@ -296,7 +363,7 @@ enum MediaActions {
         """
         let queued = runScript(source, label: "Scrub via \(app) script")
         if queued {
-            let base = estimatedPosition ?? cachedPosition
+            let base = estimatedPosition ?? projectedTrackPosition
             let moved = max(0, base + (forward ? 15 : -15))
             estimatedPosition = cachedDuration > 0 ? min(moved, cachedDuration) : moved
             cachedPlayerName = app
@@ -308,43 +375,85 @@ enum MediaActions {
     /// Spotify reports duration in milliseconds; Music in seconds. Queries
     /// are coalesced and delayed briefly so the seek above has landed (and
     /// any further queued seeks ahead of this block have run) before the
-    /// player is asked where it now is.
+    /// player is asked where it now is. A result is dropped if the cache was
+    /// invalidated (target or track change) while the query was in flight.
     private static func scheduleTrackRefresh(_ app: String) {
-        guard !automationDenied, !refreshPending else { return }
+        guard !automationDenied else { return }
+        if refreshPending {
+            queuedTrackRefreshApp = app
+            return
+        }
         refreshPending = true
+        let generation = cacheGeneration
         let source = "tell application \"\(app)\" to return (player position as text) & \",\" & (duration of current track as text)"
         automationQueue.asyncAfter(deadline: .now() + 0.3) {
-            refreshPending = false
-            guard !automationDenied, !LockScreenState.isCurrentlyLocked(),
-                  let script = NSAppleScript(source: source) else { return }
-            var error: NSDictionary?
-            let result = script.executeAndReturnError(&error)
-            guard error == nil, let text = result.stringValue else { return }
-            let parts = text.split(separator: ",").compactMap { Double($0) }
-            guard parts.count == 2 else { return }
-            cachedPosition = parts[0]
-            cachedDuration = app == "Spotify" ? parts[1] / 1000 : parts[1]
-            cachedPlayerName = app
-            estimatedPosition = nil
+            var reading: (position: Double, duration: Double)?
+            if !automationDenied, !LockScreenState.isCurrentlyLocked(),
+               let script = NSAppleScript(source: source) {
+                var error: NSDictionary?
+                let result = script.executeAndReturnError(&error)
+                if error == nil, let text = result.stringValue {
+                    let parts = text.split(separator: ",").compactMap { Double($0) }
+                    if parts.count == 2 {
+                        reading = (parts[0], app == "Spotify" ? parts[1] / 1000 : parts[1])
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                refreshPending = false
+                if generation == cacheGeneration, let reading {
+                    cachedPosition = reading.position
+                    cachedPositionDate = Date()
+                    cachedDuration = reading.duration
+                    cachedPlayerName = app
+                    estimatedPosition = nil
+                    onTimeCacheUpdated?()
+                }
+                if let queued = queuedTrackRefreshApp {
+                    queuedTrackRefreshApp = nil
+                    scheduleTrackRefresh(queued)
+                }
+            }
         }
     }
 
     /// Read the browser seek slider's spoken value through Accessibility
     /// and parse out position/duration. Coalesced and delayed like the
     /// scriptable refresh so rapid seeks don't walk the tree constantly.
+    /// Readings are dropped if the cache was invalidated or the window title
+    /// changed mid-query (tab/video switch).
     private static func scheduleBrowserRefresh(pid: pid_t) {
-        guard canPostKeys, !browserRefreshPending else { return }
+        guard canPostKeys else { return }
+        if browserRefreshPending {
+            queuedBrowserRefreshPID = pid
+            return
+        }
         browserRefreshPending = true
+        let generation = browserCacheGeneration
         automationQueue.asyncAfter(deadline: .now() + 0.15) {
-            browserRefreshPending = false
-            // Accessibility queries stay off the lock screen too.
-            guard !LockScreenState.isCurrentlyLocked(),
-                  let seek = queryBrowserSeek(pid: pid) else { return }
-            browserPosition = seek.position
-            browserDuration = seek.duration
-            browserPID = pid
-            browserEstimatedPosition = nil
-            browserTitle = browserWindowTitle(pid: pid)
+            var reading: (position: Double, duration: Double, title: String?)?
+            if !LockScreenState.isCurrentlyLocked(), let title = browserWindowTitle(pid: pid) {
+                if let seek = queryBrowserSeek(pid: pid),
+                   browserWindowTitle(pid: pid) == title {
+                    reading = (seek.position, seek.duration, title)
+                }
+            }
+            DispatchQueue.main.async {
+                browserRefreshPending = false
+                if generation == browserCacheGeneration, let reading {
+                    browserPosition = reading.position
+                    browserPositionDate = Date()
+                    browserDuration = reading.duration
+                    browserPID = pid
+                    browserEstimatedPosition = nil
+                    browserTitle = reading.title
+                    onTimeCacheUpdated?()
+                }
+                if let queued = queuedBrowserRefreshPID {
+                    queuedBrowserRefreshPID = nil
+                    scheduleBrowserRefresh(pid: queued)
+                }
+            }
         }
     }
 

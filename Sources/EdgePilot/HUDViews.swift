@@ -66,7 +66,7 @@ final class LevelHUD {
     private var contentKind: ContentKind = .other
 
     enum ContentKind {
-        case volume, brightness, keyboard, other
+        case volume, brightness, keyboard, media, other
     }
 
     private static let verticalSize = NSSize(width: 66, height: 220)
@@ -79,8 +79,12 @@ final class LevelHUD {
                 fill: normalized, position: position, kind: kind)
     }
 
+    static func canRefresh(kind: ContentKind, currentKind: ContentKind, visible: Bool) -> Bool {
+        kind == currentKind && visible
+    }
+
     static func canRefreshVolume(kind: ContentKind, visible: Bool) -> Bool {
-        kind == .volume && visible
+        canRefresh(kind: .volume, currentKind: kind, visible: visible)
     }
 
     /// Refreshes the visible volume meter when the system volume changes
@@ -89,6 +93,14 @@ final class LevelHUD {
     func refreshVolume(symbol: String, value: Double) {
         guard Self.canRefreshVolume(kind: contentKind, visible: panel?.isVisible ?? false) else { return }
         show(symbol: symbol, value: value, position: position, kind: .volume)
+    }
+
+    /// Refreshes a visible continuous level card of the same kind (brightness
+    /// or keyboard) from live hardware without replacing another action's card.
+    func refreshLevel(symbol: String, value: Double, kind: ContentKind) {
+        guard Self.canRefresh(kind: kind, currentKind: contentKind,
+                              visible: panel?.isVisible ?? false) else { return }
+        show(symbol: symbol, value: value, position: position, kind: kind)
     }
 
     // MARK: Symbol-only badge
@@ -221,7 +233,16 @@ final class LevelHUD {
     func showScrub(valueText: String, fill: Double, position: Edge) {
         present(symbol: "waveform", valueText: valueText,
                 fill: min(1, max(0, fill)), position: position,
-                iconImage: MediaActions.scrubTargetIcon, kind: .other)
+                iconImage: MediaActions.scrubTargetIcon, kind: .media)
+    }
+
+    /// Updates the visible scrub card when a delayed position query lands.
+    func refreshScrub(valueText: String, fill: Double) {
+        guard Self.canRefresh(kind: .media, currentKind: contentKind,
+                              visible: panel?.isVisible ?? false) else { return }
+        present(symbol: "waveform", valueText: valueText,
+                fill: min(1, max(0, fill)), position: position,
+                iconImage: MediaActions.scrubTargetIcon, kind: .media)
     }
 
     /// The screen the cursor is on, so the meter follows multi-monitor setups.
@@ -516,6 +537,11 @@ final class BrightnessBlackout {
     private var builtinDisplayIDs: [CGDirectDisplayID] = []
     private var cursorObservers: [NSObjectProtocol] = []
 
+    var isActive: Bool { !windows.isEmpty }
+    /// Called after the hardware brightness rises past the blackout floor
+    /// and the cover is dismissed, so cached levels/chips can adopt it.
+    var onHardwareLifted: ((CGDirectDisplayID, Double) -> Void)?
+
     /// Invisible cursor used while the blackout covers the display.
     /// `CGDisplayHideCursor` reports success but leaves the pointer visible
     /// for a background app; AppKit only honors the cursor for a key window.
@@ -632,11 +658,13 @@ final class BrightnessBlackout {
         poll = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                let lifted = self.builtinDisplayIDs.contains {
-                    (DisplayBrightness.builtinLevel($0) ?? 0) >= 0.01
-                }
-                if lifted {
+                let lifted = self.builtinDisplayIDs.compactMap { id -> (CGDirectDisplayID, Double)? in
+                    guard let level = DisplayBrightness.builtinLevel(id), level >= 0.01 else { return nil }
+                    return (id, Double(level))
+                }.first
+                if let lifted {
                     self.dismiss()
+                    self.onHardwareLifted?(lifted.0, lifted.1)
                 } else if !NSApp.isActive || self.windows.contains(where: { !$0.isKeyWindow }) {
                     self.keepCursorHidden()
                 } else {

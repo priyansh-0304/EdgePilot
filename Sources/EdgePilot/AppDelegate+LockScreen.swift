@@ -43,6 +43,7 @@ extension AppDelegate {
             // A wake that arrived while the lock screen was up queued one
             // fresh Auto-theme sample; take it now that the desktop is visible.
             attemptPendingWakeCapture()
+            scheduleSystemRefresh(reason: "unlock")
         }
     }
 

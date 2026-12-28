@@ -46,6 +46,19 @@ final class KeyboardBrightness {
             client, NSSelectorFromString("brightnessForKeyboard:"), keyboardID))
     }
 
+    /// Keeps a deliberate sub-1% desired level when the hardware reads 0
+    /// (below 1% is sent as exact 0 because the firmware only lights a
+    /// nonzero LED step). Real external changes are adopted.
+    static func adoptedLevel(existing: Double?, live: Double) -> Double? {
+        guard live.isFinite else { return nil }
+        let clamped = min(1, max(0, live))
+        if let existing, existing > 0, existing < 0.01, clamped < 0.001 {
+            return nil
+        }
+        if let existing, abs(clamped - existing) <= 0.001 { return nil }
+        return clamped
+    }
+
     /// The actual LED level, as opposed to `level()`'s setpoint: during a
     /// fade the setpoint already reads the target while the backlight is
     /// still ramping.

@@ -423,6 +423,82 @@ struct EdgePilotTests {
         #expect(DisplayBrightness.hardwareLevel(for: 1.5, builtin: false) == 1)
     }
 
+    @Test func hardwareRefreshGuardsBuiltinAndExternalReads() {
+        #expect(HardwareRefreshPolicy.canReadBuiltin(screenLocked: false,
+                                                     displayAsleep: false,
+                                                     blackoutActive: false))
+        #expect(!HardwareRefreshPolicy.canReadBuiltin(screenLocked: true,
+                                                      displayAsleep: false,
+                                                      blackoutActive: false))
+        #expect(!HardwareRefreshPolicy.canReadBuiltin(screenLocked: false,
+                                                      displayAsleep: true,
+                                                      blackoutActive: false))
+        #expect(!HardwareRefreshPolicy.canReadBuiltin(screenLocked: false,
+                                                      displayAsleep: false,
+                                                      blackoutActive: true))
+        #expect(HardwareRefreshPolicy.shouldAdoptExternalReading(
+            currentVersion: 4, readingVersion: 4, screenLocked: false, displayAsleep: false))
+        #expect(!HardwareRefreshPolicy.shouldAdoptExternalReading(
+            currentVersion: 5, readingVersion: 4, screenLocked: false, displayAsleep: false))
+        #expect(!HardwareRefreshPolicy.shouldAdoptExternalReading(
+            currentVersion: 4, readingVersion: 4, screenLocked: true, displayAsleep: false))
+        #expect(!HardwareRefreshPolicy.shouldAdoptExternalReading(
+            currentVersion: 4, readingVersion: 4, screenLocked: false, displayAsleep: true))
+    }
+
+    @Test func adoptedLiveReadsRespectDesiredSubOnePercentLevels() {
+        // A deliberate sub-1% desired level survives a near-zero hardware read.
+        #expect(DisplayBrightness.adoptedBrightness(existing: 0.005, live: 0,
+                                                   builtin: true, blackoutActive: true) == nil)
+        #expect(DisplayBrightness.adoptedBrightness(existing: 0.005, live: 0.002,
+                                                   builtin: true, blackoutActive: false) == nil)
+        // Real external changes are adopted, clamped, and ignorable deltas skipped.
+        #expect(DisplayBrightness.adoptedBrightness(existing: 0.5, live: 0.2,
+                                                   builtin: true, blackoutActive: false) == 0.2)
+        #expect(DisplayBrightness.adoptedBrightness(existing: 0.5, live: 0.5005,
+                                                   builtin: true, blackoutActive: false) == nil)
+        #expect(DisplayBrightness.adoptedBrightness(existing: nil, live: 1.4,
+                                                   builtin: false, blackoutActive: false) == 1)
+        #expect(DisplayBrightness.adoptedBrightness(existing: nil, live: -0.2,
+                                                   builtin: false, blackoutActive: false) == 0)
+        #expect(DisplayBrightness.adoptedBrightness(existing: nil, live: .nan,
+                                                   builtin: false, blackoutActive: false) == nil)
+        #expect(KeyboardBrightness.adoptedLevel(existing: 0.005, live: 0) == nil)
+        #expect(KeyboardBrightness.adoptedLevel(existing: 0.5, live: 0.1) == 0.1)
+        #expect(KeyboardBrightness.adoptedLevel(existing: 0.5, live: 0.5005) == nil)
+        #expect(KeyboardBrightness.adoptedLevel(existing: nil, live: 1.3) == 1)
+        #expect(KeyboardBrightness.adoptedLevel(existing: nil, live: .infinity) == nil)
+    }
+
+    @Test func mediaPlaybackAndTimeUseLiveState() {
+        // Pause when playing; toggle to start when stopped (Spotify ignores 0).
+        #expect(MediaActions.playPauseCommand(isPlaying: true) == 1)
+        #expect(MediaActions.playPauseCommand(isPlaying: false) == 2)
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        #expect(MediaActions.projectedPosition(position: 30, updatedAt: start,
+                                               duration: 200,
+                                               now: start.addingTimeInterval(15)) == 45)
+        // Never runs past the track or backward on a clock jump.
+        #expect(MediaActions.projectedPosition(position: 190, updatedAt: start,
+                                               duration: 200,
+                                               now: start.addingTimeInterval(30)) == 200)
+        #expect(MediaActions.projectedPosition(position: 30, updatedAt: start,
+                                               duration: 200,
+                                               now: start.addingTimeInterval(-5)) == 30)
+        #expect(MediaActions.projectedPosition(position: 30, updatedAt: start,
+                                               duration: 0,
+                                               now: start.addingTimeInterval(15)) == 30)
+    }
+
+    @Test @MainActor func hudRefreshOnlyTargetsVisibleCardsOfSameKind() {
+        #expect(LevelHUD.canRefresh(kind: .brightness, currentKind: .brightness, visible: true))
+        #expect(LevelHUD.canRefresh(kind: .keyboard, currentKind: .keyboard, visible: true))
+        #expect(LevelHUD.canRefresh(kind: .media, currentKind: .media, visible: true))
+        #expect(!LevelHUD.canRefresh(kind: .brightness, currentKind: .volume, visible: true))
+        #expect(!LevelHUD.canRefresh(kind: .media, currentKind: .brightness, visible: true))
+        #expect(!LevelHUD.canRefresh(kind: .keyboard, currentKind: .keyboard, visible: false))
+    }
+
     @Test func hapticsDefaultToOnButRespectStoredChoice() {
         let suiteName = "EdgePilotTests.haptics.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

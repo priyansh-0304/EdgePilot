@@ -323,9 +323,12 @@ enum SystemActions {
         var transportType: UInt32
     }
 
-    /// Called off-main when the system default output device changes (device
-    /// plugged in, AirPods connected, user picked another in Settings).
+    /// Called on the main queue when the system default output device changes
+    /// (device plugged in, AirPods connected, user picked another in Settings).
     nonisolated(unsafe) static var onDefaultOutputDeviceChanged: (() -> Void)?
+
+    /// Called on the main queue when the set of audio devices changes.
+    nonisolated(unsafe) static var onAudioDevicesChanged: (() -> Void)?
 
     nonisolated(unsafe) private static var defaultOutputListenerInstalled = false
     nonisolated(unsafe) private static var outputLevelListenerDevice: AudioDeviceID?
@@ -343,6 +346,14 @@ enum SystemActions {
         return abs(clamped - current) > 0.002 ? clamped : nil
     }
 
+    /// True while a queued EdgePilot write has not landed yet, so a live read
+    /// during that window is older than the cached desired level.
+    static var volumeWritePending: Bool {
+        volumeLock.lock()
+        defer { volumeLock.unlock() }
+        return pendingVolume != nil || volumeDraining
+    }
+
     static func installDefaultOutputListener() {
         guard !defaultOutputListenerInstalled else { return }
         defaultOutputListenerInstalled = true
@@ -354,6 +365,14 @@ enum SystemActions {
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { _, _ in
             attachOutputLevelListeners()
             onDefaultOutputDeviceChanged?()
+        }
+        var devicesAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &devicesAddress, DispatchQueue.main) { _, _ in
+            onAudioDevicesChanged?()
         }
         attachOutputLevelListeners()
     }

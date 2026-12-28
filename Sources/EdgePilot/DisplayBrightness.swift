@@ -27,6 +27,8 @@ enum DisplayBrightness {
     nonisolated(unsafe) private static var levels: [CGDirectDisplayID: Double] = [:]
     nonisolated(unsafe) private static var pending: [CGDirectDisplayID: Int] = [:]
     nonisolated(unsafe) private static var workers: Set<CGDirectDisplayID> = []
+    nonisolated(unsafe) private static var versions: [CGDirectDisplayID: UInt64] = [:]
+    nonisolated(unsafe) private static var versionCounter: UInt64 = 0
     private static let ioQueue = DispatchQueue(label: "com.priyansh.edgepilot.ddc-io")
 
     private static func loadFunctions() -> (create: CreateService?, write: WriteI2C?, read: ReadI2C?, info: DisplayInfoDictionary?)? {
@@ -93,11 +95,61 @@ enum DisplayBrightness {
         return read(id)
     }
 
-    /// Re-read an external display's level in the background (used when a
-    /// swipe arms, so the start point is the monitor's, not a stale cache).
-    static func refresh(_ id: CGDirectDisplayID) {
-        guard CGDisplayIsBuiltin(id) == 0 else { return }
-        ioQueue.async { _ = read(id) }
+    /// Live level for a display. External monitors do a DDC read, skipped
+    /// while a swipe write is queued so the cached level wins; built-in panels
+    /// use DisplayServices and must only be called while unlocked and awake.
+    static func liveLevel(_ id: CGDirectDisplayID) -> Double? {
+        if CGDisplayIsBuiltin(id) != 0 {
+            return builtinLevel(id).map(Double.init)
+        }
+        lock.lock()
+        let busy = workers.contains(id) || pending[id] != nil
+        let cached = levels[id]
+        lock.unlock()
+        if busy { return cached }
+        return read(id)
+    }
+
+    struct ExternalReading {
+        let id: CGDirectDisplayID
+        let level: Double
+        let version: UInt64
+    }
+
+    /// Re-reads external displays on the IO queue and delivers levels on the
+    /// main queue. Built-in displays are skipped; callers read those with
+    /// `builtinLevel` under their locked/awake guard. Each reading carries the
+    /// write version it was taken at, so the main queue can reject a value
+    /// that a later swipe already superseded.
+    static func refreshExternalLevels(_ ids: [CGDirectDisplayID],
+                                      completion: @escaping @MainActor ([ExternalReading]) -> Void) {
+        let external = ids.filter { CGDisplayIsBuiltin($0) == 0 }
+        guard !external.isEmpty else {
+            Task { @MainActor in completion([]) }
+            return
+        }
+        ioQueue.async {
+            var result: [ExternalReading] = []
+            for id in external {
+                lock.lock()
+                let busy = workers.contains(id) || pending[id] != nil
+                let version = versions[id] ?? 0
+                lock.unlock()
+                if busy { continue }
+                if let level = readDirect(id) {
+                    result.append(ExternalReading(id: id, level: level, version: version))
+                }
+            }
+            Task { @MainActor in completion(result) }
+        }
+    }
+
+    /// Current write version for a display; an async reading is only adopted
+    /// while this still matches the version captured before the DDC read.
+    static func version(of id: CGDirectDisplayID) -> UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return versions[id] ?? 0
     }
 
     /// Built-in panels are covered by a black window below 1%; writing those
@@ -108,6 +160,22 @@ enum DisplayBrightness {
         return builtin && clamped < 0.01 ? 0 : clamped
     }
 
+    /// Decides whether a live hardware read should replace the cached desired
+    /// level. A built-in panel at 0% writes hardware 0 on purpose, so reading
+    /// it back must not erase the logical sub-1% level or dismiss the cover.
+    /// Returns nil when the cached value should stay.
+    static func adoptedBrightness(existing: Double?, live: Double,
+                                  builtin: Bool, blackoutActive: Bool) -> Double? {
+        guard live.isFinite else { return nil }
+        let clamped = min(1, max(0, live))
+        if builtin, blackoutActive, clamped < 0.01 { return nil }
+        if builtin, let existing, existing > 0, existing < 0.01, clamped < 0.01 {
+            return nil
+        }
+        if let existing, abs(clamped - existing) <= 0.001 { return nil }
+        return clamped
+    }
+
     @discardableResult
     static func set(_ id: CGDirectDisplayID, _ value: Double) -> Bool {
         let clamped = min(1, max(0, value))
@@ -116,6 +184,8 @@ enum DisplayBrightness {
         }
         guard service(for: id) != nil else { return false }
         lock.lock()
+        versionCounter &+= 1
+        versions[id] = versionCounter
         levels[id] = clamped
         pending[id] = Int((clamped * 100).rounded())
         let alreadyRunning = workers.contains(id)
@@ -171,38 +241,49 @@ enum DisplayBrightness {
     }
 
     private static func read(_ id: CGDirectDisplayID) -> Double? {
+        ioQueue.sync { readDirect(id) }
+    }
+
+    /// Runs on `ioQueue`; a write queued during the round trip wins over the
+    /// stale reading instead of pulling the cache backwards.
+    private static func readDirect(_ id: CGDirectDisplayID) -> Double? {
         guard let service = service(for: id), let pair = functions,
               let write = pair.write, let readFn = pair.read else { return nil }
-        return ioQueue.sync { () -> Double? in
-            let request: [UInt8] = [0x82, 0x01, 0x10, 0xAC]
-            for _ in 0..<3 {
-                var buffer = [UInt8](repeating: 0, count: 12)
-                var wroteOK = false
-                request.withUnsafeBufferPointer { req in
-                    wroteOK = write(service, 0x37, 0x51, req.baseAddress!, UInt32(request.count)) == 0
-                }
-                guard wroteOK else { usleep(20_000); continue }
-                usleep(50_000)
-                let bufferCount = UInt32(buffer.count)
-                let readOK = buffer.withUnsafeMutableBufferPointer { buf in
-                    readFn(service, 0x37, 0x51, buf.baseAddress!, bufferCount) == 0
-                }
-                guard readOK, buffer[2] == 0x02, buffer[3] == 0x00, buffer[4] == 0x10 else {
-                    usleep(20_000)
-                    continue
-                }
-                let maxValue = Int(buffer[6]) << 8 | Int(buffer[7])
-                let current = Int(buffer[8]) << 8 | Int(buffer[9])
-                guard maxValue > 0 else { usleep(20_000); continue }
-                lock.lock()
-                maxValues[id] = maxValue
-                levels[id] = Double(min(current, maxValue)) / Double(maxValue)
-                let level = levels[id]
-                lock.unlock()
-                return level
+        lock.lock()
+        let startVersion = versions[id] ?? 0
+        lock.unlock()
+        let request: [UInt8] = [0x82, 0x01, 0x10, 0xAC]
+        for _ in 0..<3 {
+            var buffer = [UInt8](repeating: 0, count: 12)
+            var wroteOK = false
+            request.withUnsafeBufferPointer { req in
+                wroteOK = write(service, 0x37, 0x51, req.baseAddress!, UInt32(request.count)) == 0
             }
-            return nil
+            guard wroteOK else { usleep(20_000); continue }
+            usleep(50_000)
+            let bufferCount = UInt32(buffer.count)
+            let readOK = buffer.withUnsafeMutableBufferPointer { buf in
+                readFn(service, 0x37, 0x51, buf.baseAddress!, bufferCount) == 0
+            }
+            guard readOK, buffer[2] == 0x02, buffer[3] == 0x00, buffer[4] == 0x10 else {
+                usleep(20_000)
+                continue
+            }
+            let maxValue = Int(buffer[6]) << 8 | Int(buffer[7])
+            let current = Int(buffer[8]) << 8 | Int(buffer[9])
+            guard maxValue > 0 else { usleep(20_000); continue }
+            lock.lock()
+            if workers.contains(id) || pending[id] != nil || (versions[id] ?? 0) != startVersion {
+                lock.unlock()
+                return nil
+            }
+            maxValues[id] = maxValue
+            levels[id] = Double(min(current, maxValue)) / Double(maxValue)
+            let level = levels[id]
+            lock.unlock()
+            return level
         }
+        return nil
     }
 
     private static func service(for id: CGDirectDisplayID) -> CFTypeRef? {
@@ -270,7 +351,8 @@ enum DisplayBrightness {
     }
 
     /// Current built-in panel level, or nil when unavailable. Only called
-    /// while the black cover is up, never at startup.
+    /// from the blackout poll or guarded unlocked/awake refreshes, never at
+    /// startup.
     static func builtinLevel(_ id: CGDirectDisplayID) -> Float? {
         typealias GetBrightness = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
         guard let framework = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW),

@@ -167,6 +167,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var currentOutputSymbol = "speaker.wave.2.fill"
     /// Per-display brightness accumulators/persistence (external monitors).
     var displayLevels: [CGDirectDisplayID: Double] = [:]
+    /// Guards and dedupe state for live hardware/audio refreshes.
+    var externalBrightnessRefreshInFlight = false
+    var externalBrightnessRefreshRequested = false
+    var devicesPageRefreshScheduled = false
+    var hardwareRefreshedEdges: Set<Edge> = []
+    var hardwareGestureLastAt: [Edge: Date] = [:]
+    var hasCompletedLaunch = false
+    var activationRefreshArmed = false
     var welcomeSeen = false
     var showingWelcome = false
     var demoOverlay: DemoOverlayView?
@@ -435,12 +443,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
         refreshOutputDeviceInfo()
         SystemActions.onDefaultOutputDeviceChanged = { [weak self] in
-            self?.refreshOutputDeviceInfo()
+            self?.applyOutputDeviceChange()
+        }
+        SystemActions.onAudioDevicesChanged = { [weak self] in
+            self?.handleAudioDevicesChanged()
         }
         SystemActions.onOutputLevelChanged = { [weak self] volume in
             self?.applyExternalOutputVolume(volume)
         }
         SystemActions.installDefaultOutputListener()
+        MediaActions.onTimeCacheUpdated = { [weak self] in
+            self?.refreshVisibleMediaHUD()
+        }
+        brightnessBlackout.onHardwareLifted = { [weak self] displayID, level in
+            guard let self else { return }
+            self.adoptLiveBrightness(displayID: displayID, live: level,
+                                     reason: "brightness keys past blackout", updateHUD: true)
+            self.scheduleDevicesPageRefresh()
+        }
         configureAppSwitcher()
         appSwitcher.installWorkspaceMRUObservers()
         Log.lifecycle("Displays: \(DisplayBrightness.activeDisplays().map { "\($0.name) builtin=\($0.isBuiltin) canChange=\(DisplayBrightness.canChange($0.id))" }.joined(separator: "; "))")
@@ -558,6 +578,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             name: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screenParametersChanged(_:)),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
         // Occlusion-visible fires at transition start, well before the
         // Space notification, so the demote poll can start there.
         NotificationCenter.default.addObserver(
@@ -625,6 +651,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 self.discreteFiredEdges.remove(edge)
                 self.edgeVelocities.removeValue(forKey: edge)
                 self.edgeLastDeltaAt.removeValue(forKey: edge)
+                self.hardwareRefreshedEdges.remove(edge)
+                self.hardwareGestureLastAt.removeValue(forKey: edge)
                 // Lifting the finger releases Command, which commits the
                 // system switcher and opens the highlighted app.
                 if self.appSwitcher.isActive, self.appSwitcher.edge == edge {
@@ -741,6 +769,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         // arm its Escape exit and park the pointer here.
         setPracticeEscapeMonitorEnabled(practiceSessionActive)
         freezePracticeCursorIfNeeded()
+        hasCompletedLaunch = true
     }
 
     /// Turns input off after the configured idle interval. Any applied
@@ -781,6 +810,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func applicationDidBecomeActive(_ notification: Notification) {
         refreshScreenLockState()
+        // Skip the launch activation: it must not call the private brightness
+        // getter at startup. Only a return after resigning is a real switch
+        // back to EdgePilot.
+        if hasCompletedLaunch, activationRefreshArmed, !dockTransitionInFlight {
+            refreshSystemState(reason: "activation")
+        }
         // Leaving a full-screen app (or waking) can make AppKit re-read the
         // system appearance before the wallpaper sample resolves. Re-pin the
         // palette first, so the window and HUD never flash black/white.
@@ -828,6 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationDidResignActive(_ notification: Notification) {
+        activationRefreshArmed = true
         // During a Hide-from-Dock transition the window is temporarily
         // floating; resetting here (the policy switch resigns us
         // synchronously) would drop it behind the front app for a frame.

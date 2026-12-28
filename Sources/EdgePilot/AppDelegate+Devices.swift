@@ -2,12 +2,12 @@ import AppKit
 import QuartzCore
 
 extension AppDelegate {
-    func refreshOutputDeviceInfo() {
+    func refreshOutputDeviceInfo(includeVolume: Bool = true) {
         if let device = SystemActions.currentOutputDevice() {
             currentOutputName = device.name
             currentOutputSymbol = Self.outputSymbol(for: device)
         }
-        if let volume = SystemActions.currentVolume() {
+        if includeVolume, let volume = SystemActions.currentVolume() {
             currentVolume = volume
         }
     }
@@ -25,7 +25,19 @@ extension AppDelegate {
         levelHUD.refreshVolume(symbol: symbol, value: volume)
     }
 
+    func applyOutputDeviceChange() {
+        refreshAudioState(reason: "default output changed", updateHUD: true)
+        scheduleDevicesPageRefresh()
+    }
+
+    func handleAudioDevicesChanged() {
+        refreshAudioState(reason: "audio devices changed", updateHUD: false)
+        scheduleDevicesPageRefresh()
+    }
+
     @objc func refreshDevicesPage() {
+        refreshHardwareState(reason: "Devices refresh", updateHUD: false)
+        refreshAudioState(reason: "Devices refresh", updateHUD: false)
         rebuildSettingsPreservingScroll()
     }
 

@@ -707,6 +707,10 @@ extension AppDelegate {
                 button.layer?.backgroundColor = name == selectedPage ? Ink.raised.cgColor : NSColor.clear.cgColor
             }
         }
+        if selectedPage == "Devices" {
+            refreshHardwareState(reason: "Devices page", updateHUD: false)
+            refreshAudioState(reason: "Devices page", updateHUD: false)
+        }
         switch selectedPage {
         case "Trackpad": showTrackpadPage()
         case "Apps": showProfilesPage()

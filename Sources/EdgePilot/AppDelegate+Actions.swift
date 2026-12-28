@@ -441,6 +441,33 @@ extension AppDelegate {
             return
         }
 
+        if !isMomentum {
+            let now = Date()
+            // The pointer fallback has no lift callback; a gap between deltas
+            // marks a fresh gesture there, while the raw path clears the set
+            // on lift so every touch refreshes even when it follows quickly.
+            let idle = now.timeIntervalSince(hardwareGestureLastAt[edge] ?? .distantPast)
+            hardwareGestureLastAt[edge] = now
+            if hardwareRefreshedEdges.insert(edge).inserted || idle > 0.3 {
+                switch action {
+                case .volume:
+                    refreshAudioState(reason: "gesture start", updateHUD: false)
+                case .brightness:
+                    if let displayID = DisplayBrightness.displayUnderCursor() {
+                        if CGDisplayIsBuiltin(displayID) != 0 {
+                            refreshBuiltinBrightness(reason: "gesture start", updateHUD: false)
+                        } else {
+                            refreshBrightnessTargetForGestureStart(displayID)
+                        }
+                    }
+                case .keyboard:
+                    refreshKeyboardFromHardware(reason: "gesture start", updateHUD: false)
+                case .media, .off, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .appSwitcher:
+                    break
+                }
+            }
+        }
+
         switch action {
         case .volume:
             // Below 1% is the mute step, mirroring the brightness
