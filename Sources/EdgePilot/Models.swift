@@ -24,6 +24,7 @@ enum Edge: String, CaseIterable {
 enum EdgeAction: String, CaseIterable {
     case brightness = "Screen brightness", keyboard = "Keyboard light", volume = "System volume"
     case media = "Media scrub"
+    case undoRedo = "Undo / Redo"
     case nextWindow = "Next Window"
     case previousWindow = "Previous Window"
     case snippet = "Paste Snippet"
@@ -38,7 +39,10 @@ enum EdgeAction: String, CaseIterable {
     /// they belong to Option/hold input, not the primary slot.
     func isAvailable(on edge: Edge) -> Bool {
         guard !isSecondaryOnly else { return false }
-        return self != .appSwitcher || edge == .top || edge == .bottom
+        if self == .appSwitcher || self == .undoRedo {
+            return edge == .top || edge == .bottom
+        }
+        return true
     }
 
     /// One-shot actions fired once per touch; offered only as secondary
@@ -71,7 +75,7 @@ enum EdgeAction: String, CaseIterable {
     var isDiscrete: Bool {
         switch self {
         case .nextWindow, .previousWindow,
-             .snippet, .emoji, .dictation:
+             .snippet, .emoji, .dictation, .undoRedo:
             true
         case .brightness, .keyboard, .volume, .media, .appSwitcher, .off:
             false
@@ -83,6 +87,7 @@ enum EdgeAction: String, CaseIterable {
         case .keyboard: "light.max"
         case .volume: "speaker.wave.2.fill"
         case .media: "waveform"
+        case .undoRedo: "arrow.uturn.backward"
         case .nextWindow: "arrow.right.square.fill"
         case .previousWindow: "arrow.left.square.fill"
         case .snippet: "doc.on.clipboard.fill"
@@ -95,6 +100,65 @@ enum EdgeAction: String, CaseIterable {
     /// Chips show the full action name — abbreviations like "Next Win"
     /// read as unclear; the label truncates itself if the chip is narrow.
     var shortLabel: String { rawValue }
+}
+
+/// Direction of a top/bottom edge Undo / Redo swipe and the system shortcut
+/// it posts to the frontmost app. Right-to-left undoes; left-to-right redoes.
+enum UndoRedoCommand: Equatable {
+    case undo
+    case redo
+
+    static func command(forSwipeDelta delta: Double) -> UndoRedoCommand? {
+        if delta < 0 { return .undo }
+        if delta > 0 { return .redo }
+        return nil
+    }
+
+    var title: String {
+        switch self {
+        case .undo: "Undo"
+        case .redo: "Redo"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .undo: "arrow.uturn.backward"
+        case .redo: "arrow.uturn.forward"
+        }
+    }
+
+    var keyCode: CGKeyCode { 6 } // Z
+
+    var flags: CGEventFlags {
+        switch self {
+        case .undo: .maskCommand
+        case .redo: [.maskCommand, .maskShift]
+        }
+    }
+}
+
+/// Single-tap corners are too easy to trigger by accident, so they require a
+/// real activation key. When the key is set back to Always, saved single-tap
+/// corners downgrade to double tap instead of firing ungated.
+enum CornerTapPolicy {
+    static let singleTapHint = "Set an activation key to use single taps"
+
+    static func allowsSingleTap(activationMode: ActivationGate.Mode) -> Bool {
+        activationMode != .always
+    }
+
+    static func normalizedTapCounts(
+        _ counts: [TrackpadCorner: Int],
+        activationMode: ActivationGate.Mode
+    ) -> [TrackpadCorner: Int] {
+        var result: [TrackpadCorner: Int] = [:]
+        for (corner, value) in counts {
+            let clamped = min(2, max(1, value))
+            result[corner] = allowsSingleTap(activationMode: activationMode) ? clamped : 2
+        }
+        return result
+    }
 }
 
 /// What Option-held (or held-still) edge input does instead of the primary

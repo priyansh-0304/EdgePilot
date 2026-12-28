@@ -18,6 +18,7 @@ extension AppDelegate {
         default:
             return
         }
+        enforceCornerTapActivationPolicy()
         persistActivationSettings()
         refreshActivationButtons()
         Log.lifecycle("Activation key \(activationGate.description)")
@@ -41,6 +42,7 @@ extension AppDelegate {
         }
         activationGate.modifier = flags
         activationGate.mode = .modifier
+        enforceCornerTapActivationPolicy()
         persistActivationSettings()
         refreshActivationButtons()
         Log.lifecycle("Activation key hold \(Shortcut.symbol(for: flags))")
@@ -49,6 +51,7 @@ extension AppDelegate {
     @objc func clearActivationModifier() {
         activationGate.modifier = nil
         activationGate.mode = .always
+        enforceCornerTapActivationPolicy()
         persistActivationSettings()
         refreshActivationButtons()
         Log.lifecycle("Activation key always")

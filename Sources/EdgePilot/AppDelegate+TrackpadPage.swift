@@ -595,7 +595,7 @@ extension AppDelegate {
                 // selection, so the rail never claims a total.
                 let steps = appSwitcher.isActive ? min(7, abs(appSwitcher.netSteps)) : 0
                 rail.style = .steps(steps)
-            case .media, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .off:
+            case .media, .undoRedo, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .off:
                 rail.style = .meter(0)
             }
         }

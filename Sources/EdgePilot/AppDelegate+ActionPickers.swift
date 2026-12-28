@@ -61,6 +61,7 @@ extension AppDelegate {
         // fires at all (one quick touch vs two), so it sits above the
         // action list it applies to.
         let requiredTaps = cornerTapCounts[corner] ?? 2
+        let allowsSingleTap = CornerTapPolicy.allowsSingleTap(activationMode: activationGate.mode)
         let tapHeader = NSView()
         tapHeader.heightAnchor.constraint(equalToConstant: 34).isActive = true
         let tapCaption = eyebrow("TAPS REQUIRED")
@@ -88,6 +89,12 @@ extension AppDelegate {
         segmentRow.heightAnchor.constraint(equalToConstant: 34).isActive = true
         let singleTapButton = tapSegment(title: "Single tap", tag: 1, selected: requiredTaps == 1)
         let doubleTapButton = tapSegment(title: "Double tap", tag: 2, selected: requiredTaps == 2)
+        singleTapButton.isEnabled = allowsSingleTap
+        singleTapButton.alphaValue = allowsSingleTap ? 1 : 0.42
+        if !allowsSingleTap {
+            singleTapButton.toolTip = CornerTapPolicy.singleTapHint
+            singleTapButton.setAccessibilityHelp(CornerTapPolicy.singleTapHint)
+        }
         cornerTapSingleButton = singleTapButton
         cornerTapDoubleButton = doubleTapButton
         add(singleTapButton, to: segmentRow, constraints: [
@@ -111,7 +118,19 @@ extension AppDelegate {
             actionsCaption.leadingAnchor.constraint(equalTo: actionsHeader.leadingAnchor, constant: 10),
             actionsCaption.centerYAnchor.constraint(equalTo: actionsHeader.centerYAnchor)
         ])
-        var rows: [NSView] = [tapHeader, segmentRow, actionsHeader]
+        var rows: [NSView] = [tapHeader, segmentRow]
+        if !allowsSingleTap {
+            let noteRow = NSView()
+            noteRow.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            let note = label(CornerTapPolicy.singleTapHint, size: 10.5, color: Ink.muted)
+            add(note, to: noteRow, constraints: [
+                note.leadingAnchor.constraint(equalTo: noteRow.leadingAnchor, constant: 10),
+                note.trailingAnchor.constraint(lessThanOrEqualTo: noteRow.trailingAnchor, constant: -10),
+                note.centerYAnchor.constraint(equalTo: noteRow.centerYAnchor)
+            ])
+            rows.append(noteRow)
+        }
+        rows.append(actionsHeader)
         rows.append(contentsOf: CornerAction.allCases.enumerated().map { index, action in
             let title: String
             if action == .application, let path = cornerApplications[corner] {
@@ -425,13 +444,45 @@ extension AppDelegate {
         activePopover?.performClose(nil)
     }
 
-    @objc func chooseCornerTapCount(_ sender: NSButton) {
-        guard let corner = popoverCorner else { return }
-        cornerTapCounts[corner] = sender.tag
-        rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
+    /// Stores normalized corner tap counts for the current activation mode
+    /// and mirrors them into the raw touch monitor.
+    func applyCornerTapCounts(_ counts: [TrackpadCorner: Int]) {
+        cornerTapCounts = CornerTapPolicy.normalizedTapCounts(
+            counts, activationMode: activationGate.mode)
+        persistCornerTapCounts()
+    }
+
+    func persistCornerTapCounts() {
         UserDefaults.standard.set(
             Dictionary(uniqueKeysWithValues: cornerTapCounts.map { ($0.key.rawValue, $0.value) }),
             forKey: "edgePilotCornerTapCounts")
+        rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
+    }
+
+    /// Switching the activation key back to Always must not leave an ungated
+    /// single-tap corner armed: downgrade those corners to double tap.
+    func enforceCornerTapActivationPolicy(refresh: Bool = true) {
+        let normalized = CornerTapPolicy.normalizedTapCounts(
+            cornerTapCounts, activationMode: activationGate.mode)
+        guard normalized != cornerTapCounts else { return }
+        let downgraded = normalized.keys
+            .filter { cornerTapCounts[$0] == 1 && normalized[$0] == 2 }
+            .map(\.rawValue)
+            .sorted()
+        cornerTapCounts = normalized
+        persistCornerTapCounts()
+        Log.lifecycle("Activation key set to Always; single-tap corners downgraded to double tap (\(downgraded.joined(separator: ", ")))")
+        if refresh { refreshTrackpad() }
+    }
+
+    @objc func chooseCornerTapCount(_ sender: NSButton) {
+        guard let corner = popoverCorner else { return }
+        if sender.tag == 1, !CornerTapPolicy.allowsSingleTap(activationMode: activationGate.mode) {
+            inputStatus?.stringValue = CornerTapPolicy.singleTapHint
+            return
+        }
+        cornerTapCounts[corner] = min(2, max(1, sender.tag))
+        persistCornerTapCounts()
         Log.lifecycle("\(corner.rawValue) corner fires on \(sender.tag) tap(s)")
         // Keep the popover open: tap count is a modifier for the action
         // chosen next, not a final selection. Restyle the segments and the

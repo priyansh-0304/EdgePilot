@@ -639,12 +639,92 @@ struct EdgePilotTests {
     }
 
     @Test func discreteActions() {
-        for action in [EdgeAction.nextWindow, .previousWindow, .snippet, .emoji, .dictation] {
+        for action in [EdgeAction.nextWindow, .previousWindow, .snippet, .emoji, .dictation, .undoRedo] {
             #expect(action.isDiscrete)
         }
         for action in [EdgeAction.brightness, .keyboard, .volume, .media, .appSwitcher, .off] {
             #expect(!action.isDiscrete)
         }
+    }
+
+    @Test func undoRedoIsAvailableOnlyOnHorizontalEdges() {
+        #expect(EdgeAction.undoRedo.isAvailable(on: .top))
+        #expect(EdgeAction.undoRedo.isAvailable(on: .bottom))
+        #expect(!EdgeAction.undoRedo.isAvailable(on: .left))
+        #expect(!EdgeAction.undoRedo.isAvailable(on: .right))
+        #expect(!EdgeAction.undoRedo.isSecondaryOnly)
+        #expect(EdgeAction.undoRedo.secondaryEquivalent == nil)
+    }
+
+    @Test func undoRedoSwipeDirectionMapsToShortcut() {
+        #expect(UndoRedoCommand.command(forSwipeDelta: -0.4) == .undo)
+        #expect(UndoRedoCommand.command(forSwipeDelta: 0.2) == .redo)
+        #expect(UndoRedoCommand.command(forSwipeDelta: 0) == nil)
+        #expect(UndoRedoCommand.undo.title == "Undo")
+        #expect(UndoRedoCommand.redo.title == "Redo")
+        // ⌘Z / ⇧⌘Z on the standard virtual key layout.
+        #expect(UndoRedoCommand.undo.keyCode == 6)
+        #expect(UndoRedoCommand.redo.keyCode == 6)
+        #expect(UndoRedoCommand.undo.flags == .maskCommand)
+        #expect(UndoRedoCommand.redo.flags == [.maskCommand, .maskShift])
+    }
+
+    @Test @MainActor func singleTapPolicyRequiresActivationKey() {
+        #expect(!CornerTapPolicy.allowsSingleTap(activationMode: .always))
+        #expect(CornerTapPolicy.allowsSingleTap(activationMode: .fn))
+        #expect(CornerTapPolicy.allowsSingleTap(activationMode: .modifier))
+
+        let counts: [TrackpadCorner: Int] = [.northWest: 1, .northEast: 2]
+        #expect(CornerTapPolicy.normalizedTapCounts(counts, activationMode: .always)
+                == [.northWest: 2, .northEast: 2])
+        #expect(CornerTapPolicy.normalizedTapCounts(counts, activationMode: .fn) == counts)
+    }
+
+    @Test @MainActor func switchingActivationKeyToAlwaysDowngradesSingleTaps() {
+        let defaults = UserDefaults.standard
+        let savedKey = defaults.string(forKey: "edgePilotActivationKey")
+        let savedModifier = defaults.string(forKey: "edgePilotActivationModifier")
+        let savedCounts = defaults.dictionary(forKey: "edgePilotCornerTapCounts")
+        defer {
+            if let savedKey { defaults.set(savedKey, forKey: "edgePilotActivationKey") }
+            else { defaults.removeObject(forKey: "edgePilotActivationKey") }
+            if let savedModifier { defaults.set(savedModifier, forKey: "edgePilotActivationModifier") }
+            else { defaults.removeObject(forKey: "edgePilotActivationModifier") }
+            if let savedCounts { defaults.set(savedCounts, forKey: "edgePilotCornerTapCounts") }
+            else { defaults.removeObject(forKey: "edgePilotCornerTapCounts") }
+        }
+        let app = AppDelegate()
+        app.cornerTapCounts = [.northWest: 1, .northEast: 2]
+        app.rawTouchMonitor.cornerRequiredTaps = app.cornerTapCounts
+        app.activationGate.mode = .fn
+
+        let always = NSButton()
+        always.tag = 0
+        app.changeActivationKey(always)
+
+        #expect(app.activationGate.mode == .always)
+        #expect(app.cornerTapCounts[.northWest] == 2)
+        #expect(app.cornerTapCounts[.northEast] == 2)
+        #expect(app.rawTouchMonitor.cornerRequiredTaps[.northWest] == 2)
+    }
+
+    @Test @MainActor func importedSingleTapsNormalizeWithoutActivationKey() {
+        let defaults = UserDefaults.standard
+        let savedCounts = defaults.dictionary(forKey: "edgePilotCornerTapCounts")
+        defer {
+            if let savedCounts { defaults.set(savedCounts, forKey: "edgePilotCornerTapCounts") }
+            else { defaults.removeObject(forKey: "edgePilotCornerTapCounts") }
+        }
+        let app = AppDelegate()
+        app.activationGate.mode = .always
+        app.applyCornerTapCounts([.northWest: 1, .northEast: 2])
+        #expect(app.cornerTapCounts[.northWest] == 2)
+        #expect(app.rawTouchMonitor.cornerRequiredTaps[.northWest] == 2)
+
+        app.activationGate.mode = .modifier
+        app.applyCornerTapCounts([.northWest: 1])
+        #expect(app.cornerTapCounts[.northWest] == 1)
+        #expect(app.rawTouchMonitor.cornerRequiredTaps[.northWest] == 1)
     }
 
     @Test func cornerActionTitlesAndTrackSiblings() {

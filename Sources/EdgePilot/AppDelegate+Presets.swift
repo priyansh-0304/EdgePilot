@@ -721,12 +721,11 @@ extension AppDelegate {
             defaults.set(sens, forKey: "edgePilotEdgeSensitivity")
         }
         if let taps = archive.cornerTapCounts {
-            cornerTapCounts = [:]
+            var counts: [TrackpadCorner: Int] = [:]
             for (raw, value) in taps {
-                if let corner = TrackpadCorner(rawValue: raw) { cornerTapCounts[corner] = min(2, max(1, value)) }
+                if let corner = TrackpadCorner(rawValue: raw) { counts[corner] = min(2, max(1, value)) }
             }
-            rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
-            defaults.set(taps, forKey: "edgePilotCornerTapCounts")
+            applyCornerTapCounts(counts)
         }
         if let blocked = archive.gestureBlacklist {
             gestureBlacklist = Set(blocked)

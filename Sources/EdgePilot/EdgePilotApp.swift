@@ -487,11 +487,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             }
         }
         if let saved = UserDefaults.standard.dictionary(forKey: "edgePilotCornerTapCounts") as? [String: Int] {
+            var counts: [TrackpadCorner: Int] = [:]
             for (raw, value) in saved {
-                if let corner = TrackpadCorner(rawValue: raw) { cornerTapCounts[corner] = min(2, max(1, value)) }
+                if let corner = TrackpadCorner(rawValue: raw) { counts[corner] = min(2, max(1, value)) }
             }
+            applyCornerTapCounts(counts)
+        } else {
+            rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
         }
-        rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
         gestureBlacklist = Set(UserDefaults.standard.stringArray(forKey: "edgePilotGestureBlacklist") ?? [])
         if let data = UserDefaults.standard.data(forKey: "edgePilotCustomPresets"),
            let saved = try? JSONDecoder().decode([CustomPreset].self, from: data) {
@@ -665,6 +668,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                     return
                 }
                 guard !wasSecondary,
+                      self.assignments[edge]?.isDiscrete != true,
                       self.inputEnabled || self.practiceModeEnabled,
                       !self.inputSuspendedForBlacklist else { return }
                 self.startMomentum(edge: edge, velocity: velocity)

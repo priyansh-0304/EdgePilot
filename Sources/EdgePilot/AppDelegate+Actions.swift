@@ -438,12 +438,12 @@ extension AppDelegate {
 
         // One-shot actions latch until the finger lifts.
         if action.isDiscrete {
-            guard !discreteFiredEdges.contains(edge) else { return }
+            guard !isMomentum, !discreteFiredEdges.contains(edge) else { return }
             discreteFiredEdges.insert(edge)
             if practiceModeEnabled {
                 previewInput(action: action, edge: edge, scaled: scaled)
             } else {
-                runDiscreteEdgeAction(action, edge: edge)
+                runDiscreteEdgeAction(action, edge: edge, scaled: scaled)
             }
             return
         }
@@ -476,7 +476,7 @@ extension AppDelegate {
                     refreshKeyboardFromHardware(reason: "gesture start", updateHUD: false)
                 case .media:
                     mediaScrubPreview.reset(actual: MediaActions.cachedFraction)
-                case .off, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .appSwitcher:
+                case .off, .undoRedo, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .appSwitcher:
                     break
                 }
             }
@@ -587,7 +587,7 @@ extension AppDelegate {
             }
             inputStatus.stringValue = scaled >= 0 ? "Scrubbing forward" : "Scrubbing backward"
         case .nextWindow, .previousWindow,
-             .snippet, .emoji, .dictation, .appSwitcher:
+             .snippet, .emoji, .dictation, .undoRedo, .appSwitcher:
             break // handled above (discrete latch or live switcher)
         case .off: break
         }
@@ -827,8 +827,20 @@ extension AppDelegate {
         return true
     }
 
-    func runDiscreteEdgeAction(_ action: EdgeAction, edge: Edge) {
+    func runDiscreteEdgeAction(_ action: EdgeAction, edge: Edge, scaled: Double = 0) {
         switch action {
+        case .undoRedo:
+            guard let command = UndoRedoCommand.command(forSwipeDelta: scaled) else { return }
+            guard postKeyCombo(keyCode: command.keyCode, flags: command.flags) else {
+                reportFailure("Allow Accessibility for Undo / Redo",
+                              symbol: command.symbol, position: edge)
+                return
+            }
+            lastActionFailure = nil
+            inputStatus.stringValue = command.title
+            levelHUD.showText(symbol: command.symbol, valueText: command.title,
+                              fill: 1, position: edge)
+            hapticGeneric()
         case .nextWindow:
             inputStatus.stringValue = postKeyCombo(keyCode: 50, flags: .maskCommand)
                 ? "Next window" : "Allow Accessibility for window shortcuts"
@@ -945,6 +957,11 @@ extension AppDelegate {
             levelHUD.showScrub(valueText: demoText, fill: position / 300, position: edge)
             if stepped { hapticScrub() }
             inputStatus.stringValue = scaled > 0 ? "Practice: scrub forward" : "Practice: scrub backward"
+        case .undoRedo:
+            guard let command = UndoRedoCommand.command(forSwipeDelta: scaled) else { break }
+            levelHUD.showText(symbol: command.symbol, valueText: command.title,
+                              fill: 1, position: edge)
+            inputStatus.stringValue = "Practice: \(command.title)"
         case .nextWindow, .previousWindow,
              .snippet, .emoji, .dictation, .appSwitcher:
             levelHUD.showText(symbol: action.symbol, valueText: "Practice", fill: 1, position: edge)
