@@ -315,6 +315,18 @@ extension AppDelegate {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
+    /// Media scrubs are batched like level changes; tick each visible step,
+    /// capped so a fast flick does not turn into a continuous buzz. Practice
+    /// previews use the same tick.
+    func hapticScrub() {
+        guard hapticsEnabled else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = lastHapticAt[.media], now - last < 0.03 { return }
+        lastHapticAt[.media] = now
+        guard !rawTouchMonitor.actuateHaptic(1) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
     func hapticGeneric() {
         guard hapticsEnabled, !practiceModeEnabled else { return }
         guard !rawTouchMonitor.actuateHaptic(2) else { return }
@@ -462,7 +474,9 @@ extension AppDelegate {
                     }
                 case .keyboard:
                     refreshKeyboardFromHardware(reason: "gesture start", updateHUD: false)
-                case .media, .off, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .appSwitcher:
+                case .media:
+                    mediaScrubPreview.reset()
+                case .off, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .appSwitcher:
                     break
                 }
             }
@@ -561,12 +575,15 @@ extension AppDelegate {
             }
             mediaAccumulator = 0
             if let timeText = MediaActions.cachedTimeText, let fraction = MediaActions.cachedFraction {
+                mediaScrubPreview.sync(actual: fraction)
                 levelHUD.showScrub(valueText: timeText, fill: fraction, position: edge)
             } else {
-                // Browsers report no position; the target icon plus the
-                // scrub direction is the feedback available.
-                levelHUD.showScrub(valueText: forward ? "»" : "«", fill: 0, position: edge)
+                // The position query lands asynchronously; move the meter
+                // right away so the scrub itself has visible feedback.
+                let fill = mediaScrubPreview.advance(forward: forward, steps: steps)
+                levelHUD.showScrub(valueText: forward ? "»" : "«", fill: fill, position: edge)
             }
+            hapticScrub()
             inputStatus.stringValue = forward ? "Scrubbing forward" : "Scrubbing backward"
         case .nextWindow, .previousWindow,
              .snippet, .emoji, .dictation, .appSwitcher:
@@ -916,6 +933,7 @@ extension AppDelegate {
             // exactly as they would for a real track. Nothing is sought.
             if previewPosition == nil { previewPosition = 0 }
             previewMediaAccumulator += scaled
+            var stepped = false
             if abs(previewMediaAccumulator) >= 0.05 {
                 let steps = min(3, max(1, Int(abs(previewMediaAccumulator) / 0.05)))
                 if var position = previewPosition {
@@ -923,11 +941,12 @@ extension AppDelegate {
                     previewPosition = min(300, max(0, position))
                 }
                 previewMediaAccumulator = 0
+                stepped = true
             }
             let position = previewPosition ?? 0
             let demoText = "\(MediaActions.formatTime(position)) / \(MediaActions.formatTime(300))"
-            levelHUD.showText(symbol: "waveform", valueText: demoText,
-                              fill: position / 300, position: edge)
+            levelHUD.showScrub(valueText: demoText, fill: position / 300, position: edge)
+            if stepped { hapticScrub() }
             inputStatus.stringValue = scaled > 0 ? "Practice: scrub forward" : "Practice: scrub backward"
         case .nextWindow, .previousWindow,
              .snippet, .emoji, .dictation, .appSwitcher:

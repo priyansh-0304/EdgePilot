@@ -173,6 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var devicesPageRefreshScheduled = false
     var hardwareRefreshedEdges: Set<Edge> = []
     var hardwareGestureLastAt: [Edge: Date] = [:]
+    var mediaScrubPreview = MediaScrubPreview()
+    var hardwareHUDPollTimer: Timer?
     var hasCompletedLaunch = false
     var activationRefreshArmed = false
     var welcomeSeen = false
@@ -454,6 +456,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         SystemActions.installDefaultOutputListener()
         MediaActions.onTimeCacheUpdated = { [weak self] in
             self?.refreshVisibleMediaHUD()
+        }
+        levelHUD.onVisibilityChange = { [weak self] in
+            self?.updateVisibleHardwareHUDPolling()
         }
         brightnessBlackout.onHardwareLifted = { [weak self] displayID, level in
             guard let self else { return }
@@ -810,6 +815,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func applicationDidBecomeActive(_ notification: Notification) {
         refreshScreenLockState()
+        // A wake queued on a full-screen Space waits for a desktop Space;
+        // activation is one more chance to run that fresh capture.
+        attemptPendingWakeCapture()
         // Skip the launch activation: it must not call the private brightness
         // getter at startup. Only a return after resigning is a real switch
         // back to EdgePilot.
@@ -855,6 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
     func applicationDidUnhide(_ notification: Notification) {
         refreshAppearanceNow()
+        attemptPendingWakeCapture()
         // A palette that arrived while the app was hidden was held back;
         // apply it now even if activation never fired a second time.
         if windowPaletteStale || pendingPalette != nil {
@@ -887,6 +896,7 @@ extension AppDelegate {
         appSwitcher.cancel()
         rawTouchMonitor.stop()
         pointerMonitor.stop()
+        stopVisibleHardwareHUDPolling()
         keyboardBrightness.stop()
         cursorGuard.stop()
         hotkey.stop()

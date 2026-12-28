@@ -160,6 +160,7 @@ extension AppDelegate {
         // back so the dialog could keep one palette; catch up now.
         if wallpaperThemeEnabled {
             lastWallpaperThemeCheck = .distantPast
+            attemptPendingWakeCapture()
             refreshWallpaperTheme(force: true)
         }
         return themedDialogResult

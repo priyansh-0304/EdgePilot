@@ -311,6 +311,41 @@ struct EdgePilotTests {
         #expect(!afterSuccess)
     }
 
+    @Test func wakeCaptureStaysQueuedWhenBlockedByFullscreenSpace() {
+        // A wake or explicit wallpaper refresh that lands on a full-screen
+        // Space cannot sample the desktop and must stay pending for the next
+        // desktop Space; ordinary periodic checks are simply dropped.
+        #expect(WallpaperRefreshPolicy.shouldQueuePendingCapture(
+            force: false, afterWake: true, spaceAllowsSampling: false))
+        #expect(WallpaperRefreshPolicy.shouldQueuePendingCapture(
+            force: true, afterWake: false, spaceAllowsSampling: false))
+        #expect(!WallpaperRefreshPolicy.shouldQueuePendingCapture(
+            force: false, afterWake: true, spaceAllowsSampling: true))
+        #expect(!WallpaperRefreshPolicy.shouldQueuePendingCapture(
+            force: false, afterWake: false, spaceAllowsSampling: false))
+        #expect(!WallpaperRefreshPolicy.shouldQueuePendingCapture(
+            force: true, afterWake: false, spaceAllowsSampling: true))
+    }
+
+    @Test func mediaScrubPreviewMovesImmediatelyAndStaysInRange() {
+        var preview = MediaScrubPreview()
+        #expect(preview.fraction == 0.5)
+        let forward = preview.advance(forward: true, steps: 1)
+        #expect(forward > 0.5)
+        let backward = preview.advance(forward: false, steps: 1)
+        #expect(abs(backward - 0.5) < 0.0001)
+        preview.sync(actual: 0.9)
+        #expect(preview.fraction == 0.9)
+        _ = preview.advance(forward: true, steps: 3)
+        #expect(preview.fraction == 1)
+        preview.reset()
+        #expect(preview.fraction == 0.5)
+        _ = preview.advance(forward: false, steps: 3)
+        _ = preview.advance(forward: false, steps: 3)
+        _ = preview.advance(forward: false, steps: 3)
+        #expect(preview.fraction == 0)
+    }
+
     @Test func unchangedWallpaperSkipsCaptureButLiveOverlayRefreshes() {
         #expect(WallpaperRefreshPolicy.shouldDeferCapture(displayAsleep: true, screenLocked: false))
         #expect(WallpaperRefreshPolicy.shouldDeferCapture(displayAsleep: false, screenLocked: true))

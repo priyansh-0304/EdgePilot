@@ -62,6 +62,7 @@ extension AppDelegate {
             demotePollGeneration += 1
             return
         }
+        attemptPendingWakeCapture()
         guard !NSApp.isActive else { return }
         // Commit the window surface now: after full-screen occlusion the
         // backing store can be stale/purged, and Mission Control snapshots

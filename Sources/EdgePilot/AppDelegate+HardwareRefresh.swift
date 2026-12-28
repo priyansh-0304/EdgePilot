@@ -195,10 +195,50 @@ extension AppDelegate {
     }
 
     func refreshVisibleMediaHUD() {
-        guard !screenIsLocked,
+        guard !screenIsLocked, !practiceModeEnabled,
               let timeText = MediaActions.cachedTimeText,
               let fraction = MediaActions.cachedFraction else { return }
         levelHUD.refreshScrub(valueText: timeText, fill: fraction)
+    }
+
+    // MARK: Mac brightness/keyboard key HUD sync
+
+    /// Watches the built-in display and keyboard light only while the HUD is
+    /// showing that kind of level. Mac brightness/keyboard keys change the
+    /// hardware without a public notification, so compare against live values
+    /// on this short-lived timer instead of polling at startup or forever.
+    func updateVisibleHardwareHUDPolling() {
+        guard !practiceModeEnabled,
+              let kind = levelHUD.visibleKind,
+              kind == .brightness || kind == .keyboard else {
+            stopVisibleHardwareHUDPolling()
+            return
+        }
+        guard hardwareHUDPollTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.pollVisibleHardwareHUD() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hardwareHUDPollTimer = timer
+    }
+
+    func stopVisibleHardwareHUDPolling() {
+        hardwareHUDPollTimer?.invalidate()
+        hardwareHUDPollTimer = nil
+    }
+
+    func pollVisibleHardwareHUD() {
+        guard hasCompletedLaunch, !screenIsLocked, !practiceModeEnabled,
+              !WallpaperTheme.displayIsAsleep(),
+              let kind = levelHUD.visibleKind else { return }
+        switch kind {
+        case .brightness:
+            refreshBuiltinBrightness(reason: "hardware keys", updateHUD: true)
+        case .keyboard:
+            refreshKeyboardFromHardware(reason: "hardware keys", updateHUD: true)
+        default:
+            stopVisibleHardwareHUDPolling()
+        }
     }
 
     @objc func screenParametersChanged(_ notification: Notification) {

@@ -64,6 +64,13 @@ final class LevelHUD {
     private var heldEdges: Set<Edge> = []
     private var horizontal = false
     private var contentKind: ContentKind = .other
+    /// Fired when the card appears or is ordered out, so the app can run
+    /// kind-specific live sync only while that card is on screen.
+    var onVisibilityChange: (() -> Void)?
+
+    var visibleKind: ContentKind? {
+        panel?.isVisible == true ? contentKind : nil
+    }
 
     enum ContentKind {
         case volume, brightness, keyboard, media, other
@@ -328,6 +335,7 @@ final class LevelHUD {
         // further swipes retarget smoothly instead of snapping.
         let wasVisible = panel.isVisible
         panel.orderFrontRegardless()
+        onVisibilityChange?()
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = reduceMotion ? 0 : 0.14
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -406,6 +414,7 @@ final class LevelHUD {
                 guard let self, self.generation == token else { return }
                 panel.orderOut(nil)
                 panel.alphaValue = 1
+                self.onVisibilityChange?()
             }
         })
     }

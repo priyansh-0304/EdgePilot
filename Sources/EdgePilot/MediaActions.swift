@@ -7,6 +7,27 @@ import IOKit.hidsystem
 
 /// Media control for the now-playing app. Browsers rarely accept MediaRemote
 /// commands, so synthetic arrow keys are used when Accessibility is granted.
+/// Visual scrub feedback used until the target's real position/duration
+/// query lands. The meter starts mid-range so both directions visibly move
+/// from the very first scrub batch instead of sitting at zero.
+struct MediaScrubPreview {
+    private(set) var fraction: Double = 0.5
+
+    mutating func reset() {
+        fraction = 0.5
+    }
+
+    mutating func advance(forward: Bool, steps: Int) -> Double {
+        let step = 0.08 * Double(min(3, max(1, steps)))
+        fraction = min(1, max(0, fraction + (forward ? step : -step)))
+        return fraction
+    }
+
+    mutating func sync(actual: Double) {
+        fraction = min(1, max(0, actual))
+    }
+}
+
 enum MediaActions {
     private typealias Send = @convention(c) (Int, Any?) -> Void
 

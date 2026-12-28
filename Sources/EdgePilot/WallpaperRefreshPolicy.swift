@@ -23,6 +23,14 @@ enum WallpaperRefreshPolicy {
     static func shouldBypassSeedCache(afterWake: Bool, hasFullDisplayOverlay: Bool) -> Bool {
         afterWake || hasFullDisplayOverlay
     }
+
+    /// A wake or explicit wallpaper refresh that lands on a full-screen Space
+    /// cannot sample the desktop, so it must stay queued for the next desktop
+    /// Space. Ordinary periodic checks in full screen are just dropped.
+    static func shouldQueuePendingCapture(force: Bool, afterWake: Bool,
+                                          spaceAllowsSampling: Bool) -> Bool {
+        (force || afterWake) && !spaceAllowsSampling
+    }
 }
 
 /// Tracks a wake that still owes one fresh wallpaper sample. Wake notifications

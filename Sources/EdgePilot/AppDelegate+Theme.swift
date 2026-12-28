@@ -432,7 +432,10 @@ extension AppDelegate {
     /// active (which is also how the app picks up a Screen Recording grant).
     func refreshWallpaperTheme(force: Bool = false, onlyIfChanged: Bool = false,
                                settleConfirm: Bool = false, afterWake: Bool = false) {
-        guard wallpaperThemeEnabled, !showingWelcome, themedDialogPanel == nil else { return }
+        guard wallpaperThemeEnabled, !showingWelcome, themedDialogPanel == nil else {
+            if force || afterWake { wallpaperWakeState.markPending() }
+            return
+        }
         // A dark wake runs with the display off, and the lock screen hides
         // the desktop picture. Capturing there returns nil or a bad sample
         // and can consume the wake trigger; remember it and wait for the
@@ -451,7 +454,14 @@ extension AppDelegate {
         // black/white 1–2 s after the Input banner appeared (and after leaving
         // full screen). Keep the last desktop palette and sample again when a
         // normal desktop Space is active.
-        guard spaceAllowsWallpaperSampling() else { return }
+        let spaceAllowsSampling = spaceAllowsWallpaperSampling()
+        guard spaceAllowsSampling else {
+            if WallpaperRefreshPolicy.shouldQueuePendingCapture(
+                force: force, afterWake: afterWake, spaceAllowsSampling: spaceAllowsSampling) {
+                wallpaperWakeState.markPending()
+            }
+            return
+        }
         // Capturing/rebuilding during Mission Control stalls this window's
         // thumbnail surface; defer (the stale path applies it afterwards).
         guard !missionControlPresenting() else {
@@ -631,8 +641,12 @@ extension AppDelegate {
             }
             return
         }
-        guard !wallpaperThemeCheckInFlight, !showingWelcome, themedDialogPanel == nil,
-              spaceAllowsWallpaperSampling(), !missionControlPresenting() else {
+        // A full-screen Space has no desktop picture to sample; leave the
+        // request pending until a Space change, unlock, or activation calls
+        // us back on a normal desktop.
+        guard spaceAllowsWallpaperSampling() else { return }
+        guard !showingWelcome, themedDialogPanel == nil else { return }
+        guard !wallpaperThemeCheckInFlight, !missionControlPresenting() else {
             guard attempt < 6 else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.attemptPendingWakeCapture(attempt: attempt + 1)
@@ -642,7 +656,7 @@ extension AppDelegate {
         guard wallpaperWakeState.takePendingCapture(displayAsleep: displayAsleep,
                                                     screenLocked: screenIsLocked) else { return }
         lastWallpaperThemeCheck = .distantPast
-        Log.lifecycle("Wallpaper theme: sampling after wake/unlock")
+        Log.lifecycle("Wallpaper theme: sampling pending fresh capture")
         refreshWallpaperTheme(force: true, afterWake: true)
     }
 
@@ -665,6 +679,11 @@ extension AppDelegate {
                 }
                 self.refreshWallpaperThemeForSettledSpace(generation: generation,
                                                           attempt: attempt + 1)
+                return
+            }
+            if self.wallpaperWakeState.pendingFreshCapture,
+               self.spaceAllowsWallpaperSampling() {
+                self.attemptPendingWakeCapture()
                 return
             }
             let spaceID = WallpaperTheme.activeSpaceID()

@@ -82,14 +82,20 @@ extension AppDelegate {
         showingWelcome = false
         setPracticeMode(true)
         openPage("Trackpad")
-        if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
+        if wallpaperThemeEnabled {
+            attemptPendingWakeCapture()
+            refreshWallpaperTheme(force: true)
+        }
     }
 
     @objc func welcomeDismiss() {
         markWelcomeSeen()
         showingWelcome = false
         openPage("Trackpad")
-        if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
+        if wallpaperThemeEnabled {
+            attemptPendingWakeCapture()
+            refreshWallpaperTheme(force: true)
+        }
     }
 
     @objc func showWelcomeFromSettings() {
