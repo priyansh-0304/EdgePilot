@@ -210,7 +210,7 @@ extension AppDelegate {
             currentVolume = 0
             UserDefaults.standard.set(0.0, forKey: "edgePilotVolume")
             if !screenIsLocked {
-                levelHUD.show(symbol: "speaker.slash.fill", value: 0, position: position)
+                levelHUD.show(symbol: "speaker.slash.fill", value: 0, position: position, kind: .volume)
             }
             inputStatus.stringValue = "Muted"
         case .unmute(let target):
@@ -223,7 +223,7 @@ extension AppDelegate {
             currentVolume = target
             UserDefaults.standard.set(target, forKey: "edgePilotVolume")
             if !screenIsLocked {
-                levelHUD.show(symbol: currentOutputSymbol, value: target, position: position)
+                levelHUD.show(symbol: currentOutputSymbol, value: target, position: position, kind: .volume)
             }
             inputStatus.stringValue = "Unmuted"
         }
@@ -270,7 +270,7 @@ extension AppDelegate {
         }
         refreshOutputDeviceInfo()
         currentVolume = SystemActions.currentVolume() ?? currentVolume
-        levelHUD.show(symbol: currentOutputSymbol, value: currentVolume, position: position)
+        levelHUD.show(symbol: currentOutputSymbol, value: currentVolume, position: position, kind: .volume)
         refreshChipMeters()
         hapticGeneric()
         Log.lifecycle("Switched audio output to \(next.name)")
@@ -452,7 +452,7 @@ extension AppDelegate {
                 currentVolume = level
                 lastActionFailure = nil
                 UserDefaults.standard.set(level, forKey: "edgePilotVolume")
-                levelHUD.show(symbol: currentOutputSymbol, value: level, position: edge)
+                levelHUD.show(symbol: currentOutputSymbol, value: level, position: edge, kind: .volume)
                 hapticTick(action: .volume, level: level)
             } else {
                 reportFailure("Output device has no scalar volume control",
@@ -465,7 +465,9 @@ extension AppDelegate {
                     ?? currentBrightness
                 displayLevels[displayID] = seed
                 let level = min(1, max(0, seed - scaled))
-                if DisplayBrightness.set(displayID, level) {
+                let hardwareLevel = DisplayBrightness.hardwareLevel(
+                    for: level, builtin: CGDisplayIsBuiltin(displayID) != 0)
+                if DisplayBrightness.set(displayID, hardwareLevel) {
                     displayLevels[displayID] = level
                     if CGDisplayIsBuiltin(displayID) != 0 {
                         currentBrightness = level
@@ -481,7 +483,7 @@ extension AppDelegate {
                     UserDefaults.standard.set(
                         Dictionary(uniqueKeysWithValues: displayLevels.map { (String($0.key), $0.value) }),
                         forKey: "edgePilotDisplayBrightness")
-                    levelHUD.show(symbol: Self.brightnessSymbol(for: displayID), value: level, position: edge)
+                    levelHUD.show(symbol: Self.brightnessSymbol(for: displayID), value: level, position: edge, kind: .brightness)
                     hapticTick(action: .brightness, level: level)
                 } else {
                     reportFailure("Display brightness control is unavailable",
@@ -516,7 +518,7 @@ extension AppDelegate {
             let actual = keyboardBrightness.level() ?? level
             currentKeyboard = level
             UserDefaults.standard.set(level, forKey: "edgePilotKeyboard")
-            levelHUD.show(symbol: "light.max", value: actual, position: edge)
+            levelHUD.show(symbol: "light.max", value: actual, position: edge, kind: .keyboard)
             hapticTick(action: .keyboard, level: actual)
         case .media:
             mediaAccumulator += scaled
@@ -628,7 +630,7 @@ extension AppDelegate {
             currentKeyboard = target
             UserDefaults.standard.set(target, forKey: "edgePilotKeyboard")
             if !screenIsLocked {
-                levelHUD.show(symbol: "light.max", value: target, position: edge)
+                levelHUD.show(symbol: "light.max", value: target, position: edge, kind: .keyboard)
                 hapticGeneric()
             }
             var readback = keyboardBrightness.level() ?? target
@@ -865,20 +867,20 @@ extension AppDelegate {
         case .volume:
             let level = min(1, max(0, (previewVolume ?? currentVolume) - scaled))
             previewVolume = level
-            levelHUD.show(symbol: currentOutputSymbol, value: level, position: edge)
+            levelHUD.show(symbol: currentOutputSymbol, value: level, position: edge, kind: .volume)
             hapticTick(action: .volume, level: level)
         case .brightness:
             let level = min(1, max(0, (previewBrightness ?? currentBrightness) - scaled))
             previewBrightness = level
             let symbol = DisplayBrightness.displayUnderCursor()
                 .map { Self.brightnessSymbol(for: $0) } ?? "sun.max.fill"
-            levelHUD.show(symbol: symbol, value: level, position: edge)
+            levelHUD.show(symbol: symbol, value: level, position: edge, kind: .brightness)
             hapticTick(action: .brightness, level: level)
         case .keyboard:
             let direction = (edge == .left || edge == .right) ? -scaled : scaled
             let level = min(1, max(0, (previewKeyboard ?? currentKeyboard) + direction))
             previewKeyboard = level
-            levelHUD.show(symbol: "light.max", value: level, position: edge)
+            levelHUD.show(symbol: "light.max", value: level, position: edge, kind: .keyboard)
             hapticTick(action: .keyboard, level: level)
         case .media:
             // Practice scrubbing runs against a fixed five-minute demo

@@ -12,6 +12,19 @@ extension AppDelegate {
         }
     }
 
+    /// Keeps the cached level, persistence, chip meters, and a visible volume
+    /// HUD in step with the Mac's own volume/mute keys or Control Center.
+    func applyExternalOutputVolume(_ live: Double) {
+        guard let volume = SystemActions.externallyChangedVolume(current: currentVolume,
+                                                                 live: live) else { return }
+        currentVolume = volume
+        UserDefaults.standard.set(volume, forKey: "edgePilotVolume")
+        refreshChipMeters()
+        guard !screenIsLocked else { return }
+        let symbol = volume <= 0.001 ? "speaker.slash.fill" : currentOutputSymbol
+        levelHUD.refreshVolume(symbol: symbol, value: volume)
+    }
+
     @objc func refreshDevicesPage() {
         rebuildSettingsPreservingScroll()
     }
@@ -30,7 +43,7 @@ extension AppDelegate {
             return
         }
         refreshOutputDeviceInfo()
-        levelHUD.show(symbol: currentOutputSymbol, value: currentVolume, position: volumeControlEdge)
+        levelHUD.show(symbol: currentOutputSymbol, value: currentVolume, position: volumeControlEdge, kind: .volume)
         rebuildSettingsPreservingScroll()
         Log.lifecycle("Switched audio output to \(device.name)")
     }

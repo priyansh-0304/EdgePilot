@@ -100,6 +100,14 @@ enum DisplayBrightness {
         ioQueue.async { _ = read(id) }
     }
 
+    /// Built-in panels are covered by a black window below 1%; writing those
+    /// sub-1% values to the panel lets macOS snap brightness up to 1/16 a few
+    /// seconds later, so the hardware gets true 0 in the blackout zone.
+    static func hardwareLevel(for level: Double, builtin: Bool) -> Double {
+        let clamped = min(1, max(0, level))
+        return builtin && clamped < 0.01 ? 0 : clamped
+    }
+
     @discardableResult
     static func set(_ id: CGDirectDisplayID, _ value: Double) -> Bool {
         let clamped = min(1, max(0, value))

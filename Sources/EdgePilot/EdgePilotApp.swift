@@ -437,6 +437,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         SystemActions.onDefaultOutputDeviceChanged = { [weak self] in
             self?.refreshOutputDeviceInfo()
         }
+        SystemActions.onOutputLevelChanged = { [weak self] volume in
+            self?.applyExternalOutputVolume(volume)
+        }
         SystemActions.installDefaultOutputListener()
         configureAppSwitcher()
         appSwitcher.installWorkspaceMRUObservers()

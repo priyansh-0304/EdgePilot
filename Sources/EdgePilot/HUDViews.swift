@@ -63,15 +63,32 @@ final class LevelHUD {
     private var generation = 0
     private var heldEdges: Set<Edge> = []
     private var horizontal = false
+    private var contentKind: ContentKind = .other
+
+    enum ContentKind {
+        case volume, brightness, keyboard, other
+    }
 
     private static let verticalSize = NSSize(width: 66, height: 220)
     private static let horizontalSize = NSSize(width: 220, height: 66)
 
-    func show(symbol: String, value: Double, position: Edge) {
+    func show(symbol: String, value: Double, position: Edge, kind: ContentKind = .other) {
         let normalized = min(1, max(0, value))
         present(symbol: symbol,
                 valueText: "\(Int((normalized * 100).rounded()))%",
-                fill: normalized, position: position)
+                fill: normalized, position: position, kind: kind)
+    }
+
+    static func canRefreshVolume(kind: ContentKind, visible: Bool) -> Bool {
+        kind == .volume && visible
+    }
+
+    /// Refreshes the visible volume meter when the system volume changes
+    /// outside EdgePilot (Mac volume/mute keys, Control Center). Never
+    /// overwrites a brightness, keyboard, media, or practice card.
+    func refreshVolume(symbol: String, value: Double) {
+        guard Self.canRefreshVolume(kind: contentKind, visible: panel?.isVisible ?? false) else { return }
+        show(symbol: symbol, value: value, position: position, kind: .volume)
     }
 
     // MARK: Symbol-only badge
@@ -180,7 +197,7 @@ final class LevelHUD {
     /// Same card with caller-supplied text, e.g. media position as time.
     func showText(symbol: String, valueText: String, fill: Double, position: Edge) {
         present(symbol: symbol, valueText: valueText,
-                fill: min(1, max(0, fill)), position: position)
+                fill: min(1, max(0, fill)), position: position, kind: .other)
     }
 
     /// Where an edge card sits on a screen: centred on the edge it came from.
@@ -204,7 +221,7 @@ final class LevelHUD {
     func showScrub(valueText: String, fill: Double, position: Edge) {
         present(symbol: "waveform", valueText: valueText,
                 fill: min(1, max(0, fill)), position: position,
-                iconImage: MediaActions.scrubTargetIcon)
+                iconImage: MediaActions.scrubTargetIcon, kind: .other)
     }
 
     /// The screen the cursor is on, so the meter follows multi-monitor setups.
@@ -217,7 +234,7 @@ final class LevelHUD {
     /// Shown when the system rejects the change, so a failed adjustment is not
     /// indistinguishable from no gesture at all.
     func showUnavailable(symbol: String, position: Edge) {
-        present(symbol: symbol, valueText: "n/a", fill: 0, position: position)
+        present(symbol: symbol, valueText: "n/a", fill: 0, position: position, kind: .other)
     }
 
     func applyTheme() {
@@ -229,7 +246,7 @@ final class LevelHUD {
         badgeIconView?.contentTintColor = Ink.accent
     }
 
-    private func present(symbol: String, valueText: String, fill normalized: Double, position: Edge, iconImage: NSImage? = nil) {
+    private func present(symbol: String, valueText: String, fill normalized: Double, position: Edge, iconImage: NSImage? = nil, kind: ContentKind) {
         let wantsHorizontal = position == .top || position == .bottom
         if panel == nil || horizontal != wantsHorizontal {
             build(horizontal: wantsHorizontal)
@@ -238,6 +255,7 @@ final class LevelHUD {
 
         generation += 1
         self.position = position
+        self.contentKind = kind
         panel.alphaValue = 1
 
         iconView.image = iconImage
@@ -617,7 +635,13 @@ final class BrightnessBlackout {
                 let lifted = self.builtinDisplayIDs.contains {
                     (DisplayBrightness.builtinLevel($0) ?? 0) >= 0.01
                 }
-                if lifted { self.dismiss() }
+                if lifted {
+                    self.dismiss()
+                } else if !NSApp.isActive || self.windows.contains(where: { !$0.isKeyWindow }) {
+                    self.keepCursorHidden()
+                } else {
+                    Self.transparentCursor.set()
+                }
             }
         }
         // Common modes so the watch keeps running during menu tracking too.
@@ -653,6 +677,9 @@ final class BrightnessBlackout {
 
     private func keepCursorHidden() {
         guard !windows.isEmpty else { return }
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
         if !NSApp.isActive {
             NSApp.activate(ignoringOtherApps: true)
         }

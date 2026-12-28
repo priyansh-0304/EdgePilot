@@ -392,6 +392,37 @@ struct EdgePilotTests {
                 == .unmute(target: 0.05))
     }
 
+    @Test func externalVolumeSyncIgnoresOwnWriteEchoes() {
+        // EdgePilot's own queued write echoes through the CoreAudio listener;
+        // a near-identical level must not trigger HUD/persistence churn.
+        #expect(SystemActions.externallyChangedVolume(current: 0.5, live: 0.5) == nil)
+        #expect(SystemActions.externallyChangedVolume(current: 0.5, live: 0.501) == nil)
+        // A Mac volume key or Control Center change is adopted.
+        #expect(SystemActions.externallyChangedVolume(current: 0, live: 0.5625) == 0.5625)
+        #expect(SystemActions.externallyChangedVolume(current: 0.5, live: 0) == 0)
+        #expect(SystemActions.externallyChangedVolume(current: 0.5, live: 1.2) == 1)
+        #expect(SystemActions.externallyChangedVolume(current: 0.5, live: -0.2) == 0)
+    }
+
+    @Test @MainActor func volumeHUDRefreshOnlyTargetsVisibleVolumeCards() {
+        #expect(LevelHUD.canRefreshVolume(kind: .volume, visible: true))
+        #expect(!LevelHUD.canRefreshVolume(kind: .volume, visible: false))
+        #expect(!LevelHUD.canRefreshVolume(kind: .brightness, visible: true))
+        #expect(!LevelHUD.canRefreshVolume(kind: .keyboard, visible: true))
+        #expect(!LevelHUD.canRefreshVolume(kind: .other, visible: true))
+    }
+
+    @Test func builtinBlackoutZoneWritesTrueZero() {
+        #expect(DisplayBrightness.hardwareLevel(for: 0, builtin: true) == 0)
+        #expect(DisplayBrightness.hardwareLevel(for: 0.005, builtin: true) == 0)
+        #expect(DisplayBrightness.hardwareLevel(for: 0.0099, builtin: true) == 0)
+        #expect(DisplayBrightness.hardwareLevel(for: 0.01, builtin: true) == 0.01)
+        #expect(DisplayBrightness.hardwareLevel(for: 0.5, builtin: true) == 0.5)
+        // External displays have no blackout cover; keep their requested level.
+        #expect(DisplayBrightness.hardwareLevel(for: 0.005, builtin: false) == 0.005)
+        #expect(DisplayBrightness.hardwareLevel(for: 1.5, builtin: false) == 1)
+    }
+
     @Test func hapticsDefaultToOnButRespectStoredChoice() {
         let suiteName = "EdgePilotTests.haptics.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

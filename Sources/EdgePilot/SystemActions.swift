@@ -328,6 +328,20 @@ enum SystemActions {
     nonisolated(unsafe) static var onDefaultOutputDeviceChanged: (() -> Void)?
 
     nonisolated(unsafe) private static var defaultOutputListenerInstalled = false
+    nonisolated(unsafe) private static var outputLevelListenerDevice: AudioDeviceID?
+    nonisolated(unsafe) private static var outputLevelListeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+
+    /// Called on the main queue when the default output's scalar or mute
+    /// changes outside EdgePilot (the Mac's volume/mute keys, Control Center).
+    nonisolated(unsafe) static var onOutputLevelChanged: ((Double) -> Void)?
+
+    /// Ignores the echo of EdgePilot's own writes: the queued write and the
+    /// cached level land before the CoreAudio listener runs, so only a
+    /// meaningfully different live level is an external change.
+    static func externallyChangedVolume(current: Double, live: Double) -> Double? {
+        let clamped = min(1, max(0, live))
+        return abs(clamped - current) > 0.002 ? clamped : nil
+    }
 
     static func installDefaultOutputListener() {
         guard !defaultOutputListenerInstalled else { return }
@@ -338,8 +352,54 @@ enum SystemActions {
             mElement: kAudioObjectPropertyElementMain
         )
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { _, _ in
+            attachOutputLevelListeners()
             onDefaultOutputDeviceChanged?()
         }
+        attachOutputLevelListeners()
+    }
+
+    private static func attachOutputLevelListeners() {
+        if let old = outputLevelListenerDevice {
+            for (address, block) in outputLevelListeners {
+                var addr = address
+                AudioObjectRemovePropertyListenerBlock(old, &addr, DispatchQueue.main, block)
+            }
+        }
+        outputLevelListeners.removeAll()
+        outputLevelListenerDevice = nil
+        guard let device = defaultOutputDevice() else { return }
+
+        let block: AudioObjectPropertyListenerBlock = { _, _ in
+            outputLevelChanged()
+        }
+        func add(_ selector: AudioObjectPropertySelector,
+                 _ element: AudioObjectPropertyElement) {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: element
+            )
+            guard AudioObjectHasProperty(device, &address) else { return }
+            if AudioObjectAddPropertyListenerBlock(device, &address, DispatchQueue.main, block) == noErr {
+                outputLevelListeners.append((address, block))
+            }
+        }
+        for element in [kAudioObjectPropertyElementMain, AudioObjectPropertyElement(1),
+                        AudioObjectPropertyElement(2)] {
+            add(kAudioDevicePropertyVolumeScalar, element)
+            add(kAudioDevicePropertyMute, element)
+        }
+        add(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioObjectPropertyElementMain)
+        outputLevelListenerDevice = device
+    }
+
+    private static func outputLevelChanged() {
+        volumeLock.lock()
+        let pending = pendingVolume != nil || volumeDraining
+        volumeLock.unlock()
+        if pending { return }
+        guard let level = currentOutputLevel() else { return }
+        onOutputLevelChanged?(level.muted ? 0 : level.volume)
     }
 
     /// Every output-capable device, in CoreAudio order.
