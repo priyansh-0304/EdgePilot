@@ -249,6 +249,15 @@ discrete EdgePilot action plus the new ones:
   arc-length fractions, minimized over small query rotations of −15°, −10°, −5°, 0°, +5°, +10°,
   +15° (tilt tolerance only; full rotation is not allowed). Direction/start-to-end order remains
   part of the comparison. No reflection.
+- **Closed-stroke start tolerance (user request):** a stroke is treated as closed when its
+  normalized start and end points are close (endpoint gap below a constant, initially 0.22 of
+  the normalized shape size, tuned in tests). When both the query and the template are closed,
+  the start point may differ: evaluate all cyclic point shifts of the resampled sequence (N
+  shifts) together with the tilt rotations and keep the minimum distance. Direction is still
+  preserved (no reversed/reflected alignment), so a triangle drawn clockwise matches the same
+  triangle started from any vertex, while a reversed triangle does not; open strokes such as
+  `Z` and `N` keep strict start/end order and remain distinct. The shift search is only done
+  for closed-vs-closed comparisons; open strokes use fixed arc-length alignment.
 - Distance from a query to a saved symbol = minimum distance across its three samples.
 - Acceptance: best symbol distance must be below `matchThreshold`; otherwise result is
   `unrecognized`. If the second-best symbol is within an ambiguity margin of the best (for
@@ -295,6 +304,12 @@ discrete EdgePilot action plus the new ones:
   mouse-ignoring card centered horizontally near the bottom of the active screen, showing the
   current stroke in accent ink and following palette (`Ink`). It shows/hides with the claimed
   stroke; no animation when Reduce Motion is on.
+- In practice mode on the Trackpad page, draw the forming stroke directly on the trackpad
+  diagram surface (extending the existing practice `ContactOverlayView` dots) so the shape is
+  visible while it is drawn, then show the recognition result in the practice confirmation
+  pill/status ("Practice: <name> · <action>" or "Not recognized"). The floating live stroke
+  overlay is for normal use (and when the diagram is not visible). In training, the Symbols
+  page canvas shows the live stroke and the three attempt slots.
 - On lift, run recognition, hide the stroke overlay, then:
   - recognized & executed: `levelHUD.showConfirmation(symbol: action symbol, valueText: "<name> · <action title>" , position: .bottom)` (for 10% steps include the resulting percent, e.g. "Vol Up · 60%"), update status line, haptic generic, and refresh chip meters for level actions.
   - recognized but action failed: existing failure HUD/status wording (Accessibility, missing app,
@@ -313,9 +328,11 @@ Unit tests for pure logic (in `Tests/EdgePilotTests/`):
   rejection of short/degenerate strokes.
 - Recognition: each of Z and N matches its own template and not the other; same shape at a
   different position/size matches; ±15° tilt matches; 90° rotation does not; reversed directional
-  stroke does not match (unless genuinely symmetric); too-far returns unrecognized; equidistant
-  query returns ambiguous with both names; training consistency and duplicate-symbol checks;
-  three samples chosen by minimum distance.
+  stroke does not match (unless genuinely symmetric); a closed triangle matches when started
+  from a different vertex in the same direction, but a reversed triangle does not; a shifted
+  start on an open stroke does not match; too-far returns unrecognized; equidistant query
+  returns ambiguous with both names; training consistency and duplicate-symbol checks; three
+  samples chosen by minimum distance.
 - Model/store: `SavedSymbol` Codable round-trip, 3-sample requirement, 12-symbol cap, defaults
   persistence, archive export/import round-trip and backward compatibility when `symbols` is
   absent.
@@ -370,4 +387,7 @@ triggering draw, own Symbols page, all existing actions rather than five, 10% st
 volume/brightness/keyboard, one-shot previous-app switch plus existing window actions, Type Text
 via clipboard-safe paste, Open Search via ⌘Space, activation-key gating with Always disallowed,
 middle-start symbol vs edge/corner precedence, orientation-sensitive matching with ambiguity
-rejection (Z vs N), and Undo/Redo direction-reversal-only continuous behavior.
+rejection (Z vs N), closed-stroke cyclic start-point tolerance (triangle from different vertex
+matches if same direction), practice-mode diagram stroke visualization and key-free practice
+previews (training capture still requires the held key), and Undo/Redo direction-reversal-only
+continuous behavior.
