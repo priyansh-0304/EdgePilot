@@ -459,19 +459,52 @@ extension AppDelegate {
         rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
     }
 
+    func loadPendingSingleTapCorners() -> Set<TrackpadCorner> {
+        let raw = UserDefaults.standard.stringArray(forKey: CornerTapPolicy.pendingDefaultsKey) ?? []
+        return Set(raw.compactMap(TrackpadCorner.init(rawValue:)))
+    }
+
+    func persistPendingSingleTapCorners(_ corners: Set<TrackpadCorner>) {
+        if corners.isEmpty {
+            UserDefaults.standard.removeObject(forKey: CornerTapPolicy.pendingDefaultsKey)
+        } else {
+            UserDefaults.standard.set(
+                corners.map(\.rawValue).sorted(),
+                forKey: CornerTapPolicy.pendingDefaultsKey)
+        }
+    }
+
+    func clearPendingSingleTapCorners() {
+        UserDefaults.standard.removeObject(forKey: CornerTapPolicy.pendingDefaultsKey)
+    }
+
     /// Switching the activation key back to Always must not leave an ungated
-    /// single-tap corner armed: downgrade those corners to double tap.
+    /// single-tap corner armed: downgrade those corners to double tap and
+    /// remember them so re-enabling the key restores them.
     func enforceCornerTapActivationPolicy(refresh: Bool = true) {
+        if CornerTapPolicy.allowsSingleTap(activationMode: activationGate.mode) {
+            let pending = loadPendingSingleTapCorners()
+            guard !pending.isEmpty else { return }
+            for corner in pending { cornerTapCounts[corner] = 1 }
+            persistPendingSingleTapCorners([])
+            persistCornerTapCounts()
+            let restored = pending.map(\.rawValue).sorted().joined(separator: ", ")
+            Log.lifecycle("Activation key restored single-tap corners (\(restored))")
+            if refresh { refreshTrackpad() }
+            return
+        }
         let normalized = CornerTapPolicy.normalizedTapCounts(
             cornerTapCounts, activationMode: activationGate.mode)
         guard normalized != cornerTapCounts else { return }
         let downgraded = normalized.keys
             .filter { cornerTapCounts[$0] == 1 && normalized[$0] == 2 }
-            .map(\.rawValue)
-            .sorted()
+        var pending = loadPendingSingleTapCorners()
+        pending.formUnion(downgraded)
+        persistPendingSingleTapCorners(pending)
+        let downgradedNames = downgraded.map(\.rawValue).sorted().joined(separator: ", ")
         cornerTapCounts = normalized
         persistCornerTapCounts()
-        Log.lifecycle("Activation key set to Always; single-tap corners downgraded to double tap (\(downgraded.joined(separator: ", ")))")
+        Log.lifecycle("Activation key set to Always; single-tap corners downgraded to double tap (\(downgradedNames))")
         if refresh { refreshTrackpad() }
     }
 
@@ -481,6 +514,9 @@ extension AppDelegate {
             inputStatus?.stringValue = CornerTapPolicy.singleTapHint
             return
         }
+        var pending = loadPendingSingleTapCorners()
+        pending.remove(corner)
+        persistPendingSingleTapCorners(pending)
         cornerTapCounts[corner] = min(2, max(1, sender.tag))
         persistCornerTapCounts()
         Log.lifecycle("\(corner.rawValue) corner fires on \(sender.tag) tap(s)")

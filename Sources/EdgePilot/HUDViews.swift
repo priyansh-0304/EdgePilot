@@ -219,6 +219,123 @@ final class LevelHUD {
                 fill: min(1, max(0, fill)), position: position, kind: .other)
     }
 
+    // MARK: Compact confirmation
+
+    private var confirmationPanel: NSPanel?
+    private var confirmationIconView: NSImageView?
+    private var confirmationLabel: NSTextField?
+    private var confirmationHideTask: Task<Void, Never>?
+    private var confirmationGeneration = 0
+
+    /// Compact icon + word confirmation for one-shot actions (Undo / Redo).
+    /// No meter or empty track: there is no level to show, just what ran.
+    func showConfirmation(symbol: String, valueText: String, position: Edge) {
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let textWidth = (valueText as NSString).size(withAttributes: [.font: font]).width
+        let width = min(180, max(104, ceil(textWidth) + 58))
+        let size = NSSize(width: width, height: 44)
+        if confirmationPanel == nil {
+            let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+                                styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            panel.level = .statusBar
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            panel.ignoresMouseEvents = true
+            panel.hidesOnDeactivate = false
+            let root = HUDCardView(frame: NSRect(origin: .zero, size: size))
+            root.autoresizingMask = [.width, .height]
+            root.wantsLayer = true
+            panel.contentView = root
+            let icon = NSImageView()
+            icon.imageScaling = .scaleProportionallyDown
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(icon)
+            let label = NSTextField(labelWithString: valueText)
+            label.font = font
+            label.alignment = .left
+            label.lineBreakMode = .byTruncatingTail
+            label.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(label)
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+                icon.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 18),
+                icon.heightAnchor.constraint(equalToConstant: 18),
+                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor, constant: -14),
+                label.centerYAnchor.constraint(equalTo: root.centerYAnchor)
+            ])
+            confirmationPanel = panel
+            confirmationIconView = icon
+            confirmationLabel = label
+        }
+        guard let confirmationPanel, let confirmationIconView, let confirmationLabel else { return }
+        confirmationGeneration += 1
+        let token = confirmationGeneration
+        confirmationIconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        confirmationIconView.contentTintColor = Ink.accent
+        confirmationLabel.stringValue = valueText
+        confirmationLabel.font = font
+        confirmationLabel.textColor = Ink.hudText
+        let wasVisible = confirmationPanel.isVisible
+        if let screen = Self.screenForCursor() {
+            confirmationPanel.setFrame(
+                NSRect(origin: Self.edgeOrigin(for: size, position: position, on: screen), size: size),
+                display: true)
+        }
+        confirmationPanel.contentView?.needsDisplay = true
+        confirmationPanel.alphaValue = 1
+        confirmationPanel.orderFrontRegardless()
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+           let layer = confirmationPanel.contentView?.layer {
+            layer.removeAnimation(forKey: "hudInTransform")
+            layer.removeAnimation(forKey: "hudInOpacity")
+            if !wasVisible {
+                let offsetX: CGFloat
+                let offsetY: CGFloat
+                switch position {
+                case .left: offsetX = -8; offsetY = 0
+                case .right: offsetX = 8; offsetY = 0
+                case .top: offsetX = 0; offsetY = 8
+                case .bottom: offsetX = 0; offsetY = -8
+                }
+                let spring = CASpringAnimation(keyPath: "transform")
+                spring.fromValue = CATransform3DMakeTranslation(offsetX, offsetY, 0)
+                spring.toValue = CATransform3DIdentity
+                spring.damping = 28
+                spring.stiffness = 300
+                spring.mass = 1
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0
+                fade.toValue = 1
+                fade.duration = 0.18
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                layer.add(spring, forKey: "hudInTransform")
+                layer.add(fade, forKey: "hudInOpacity")
+            }
+        }
+        confirmationHideTask?.cancel()
+        confirmationHideTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled, let self, self.confirmationGeneration == token,
+                  let panel = self.confirmationPanel else { return }
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.3
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                panel.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.confirmationGeneration == token else { return }
+                    self.confirmationPanel?.orderOut(nil)
+                    self.confirmationPanel?.alphaValue = 1
+                }
+            })
+        }
+    }
+
     /// Where an edge card sits on a screen: centred on the edge it came from.
     private static func edgeOrigin(for size: NSSize, position: Edge, on screen: NSScreen) -> NSPoint {
         let visible = screen.visibleFrame
@@ -272,6 +389,9 @@ final class LevelHUD {
         trackView?.layer?.backgroundColor = Ink.hudTrack.cgColor
         panel?.contentView?.needsDisplay = true
         badgeIconView?.contentTintColor = Ink.accent
+        confirmationIconView?.contentTintColor = Ink.accent
+        confirmationLabel?.textColor = Ink.hudText
+        confirmationPanel?.contentView?.needsDisplay = true
     }
 
     private func present(symbol: String, valueText: String, fill normalized: Double, position: Edge, iconImage: NSImage? = nil, kind: ContentKind) {

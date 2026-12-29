@@ -143,6 +143,7 @@ enum UndoRedoCommand: Equatable {
 /// corners downgrade to double tap instead of firing ungated.
 enum CornerTapPolicy {
     static let singleTapHint = "Set an activation key to use single taps"
+    static let pendingDefaultsKey = "edgePilotPendingSingleTapCorners"
 
     static func allowsSingleTap(activationMode: ActivationGate.Mode) -> Bool {
         activationMode != .always

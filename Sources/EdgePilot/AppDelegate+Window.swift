@@ -5,6 +5,18 @@ private enum WindowFrameDefaults {
     static let key = "edgePilotWindowFrame"
 }
 
+/// Keeps the scroll view's vertical scroller functional (wheel/trackpad
+/// scrolling and autohide keep working) while never painting its knob. The
+/// system overlay scroller can otherwise linger as a pale strip along the
+/// content edge on an inactive or freshly rebuilt window.
+final class QuietScroller: NSScroller {
+    override func draw(_ dirtyRect: NSRect) {}
+
+    override func drawKnobSlot(in slotRect: NSRect, highlight: Bool) {}
+
+    override func drawKnob() {}
+}
+
 extension AppDelegate {
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         NSSize(width: 1100, height: frameSize.height)
@@ -109,6 +121,7 @@ extension AppDelegate {
         let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
+        scroll.verticalScroller = QuietScroller(frame: .zero)
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.verticalScrollElasticity = .allowed

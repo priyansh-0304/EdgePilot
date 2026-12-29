@@ -838,8 +838,8 @@ extension AppDelegate {
             }
             lastActionFailure = nil
             inputStatus.stringValue = command.title
-            levelHUD.showText(symbol: command.symbol, valueText: command.title,
-                              fill: 1, position: edge)
+            levelHUD.showConfirmation(symbol: command.symbol, valueText: command.title,
+                                      position: edge)
             hapticGeneric()
         case .nextWindow:
             inputStatus.stringValue = postKeyCombo(keyCode: 50, flags: .maskCommand)
@@ -959,8 +959,8 @@ extension AppDelegate {
             inputStatus.stringValue = scaled > 0 ? "Practice: scrub forward" : "Practice: scrub backward"
         case .undoRedo:
             guard let command = UndoRedoCommand.command(forSwipeDelta: scaled) else { break }
-            levelHUD.showText(symbol: command.symbol, valueText: command.title,
-                              fill: 1, position: edge)
+            levelHUD.showConfirmation(symbol: command.symbol, valueText: command.title,
+                                      position: edge)
             inputStatus.stringValue = "Practice: \(command.title)"
         case .nextWindow, .previousWindow,
              .snippet, .emoji, .dictation, .appSwitcher:

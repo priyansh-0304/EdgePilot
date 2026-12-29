@@ -685,6 +685,7 @@ struct EdgePilotTests {
         let savedKey = defaults.string(forKey: "edgePilotActivationKey")
         let savedModifier = defaults.string(forKey: "edgePilotActivationModifier")
         let savedCounts = defaults.dictionary(forKey: "edgePilotCornerTapCounts")
+        let savedPending = defaults.stringArray(forKey: "edgePilotPendingSingleTapCorners")
         defer {
             if let savedKey { defaults.set(savedKey, forKey: "edgePilotActivationKey") }
             else { defaults.removeObject(forKey: "edgePilotActivationKey") }
@@ -692,6 +693,8 @@ struct EdgePilotTests {
             else { defaults.removeObject(forKey: "edgePilotActivationModifier") }
             if let savedCounts { defaults.set(savedCounts, forKey: "edgePilotCornerTapCounts") }
             else { defaults.removeObject(forKey: "edgePilotCornerTapCounts") }
+            if let savedPending { defaults.set(savedPending, forKey: "edgePilotPendingSingleTapCorners") }
+            else { defaults.removeObject(forKey: "edgePilotPendingSingleTapCorners") }
         }
         let app = AppDelegate()
         app.cornerTapCounts = [.northWest: 1, .northEast: 2]
@@ -711,9 +714,12 @@ struct EdgePilotTests {
     @Test @MainActor func importedSingleTapsNormalizeWithoutActivationKey() {
         let defaults = UserDefaults.standard
         let savedCounts = defaults.dictionary(forKey: "edgePilotCornerTapCounts")
+        let savedPending = defaults.stringArray(forKey: "edgePilotPendingSingleTapCorners")
         defer {
             if let savedCounts { defaults.set(savedCounts, forKey: "edgePilotCornerTapCounts") }
             else { defaults.removeObject(forKey: "edgePilotCornerTapCounts") }
+            if let savedPending { defaults.set(savedPending, forKey: "edgePilotPendingSingleTapCorners") }
+            else { defaults.removeObject(forKey: "edgePilotPendingSingleTapCorners") }
         }
         let app = AppDelegate()
         app.activationGate.mode = .always
@@ -725,6 +731,118 @@ struct EdgePilotTests {
         app.applyCornerTapCounts([.northWest: 1])
         #expect(app.cornerTapCounts[.northWest] == 1)
         #expect(app.rawTouchMonitor.cornerRequiredTaps[.northWest] == 1)
+    }
+
+    @Test @MainActor func reenablingActivationKeyRestoresAutoDowngradedSingleTaps() {
+        let defaults = UserDefaults.standard
+        let savedKey = defaults.string(forKey: "edgePilotActivationKey")
+        let savedModifier = defaults.string(forKey: "edgePilotActivationModifier")
+        let savedCounts = defaults.dictionary(forKey: "edgePilotCornerTapCounts")
+        let savedPending = defaults.stringArray(forKey: "edgePilotPendingSingleTapCorners")
+        defer {
+            if let savedKey { defaults.set(savedKey, forKey: "edgePilotActivationKey") }
+            else { defaults.removeObject(forKey: "edgePilotActivationKey") }
+            if let savedModifier { defaults.set(savedModifier, forKey: "edgePilotActivationModifier") }
+            else { defaults.removeObject(forKey: "edgePilotActivationModifier") }
+            if let savedCounts { defaults.set(savedCounts, forKey: "edgePilotCornerTapCounts") }
+            else { defaults.removeObject(forKey: "edgePilotCornerTapCounts") }
+            if let savedPending { defaults.set(savedPending, forKey: "edgePilotPendingSingleTapCorners") }
+            else { defaults.removeObject(forKey: "edgePilotPendingSingleTapCorners") }
+        }
+        let app = AppDelegate()
+        app.activationGate.mode = .fn
+        app.applyCornerTapCounts([.northWest: 1, .northEast: 2])
+
+        let always = NSButton()
+        always.tag = 0
+        app.changeActivationKey(always)
+        #expect(app.cornerTapCounts[.northWest] == 2)
+        #expect(app.cornerTapCounts[.northEast] == 2)
+
+        let fn = NSButton()
+        fn.tag = 1
+        app.changeActivationKey(fn)
+
+        #expect(app.activationGate.mode == .fn)
+        #expect(app.cornerTapCounts[.northWest] == 1)
+        #expect(app.cornerTapCounts[.northEast] == 2)
+        #expect(app.rawTouchMonitor.cornerRequiredTaps[.northWest] == 1)
+        #expect(app.rawTouchMonitor.cornerRequiredTaps[.northEast] == 2)
+    }
+
+    @Test @MainActor func explicitDoubleTapWhileAlwaysClearsPendingRestore() {
+        let defaults = UserDefaults.standard
+        let savedKey = defaults.string(forKey: "edgePilotActivationKey")
+        let savedModifier = defaults.string(forKey: "edgePilotActivationModifier")
+        let savedCounts = defaults.dictionary(forKey: "edgePilotCornerTapCounts")
+        let savedPending = defaults.stringArray(forKey: "edgePilotPendingSingleTapCorners")
+        defer {
+            if let savedKey { defaults.set(savedKey, forKey: "edgePilotActivationKey") }
+            else { defaults.removeObject(forKey: "edgePilotActivationKey") }
+            if let savedModifier { defaults.set(savedModifier, forKey: "edgePilotActivationModifier") }
+            else { defaults.removeObject(forKey: "edgePilotActivationModifier") }
+            if let savedCounts { defaults.set(savedCounts, forKey: "edgePilotCornerTapCounts") }
+            else { defaults.removeObject(forKey: "edgePilotCornerTapCounts") }
+            if let savedPending { defaults.set(savedPending, forKey: "edgePilotPendingSingleTapCorners") }
+            else { defaults.removeObject(forKey: "edgePilotPendingSingleTapCorners") }
+        }
+        let app = AppDelegate()
+        app.activationGate.mode = .fn
+        app.applyCornerTapCounts([.northWest: 1, .northEast: 2])
+
+        let always = NSButton()
+        always.tag = 0
+        app.changeActivationKey(always)
+
+        app.popoverCorner = .northWest
+        let double = NSButton()
+        double.tag = 2
+        app.chooseCornerTapCount(double)
+
+        let fn = NSButton()
+        fn.tag = 1
+        app.changeActivationKey(fn)
+
+        #expect(app.cornerTapCounts[.northWest] == 2)
+        #expect(app.rawTouchMonitor.cornerRequiredTaps[.northWest] == 2)
+    }
+
+    @Test @MainActor func pendingSingleTapsSurviveRestartAndRestore() {
+        let defaults = UserDefaults.standard
+        let savedKey = defaults.string(forKey: "edgePilotActivationKey")
+        let savedModifier = defaults.string(forKey: "edgePilotActivationModifier")
+        let savedCounts = defaults.dictionary(forKey: "edgePilotCornerTapCounts")
+        let savedPending = defaults.stringArray(forKey: "edgePilotPendingSingleTapCorners")
+        defer {
+            if let savedKey { defaults.set(savedKey, forKey: "edgePilotActivationKey") }
+            else { defaults.removeObject(forKey: "edgePilotActivationKey") }
+            if let savedModifier { defaults.set(savedModifier, forKey: "edgePilotActivationModifier") }
+            else { defaults.removeObject(forKey: "edgePilotActivationModifier") }
+            if let savedCounts { defaults.set(savedCounts, forKey: "edgePilotCornerTapCounts") }
+            else { defaults.removeObject(forKey: "edgePilotCornerTapCounts") }
+            if let savedPending { defaults.set(savedPending, forKey: "edgePilotPendingSingleTapCorners") }
+            else { defaults.removeObject(forKey: "edgePilotPendingSingleTapCorners") }
+        }
+        let first = AppDelegate()
+        first.activationGate.mode = .fn
+        first.applyCornerTapCounts([.northWest: 1, .northEast: 2])
+        let always = NSButton()
+        always.tag = 0
+        first.changeActivationKey(always)
+        #expect(first.cornerTapCounts[.northWest] == 2)
+
+        // New launch: saved counts are the downgraded doubles, while the
+        // remembered single tap lives in its own defaults key.
+        let second = AppDelegate()
+        second.activationGate.mode = .always
+        second.applyCornerTapCounts([.northWest: 2, .northEast: 2])
+        let fn = NSButton()
+        fn.tag = 1
+        second.changeActivationKey(fn)
+
+        #expect(second.cornerTapCounts[.northWest] == 1)
+        #expect(second.cornerTapCounts[.northEast] == 2)
+        #expect(second.rawTouchMonitor.cornerRequiredTaps[.northWest] == 1)
     }
 
     @Test func cornerActionTitlesAndTrackSiblings() {

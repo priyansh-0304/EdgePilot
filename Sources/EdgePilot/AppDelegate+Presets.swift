@@ -720,6 +720,7 @@ extension AppDelegate {
             }
             defaults.set(sens, forKey: "edgePilotEdgeSensitivity")
         }
+        clearPendingSingleTapCorners()
         if let taps = archive.cornerTapCounts {
             var counts: [TrackpadCorner: Int] = [:]
             for (raw, value) in taps {
