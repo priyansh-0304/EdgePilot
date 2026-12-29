@@ -935,6 +935,355 @@ struct EdgePilotTests {
     }
 }
 
+private func makeStroke(_ vertices: [(Double, Double)], samplesPerSegment: Int = 24,
+                        closed: Bool = false) -> SymbolStroke {
+    var vs = vertices
+    if closed, let first = vs.first { vs.append(first) }
+    var points: [SymbolPoint] = []
+    for index in 0..<(vs.count - 1) {
+        for step in 0..<samplesPerSegment {
+            let t = Double(step) / Double(samplesPerSegment)
+            points.append(SymbolPoint(
+                x: vs[index].0 + (vs[index + 1].0 - vs[index].0) * t,
+                y: vs[index].1 + (vs[index + 1].1 - vs[index].1) * t))
+        }
+    }
+    if let last = vs.last { points.append(SymbolPoint(x: last.0, y: last.1)) }
+    return SymbolStroke(points: points)
+}
+
+private func transform(_ stroke: SymbolStroke, scale: Double = 1, angle: Double = 0,
+                       offset: (Double, Double) = (0, 0)) -> SymbolStroke {
+    let radians = angle * .pi / 180
+    let cosA = cos(radians)
+    let sinA = sin(radians)
+    return SymbolStroke(points: stroke.points.map { point in
+        let x = point.x - 0.5
+        let y = point.y - 0.5
+        return SymbolPoint(x: 0.5 + (x * cosA - y * sinA) * scale + offset.0,
+                           y: 0.5 + (x * sinA + y * cosA) * scale + offset.1)
+    })
+}
+
+private let zShape = makeStroke([(0.25, 0.75), (0.75, 0.75), (0.25, 0.25), (0.75, 0.25)])
+private let nShape = makeStroke([(0.25, 0.25), (0.25, 0.75), (0.75, 0.25), (0.75, 0.75)])
+
+private func symbolNamed(_ name: String, _ action: SymbolActionKind = .undo,
+                         samples: [SymbolStroke]) -> SavedSymbol {
+    SavedSymbol(name: name, action: action, samples: samples)
+}
+
+@Suite("Undo / Redo reversal tracker")
+struct UndoRedoReversalTests {
+    @Test func firstDirectionFiresOnceAndContinuesIgnored() {
+        var tracker = UndoRedoGestureTracker()
+        #expect(tracker.consume(rawDelta: -0.01, inverted: false) == .undo)
+        #expect(tracker.consume(rawDelta: -0.05, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: -0.2, inverted: false) == nil)
+    }
+
+    @Test func oppositeDirectionNeedsReversalTravel() {
+        var tracker = UndoRedoGestureTracker()
+        #expect(tracker.consume(rawDelta: -0.02, inverted: false) == .undo)
+        #expect(tracker.consume(rawDelta: 0.005, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: 0.005, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: 0.005, inverted: false) == .redo)
+        #expect(tracker.consume(rawDelta: 0.05, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: -0.01, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: -0.02, inverted: false) == .undo)
+    }
+
+    @Test func returningToActiveDirectionClearsAccumulation() {
+        var tracker = UndoRedoGestureTracker()
+        #expect(tracker.consume(rawDelta: -0.02, inverted: false) == .undo)
+        #expect(tracker.consume(rawDelta: 0.01, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: -0.01, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: 0.01, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: 0.006, inverted: false) == .redo)
+    }
+
+    @Test func resetRestartsAndInvertedFlipsMapping() {
+        var tracker = UndoRedoGestureTracker()
+        #expect(tracker.consume(rawDelta: -0.02, inverted: false) == .undo)
+        #expect(tracker.consume(rawDelta: -0.02, inverted: false) == nil)
+        tracker.reset()
+        #expect(tracker.consume(rawDelta: -0.02, inverted: false) == .undo)
+        tracker.reset()
+        #expect(tracker.consume(rawDelta: -0.02, inverted: true) == .redo)
+        #expect(tracker.consume(rawDelta: 0.02, inverted: true) == .undo)
+    }
+
+    @Test func zeroDeltaIgnored() {
+        var tracker = UndoRedoGestureTracker()
+        #expect(tracker.consume(rawDelta: 0, inverted: false) == nil)
+        #expect(tracker.consume(rawDelta: 0, inverted: true) == nil)
+    }
+}
+
+@Suite("Trackpad symbols")
+struct SymbolTests {
+    @Test func symbolModelRoundTripAndValidation() throws {
+        let symbol = SavedSymbol(name: "Zed", action: .typeText, actionText: "hello",
+                                 samples: [zShape, zShape, zShape])
+        let data = try JSONEncoder().encode([symbol])
+        let decoded = try JSONDecoder().decode([SavedSymbol].self, from: data)
+        #expect(decoded == [symbol])
+        #expect(symbol.isValid)
+        #expect(symbol.actionLabel == "Type Text · hello")
+        #expect(!SavedSymbol(name: "Bad", action: .undo, samples: [zShape]).isValid)
+        #expect(!SavedSymbol(name: "   ", action: .undo, samples: [zShape, zShape, zShape]).isValid)
+        let app = SavedSymbol(name: "Safari", action: .openApp,
+                              actionAppPath: "/Applications/Safari.app",
+                              samples: [zShape, zShape, zShape])
+        #expect(app.actionLabel == "Open App · Safari")
+    }
+
+    @Test func everyActionHasTitleSymbolAndGroup() {
+        for action in SymbolActionKind.allCases {
+            #expect(!action.title.isEmpty)
+            #expect(!action.symbol.isEmpty)
+            #expect(!action.group.rawValue.isEmpty)
+        }
+        #expect(SymbolActionKind.typeText.needsText)
+        #expect(SymbolActionKind.openApp.needsAppPath)
+        #expect(SymbolActionKind.volumeUp.isStep)
+        #expect(!SymbolActionKind.undo.isStep)
+    }
+
+    @Test func stepMathClampsAndSnapsBelowOnePercent() {
+        #expect(SymbolStep.adjusted(0.5, increase: true) == 0.6)
+        #expect(SymbolStep.adjusted(0.95, increase: true) == 1)
+        #expect(abs(SymbolStep.adjusted(0.1, increase: false)) < 1e-9)
+        #expect(SymbolStep.adjusted(0.05, increase: false) == 0)
+        #expect(SymbolStep.adjusted(0, increase: false) == 0)
+        #expect(SymbolStep.percentText(0.6) == "60%")
+        #expect(SymbolStep.percentText(1.2) == "100%")
+    }
+
+    @Test func capturePolicyGating() {
+        #expect(!SymbolCapturePolicy.allowsSavedSymbols(activationMode: .always))
+        #expect(SymbolCapturePolicy.allowsSavedSymbols(activationMode: .fn))
+        #expect(SymbolCapturePolicy.allowsSavedSymbols(activationMode: .modifier))
+        #expect(!SymbolCapturePolicy.allowsTrainingCapture(activationMode: .always))
+        #expect(SymbolCapturePolicy.allowsTrainingCapture(activationMode: .fn))
+        #expect(SymbolCapturePolicy.allowsTrainingCapture(activationMode: .modifier))
+        #expect(SymbolCapturePolicy.shouldArmRecognition(
+            savedCount: 1, inputOn: true, practiceMode: false, activationMode: .fn,
+            screenLocked: false, suspended: false))
+        #expect(!SymbolCapturePolicy.shouldArmRecognition(
+            savedCount: 1, inputOn: false, practiceMode: false, activationMode: .fn,
+            screenLocked: false, suspended: false))
+        #expect(!SymbolCapturePolicy.shouldArmRecognition(
+            savedCount: 1, inputOn: true, practiceMode: false, activationMode: .always,
+            screenLocked: false, suspended: false))
+        // Practice previews stay key-free, even under Always.
+        #expect(SymbolCapturePolicy.shouldArmRecognition(
+            savedCount: 1, inputOn: false, practiceMode: true, activationMode: .always,
+            screenLocked: false, suspended: false))
+        #expect(!SymbolCapturePolicy.shouldArmRecognition(
+            savedCount: 0, inputOn: true, practiceMode: true, activationMode: .fn,
+            screenLocked: false, suspended: false))
+        #expect(!SymbolCapturePolicy.shouldArmRecognition(
+            savedCount: 1, inputOn: true, practiceMode: true, activationMode: .fn,
+            screenLocked: true, suspended: false))
+        #expect(SymbolCapturePolicy.shouldArmTrainingCapture(
+            activationMode: .fn, screenLocked: false, suspended: false))
+        #expect(!SymbolCapturePolicy.shouldArmTrainingCapture(
+            activationMode: .always, screenLocked: false, suspended: false))
+        #expect(SymbolCapturePolicy.requiresHeldKey(trainingCapture: true, practiceMode: true))
+        #expect(SymbolCapturePolicy.requiresHeldKey(trainingCapture: true, practiceMode: false))
+        #expect(!SymbolCapturePolicy.requiresHeldKey(trainingCapture: false, practiceMode: true))
+    }
+
+    @Test func storePersistsCapsAndFiltersInvalidSymbols() {
+        let defaults = UserDefaults.standard
+        let saved = defaults.data(forKey: SymbolsStore.key)
+        defer {
+            if let saved { defaults.set(saved, forKey: SymbolsStore.key) }
+            else { defaults.removeObject(forKey: SymbolsStore.key) }
+        }
+        defaults.removeObject(forKey: SymbolsStore.key)
+        #expect(SymbolsStore.load().isEmpty)
+
+        let valid = SavedSymbol(name: "Z", action: .undo, samples: [zShape, zShape, zShape])
+        let invalid = SavedSymbol(name: "No", action: .undo, samples: [zShape])
+        SymbolsStore.save([valid, invalid], to: defaults)
+        #expect(SymbolsStore.load(from: defaults).map(\.name) == ["Z"])
+
+        let many = (0..<15).map { SavedSymbol(name: "S\($0)", action: .undo, samples: [zShape, zShape, zShape]) }
+        SymbolsStore.save(many, to: defaults)
+        let loaded = SymbolsStore.load(from: defaults)
+        #expect(loaded.count == SymbolsStore.maximumCount)
+        #expect(SymbolsStore.maximumCount == 12)
+    }
+
+    @Test func archiveKeepsBackwardCompatibilityAndSymbols() throws {
+        let legacy = SettingsArchive(
+            edges: [:], corners: [:], cornerApps: [:], sensitivity: 1,
+            cornerTaps: true, typingGuard: true, theme: "dark", shortcut: nil,
+            profiles: nil, startInputOn: false, practiceMode: false,
+            autoOffMinutes: 0, edgeBand: 0.05, cornerZone: 0.16, activationTravel: 0.004)
+        let legacyData = try JSONEncoder().encode(legacy)
+        let legacyDecoded = try JSONDecoder().decode(SettingsArchive.self, from: legacyData)
+        #expect(legacyDecoded.symbols == nil)
+
+        let symbol = SavedSymbol(name: "Z", action: .undo, samples: [zShape, zShape, zShape])
+        var withSymbols = legacy
+        withSymbols.symbols = [symbol]
+        let data = try JSONEncoder().encode(withSymbols)
+        let decoded = try JSONDecoder().decode(SettingsArchive.self, from: data)
+        #expect(decoded.symbols == [symbol])
+    }
+
+    @Test func preprocessingResamplesNormalizesAndRejectsShortStrokes() {
+        let prepared = StrokeRecognizer.prepare(zShape.points)
+        #expect(prepared != nil)
+        #expect(prepared?.points.count == StrokeRecognizer.resampleCount)
+        #expect(prepared?.closed == false)
+
+        let moved = transform(zShape, scale: 0.5, offset: (0.15, -0.1))
+        let preparedMoved = StrokeRecognizer.prepare(moved.points)
+        #expect(preparedMoved != nil)
+        if let prepared, let preparedMoved {
+            let shapeDistance = StrokeRecognizer.distance(prepared, preparedMoved)
+            #expect(shapeDistance < 1e-6)
+        }
+
+        #expect(StrokeRecognizer.prepare([SymbolPoint(x: 0, y: 0), SymbolPoint(x: 0.01, y: 0.01)]) == nil)
+        let tiny = makeStroke([(0.5, 0.5), (0.51, 0.5)])
+        #expect(StrokeRecognizer.prepare(tiny.points) == nil)
+        let dots = Array(repeating: SymbolPoint(x: 0.5, y: 0.5), count: 20)
+        #expect(StrokeRecognizer.prepare(dots) == nil)
+    }
+
+    @Test func recognizesZAndNDistinctly() {
+        let symbols = [symbolNamed("Z", samples: [zShape, transform(zShape, scale: 0.9, angle: 3), zShape]),
+                       symbolNamed("N", samples: [nShape, transform(nShape, scale: 0.9, angle: -3), nShape])]
+        // Tuned: the two shapes must be more than the ambiguity margin apart,
+        // otherwise they would report ambiguous instead of matched.
+        #expect(StrokeRecognizer.recognize(zShape, symbols: symbols) == .matched(index: 0,
+            distance: (StrokeRecognizer.recognize(zShape, symbols: symbols).matchedDistance ?? 1)))
+        #expect(StrokeRecognizer.recognize(nShape, symbols: symbols) == .matched(index: 1,
+            distance: (StrokeRecognizer.recognize(nShape, symbols: symbols).matchedDistance ?? 1)))
+    }
+
+    @Test func matchesTranslatedScaledAndTiltedShape() {
+        let symbols = [symbolNamed("Z", samples: [zShape, zShape, zShape])]
+        let moved = transform(zShape, scale: 0.65, offset: (-0.1, 0.12))
+        #expect(recognizeIndex(moved, symbols) == 0)
+        for angle in [-14.0, -7.0, 7.0, 14.0] {
+            let tilted = transform(zShape, scale: 0.8, angle: angle)
+            #expect(recognizeIndex(tilted, symbols) == 0, "tilt \(angle)")
+        }
+    }
+
+    @Test func rejectsQuarterTurnReversedAndOpenShiftedStrokes() {
+        let symbols = [symbolNamed("Z", samples: [zShape, zShape, zShape])]
+        #expect(recognizeIndex(transform(zShape, angle: 90), symbols) == nil)
+        #expect(recognizeIndex(SymbolStroke(points: zShape.points.reversed()), symbols) == nil)
+        // Start the open stroke partway along its path: strict start/end order.
+        let shifted = SymbolStroke(points: Array(zShape.points.dropFirst(20))
+            + Array(zShape.points.prefix(20)))
+        #expect(recognizeIndex(shifted, symbols) == nil)
+        // A scratch far from Z is unrecognized.
+        let scribble = makeStroke([(0.2, 0.2), (0.3, 0.8), (0.4, 0.3), (0.55, 0.75), (0.7, 0.25)])
+        #expect(StrokeRecognizer.recognize(scribble, symbols: symbols) == .unrecognized)
+    }
+
+    @Test func closedTriangleMatchesFromAnotherVertexButNotReversed() {
+        let triangle = makeStroke([(0.25, 0.25), (0.75, 0.25), (0.5, 0.75)], closed: true)
+        let symbols = [symbolNamed("Tri", samples: [triangle, triangle, triangle])]
+        let fromOtherVertex = makeStroke([(0.75, 0.25), (0.5, 0.75), (0.25, 0.25)], closed: true)
+        let reversed = makeStroke([(0.25, 0.25), (0.5, 0.75), (0.75, 0.25)], closed: true)
+        #expect(recognizeIndex(fromOtherVertex, symbols) == 0)
+        #expect(recognizeIndex(reversed, symbols) == nil)
+        // An open triangle (start != end) treats start order strictly.
+        let openTriangle = makeStroke([(0.25, 0.25), (0.75, 0.25), (0.5, 0.75)])
+        let openSymbols = [symbolNamed("OpenTri", samples: [openTriangle, openTriangle, openTriangle])]
+        let openFromOther = makeStroke([(0.75, 0.25), (0.5, 0.75), (0.25, 0.25)])
+        #expect(recognizeIndex(openFromOther, openSymbols) == nil)
+    }
+
+    @Test func ambiguityReturnsBothContenders() {
+        // Two subtly different Z shapes that are distinct enough to save
+        // (mutual distance above the duplicate threshold) but nearly equal
+        // for a drawing halfway between them.
+        let variant = makeStroke([(0.25, 0.75), (0.75, 0.75), (0.33, 0.33), (0.75, 0.25)])
+        let symbols = [symbolNamed("Z", samples: [zShape, zShape, zShape]),
+                       symbolNamed("Zed", samples: [variant, variant, variant])]
+        let between = SymbolStroke(points: zip(zShape.points, variant.points).map {
+            SymbolPoint(x: ($0.x + $1.x) / 2, y: ($0.y + $1.y) / 2)
+        })
+        if case .ambiguous(let first, let second) = StrokeRecognizer.recognize(between, symbols: symbols) {
+            #expect(Set([first, second]) == Set([0, 1]))
+        } else {
+            Issue.record("Blend of two close Z shapes should be ambiguous")
+        }
+    }
+
+    @Test func trainingValidationChecksConsistencyAndDuplicates() {
+        let tri = makeStroke([(0.25, 0.25), (0.75, 0.25), (0.5, 0.75)], closed: true)
+        #expect(StrokeRecognizer.validate(samples: [zShape, zShape, zShape], against: []) == .valid)
+        #expect(StrokeRecognizer.validate(samples: [zShape, zShape], against: []) == .inconsistent)
+        #expect(StrokeRecognizer.validate(samples: [zShape, nShape, zShape], against: []) == .inconsistent)
+        let existing = [symbolNamed("Tri", samples: [tri, tri, tri])]
+        let shiftedZ = transform(zShape, scale: 0.9, offset: (0.05, 0.05))
+        #expect(StrokeRecognizer.validate(samples: [shiftedZ, shiftedZ, shiftedZ],
+                                         against: existing) == .valid)
+        #expect(StrokeRecognizer.validate(samples: [tri, tri, tri],
+                                         against: existing) == .tooSimilar("Tri"))
+    }
+}
+
+@Suite("Stroke accumulator")
+struct StrokeAccumulatorTests {
+    @Test func staysUnclaimedForTapAndClaimsOnceOnTravel() {
+        var accumulator = StrokeAccumulator(start: SymbolPoint(x: 0.5, y: 0.5))
+        #expect(!accumulator.claimed)
+        // Sub-spacing jitter is ignored.
+        let jitterClaimed = accumulator.append(SymbolPoint(x: 0.5001, y: 0.5))
+        #expect(!jitterClaimed)
+        #expect(accumulator.points.count == 1)
+        // Movement below the claim distance appends but stays unclaimed.
+        let firstMoveClaimed = accumulator.append(SymbolPoint(x: 0.51, y: 0.5))
+        #expect(!firstMoveClaimed)
+        #expect(!accumulator.claimed)
+        #expect(accumulator.points.count == 2)
+        // Crossing the claim distance reports the claim exactly once.
+        let crossing = accumulator.append(SymbolPoint(x: 0.521, y: 0.5))
+        #expect(crossing)
+        #expect(accumulator.claimed)
+        let later = accumulator.append(SymbolPoint(x: 0.54, y: 0.5))
+        #expect(!later)
+        #expect(accumulator.points.count == 4)
+    }
+
+    @Test func returningToStartStillClaimed() {
+        var accumulator = StrokeAccumulator(start: SymbolPoint(x: 0.5, y: 0.5))
+        let crossed = accumulator.append(SymbolPoint(x: 0.53, y: 0.5))
+        #expect(crossed)
+        #expect(accumulator.claimed)
+        let back = accumulator.append(SymbolPoint(x: 0.5, y: 0.5))
+        #expect(!back)
+        #expect(accumulator.claimed)
+        #expect(accumulator.points.count == 3)
+    }
+}
+
+private extension RecognitionResult {
+    var matchedDistance: Double? {
+        if case .matched(_, let distance) = self { return distance }
+        return nil
+    }
+}
+
+private func recognizeIndex(_ stroke: SymbolStroke, _ symbols: [SavedSymbol]) -> Int? {
+    if case .matched(let index, _) = StrokeRecognizer.recognize(stroke, symbols: symbols) {
+        return index
+    }
+    return nil
+}
+
 @Suite("Lock-screen media policy")
 struct LockScreenPolicyTests {
     @Test func lockScreenAllowsOnlyMediaTransport() {

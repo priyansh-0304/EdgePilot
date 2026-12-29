@@ -122,6 +122,7 @@ extension AppDelegate {
         levelHUD.releaseAll()
         secondaryFiredEdges.removeAll()
         discreteFiredEdges.removeAll()
+        undoRedoTrackers.removeAll()
         edgeVelocities.removeAll()
         edgeLastDeltaAt.removeAll()
         for edge in Edge.allCases { cancelMomentum(edge) }

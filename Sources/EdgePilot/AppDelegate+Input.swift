@@ -239,7 +239,10 @@ extension AppDelegate {
             if showFeedback { showInputState(on: false) }
             levelHUD.releaseAll()
             cursorGuard.stop()
-            for edge in Edge.allCases { cancelMomentum(edge) }
+            for edge in Edge.allCases {
+                cancelMomentum(edge)
+                undoRedoTrackers.removeValue(forKey: edge)
+            }
             // Turning input off should not end an active rehearsal.
             if practiceModeEnabled { startPracticeMonitoring() }
         } else {

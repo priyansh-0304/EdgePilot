@@ -145,6 +145,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var edgeLastDeltaAt: [Edge: Date] = [:]
     /// One-shot actions and Option-secondary already fired for this touch.
     var discreteFiredEdges: Set<Edge> = []
+    /// Per-edge direction state for continuous Undo / Redo reversal.
+    var undoRedoTrackers: [Edge: UndoRedoGestureTracker] = [:]
     var secondaryFiredEdges: Set<Edge> = []
     var momentumVelocity: [Edge: Double] = [:]
     var momentumTimers: [Edge: Timer] = [:]
@@ -657,6 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 let wasSecondary = self.secondaryFiredEdges.contains(edge)
                 self.secondaryFiredEdges.remove(edge)
                 self.discreteFiredEdges.remove(edge)
+                self.undoRedoTrackers.removeValue(forKey: edge)
                 self.edgeVelocities.removeValue(forKey: edge)
                 self.edgeLastDeltaAt.removeValue(forKey: edge)
                 self.hardwareRefreshedEdges.remove(edge)

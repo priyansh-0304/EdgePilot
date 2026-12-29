@@ -436,6 +436,45 @@ extension AppDelegate {
         if modifierFlags.contains(.maskShift) { scaled *= 0.25 }
         if invertedEdges.contains(edge) { scaled = -scaled }
 
+        // Undo / Redo tracks direction for the whole touch so reversing in
+        // place fires the opposite command instead of latching until lift.
+        if action == .undoRedo {
+            guard !isMomentum else { return }
+            if !practiceModeEnabled, !MediaActions.canPostKeys {
+                reportFailure("Allow Accessibility for Undo / Redo",
+                              symbol: UndoRedoCommand.undo.symbol, position: edge)
+                return
+            }
+            var tracker = undoRedoTrackers[edge] ?? UndoRedoGestureTracker()
+            guard let command = tracker.consume(rawDelta: delta,
+                                                inverted: invertedEdges.contains(edge)) else {
+                undoRedoTrackers[edge] = tracker
+                return
+            }
+            undoRedoTrackers[edge] = tracker
+            if practiceModeEnabled {
+                levelHUD.showConfirmation(symbol: command.symbol, valueText: command.title,
+                                          position: edge)
+                inputStatus.stringValue = "Practice: \(command.title)"
+                return
+            }
+            guard postKeyCombo(keyCode: command.keyCode, flags: command.flags) else {
+                undoRedoTrackers[edge] = UndoRedoGestureTracker()
+                reportFailure("Allow Accessibility for Undo / Redo",
+                              symbol: command.symbol, position: edge)
+                return
+            }
+            // The posted shortcut must not look like human typing and latch
+            // this same finger out as a palm before the next delta arrives.
+            rawTouchMonitor.suppressTypingUntil = Date().addingTimeInterval(1.2)
+            lastActionFailure = nil
+            inputStatus.stringValue = command.title
+            levelHUD.showConfirmation(symbol: command.symbol, valueText: command.title,
+                                      position: edge)
+            hapticGeneric()
+            return
+        }
+
         // One-shot actions latch until the finger lifts.
         if action.isDiscrete {
             guard !isMomentum, !discreteFiredEdges.contains(edge) else { return }

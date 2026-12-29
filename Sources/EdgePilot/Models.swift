@@ -138,6 +138,44 @@ enum UndoRedoCommand: Equatable {
     }
 }
 
+/// Tracks one continuous Undo / Redo touch: the first direction fires once,
+/// continued movement in that direction is ignored, and reversing past a
+/// small travel threshold fires the opposite command once. Lifting the
+/// finger resets the tracker.
+struct UndoRedoGestureTracker {
+    /// Raw along-edge travel (unscaled trackpad fraction) needed before an
+    /// opposite-direction movement counts as a deliberate reversal.
+    static let reversalTravel = 0.015
+
+    private var active: UndoRedoCommand?
+    private var oppositeTravel = 0.0
+
+    mutating func reset() {
+        active = nil
+        oppositeTravel = 0
+    }
+
+    mutating func consume(rawDelta: Double, inverted: Bool) -> UndoRedoCommand? {
+        guard rawDelta != 0 else { return nil }
+        let delta = inverted ? -rawDelta : rawDelta
+        guard let command = UndoRedoCommand.command(forSwipeDelta: delta) else { return nil }
+        guard let active else {
+            self.active = command
+            oppositeTravel = 0
+            return command
+        }
+        if command == active {
+            oppositeTravel = 0
+            return nil
+        }
+        oppositeTravel += abs(rawDelta)
+        guard oppositeTravel >= Self.reversalTravel else { return nil }
+        self.active = command
+        oppositeTravel = 0
+        return command
+    }
+}
+
 /// Single-tap corners are too easy to trigger by accident, so they require a
 /// real activation key. When the key is set back to Always, saved single-tap
 /// corners downgrade to double tap instead of firing ungated.
@@ -379,6 +417,8 @@ struct SettingsArchive: Codable {
     var wallpapersPerSpace: Bool?
     var followsWallpaper: Bool?
     var hideFromDock: Bool?
+    /// Optional so archives saved before symbols existed still decode.
+    var symbols: [SavedSymbol]? = nil
 }
 
 struct AppProfile: Codable {

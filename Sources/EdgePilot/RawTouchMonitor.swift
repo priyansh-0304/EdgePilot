@@ -80,6 +80,19 @@ final class RawTouchMonitor {
     }
     var onContactFrame: (([ContactPoint]) -> Void)?
 
+    /// True when interior single-finger drawings should be captured as symbol
+    /// strokes (recognized on lift or routed to a training draft).
+    var symbolsArmed = false
+    /// While training capture is armed, contacts require the activation key
+    /// even in practice mode (training is configuration, not rehearsal).
+    var trainingCapture = false
+    var onStrokeBegan: ((SymbolPoint) -> Void)?
+    var onStrokeMoved: (([SymbolPoint]) -> Void)?
+    var onStrokeFinished: (([SymbolPoint]) -> Void)?
+    var onStrokeCancelled: (() -> Void)?
+    /// True while a claimed stroke is owning the touch, for cursor freezing.
+    var onStrokePresence: ((Bool) -> Void)?
+
     private typealias Device = UnsafeMutableRawPointer
     private typealias DeviceList = @convention(c) () -> Unmanaged<CFArray>?
     private typealias RegisterCallback = @convention(c) (Device, ContactCallback) -> Void
@@ -191,6 +204,12 @@ final class RawTouchMonitor {
     private var cornerTapTimesByDevice: [UInt: [TrackpadCorner: [Double]]] = [:]
     private var wasTyping = false
 
+    private struct ActiveStroke {
+        let identifier: Int32
+        var accumulator: StrokeAccumulator
+    }
+    private var strokeByDevice: [UInt: ActiveStroke] = [:]
+
     func start() throws {
         guard framework == nil else { return }
         if UserDefaults.standard.double(forKey: "edgePilotEdgeBand") > 0 {
@@ -247,12 +266,16 @@ final class RawTouchMonitor {
     }
 
     func stop() {
+        for key in Array(strokeByDevice.keys) {
+            cancelStroke(key: key)
+        }
         for device in devices {
             unregister?(device, Self.contactCallback)
             _ = stopDevice?(device, 0)
         }
         devices.removeAll()
         contactsByDevice.removeAll()
+        strokeByDevice.removeAll()
         palmContactsByDevice.removeAll()
         activeEdgesByDevice.removeAll()
         cornerCandidatesByDevice.removeAll()
@@ -392,6 +415,7 @@ final class RawTouchMonitor {
         // When typing begins, every contact already on the pad is a resting
         // palm. Latch it out until it lifts, so it cannot fire in a key gap.
         if typing && !wasTyping {
+            cancelStroke(key: key)
             for identifier in contacts.keys {
                 guard var contact = contacts[identifier] else { continue }
                 contact.accepted = false
@@ -403,6 +427,9 @@ final class RawTouchMonitor {
             cornerCandidates.removeAll()
         }
         wasTyping = typing
+        if !symbolsArmed {
+            cancelStroke(key: key)
+        }
 
         // Edge and corner gestures are single-finger only. Count the touching
         // contacts before processing any of them: during a multi-finger system
@@ -431,7 +458,11 @@ final class RawTouchMonitor {
         // must read exactly like input off: the cursor stays free, corners
         // stay silent, and no HUD or hold can start. Contacts are latched as
         // palms so pressing the key mid-contact cannot claim an edge.
-        if !practiceMode, !activationKeyHeld() {
+        // Training capture is configuration, not rehearsal: it requires the
+        // key even while practice mode bypasses the gate.
+        let requiresKey = !practiceMode || trainingCapture
+        if requiresKey, !activationKeyHeld() {
+            cancelStroke(key: key)
             let hadGesture = !contacts.isEmpty || !acceptedContacts.isEmpty || !cornerCandidates.isEmpty
             palmContacts.formUnion(touchingIdentifiers)
             contactsByDevice[key] = [:]
@@ -446,6 +477,7 @@ final class RawTouchMonitor {
         }
 
         if touchingCount > 1 {
+            cancelStroke(key: key)
             palmContacts.formUnion(touchingIdentifiers)
             contactsByDevice[key] = [:]
             palmContactsByDevice[key] = palmContacts.intersection(touchingIdentifiers)
@@ -474,6 +506,37 @@ final class RawTouchMonitor {
                 palmContacts.insert(identifier)
                 acceptedContacts.removeValue(forKey: identifier)
                 cornerCandidates.removeValue(forKey: identifier)
+            }
+
+            // Interior single-finger strokes stay strokes even if they cross
+            // an edge band later: a claimed stroke never becomes an edge or
+            // corner gesture. The candidate latches on its first interior
+            // frame, before edge/corner classification runs.
+            if var active = strokeByDevice[key], active.identifier == identifier {
+                let before = active.accumulator.points.count
+                let crossed = active.accumulator.append(SymbolPoint(x: x, y: y))
+                strokeByDevice[key] = active
+                if crossed {
+                    if let first = active.accumulator.points.first {
+                        onStrokeBegan?(first)
+                    }
+                    onStrokeMoved?(active.accumulator.points)
+                    onStrokePresence?(true)
+                } else if active.accumulator.claimed, active.accumulator.points.count != before {
+                    onStrokeMoved?(active.accumulator.points)
+                }
+                continue
+            } else if strokeByDevice[key] != nil {
+                // A different contact appeared while another stroke was
+                // active (the old finger lifted in the same frame).
+                cancelStroke(key: key)
+            }
+            if symbolsArmed, !typing, !palmContacts.contains(identifier),
+               classifyCorner(x: x, y: y) == nil, classify(x: x, y: y) == nil {
+                strokeByDevice[key] = ActiveStroke(
+                    identifier: identifier,
+                    accumulator: StrokeAccumulator(start: SymbolPoint(x: x, y: y)))
+                continue
             }
 
             // An already-claimed edge contact stays claimed until it
@@ -605,6 +668,16 @@ final class RawTouchMonitor {
             }
         }
 
+        // A lifted stroke finishes here; an unclaimed tap is dropped
+        // silently, since the cursor was never frozen for it.
+        if let active = strokeByDevice[key], !present.contains(active.identifier) {
+            strokeByDevice.removeValue(forKey: key)
+            if active.accumulator.claimed {
+                onStrokeFinished?(active.accumulator.points)
+                onStrokePresence?(false)
+            }
+        }
+
         // Capture lift velocities before cleanup removes the contacts, so
         // the app can run momentum after a flick.
         let liftedVelocities: [(String, Double)] = acceptedContacts.compactMap { identifier, edge in
@@ -645,6 +718,15 @@ final class RawTouchMonitor {
         for (edge, velocity) in liftedVelocities {
             onEdgeLift?(edge, velocity)
         }
+    }
+
+    /// Drops an in-progress stroke, notifying the app only if it had been
+    /// claimed (and therefore froze the cursor and showed an overlay).
+    private func cancelStroke(key: UInt) {
+        guard let stroke = strokeByDevice.removeValue(forKey: key),
+              stroke.accumulator.claimed else { return }
+        onStrokeCancelled?()
+        onStrokePresence?(false)
     }
 
     private func publishPresence(key: UInt, edges: Set<String>) {
