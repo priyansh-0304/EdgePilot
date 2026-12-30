@@ -144,6 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var discreteFiredEdges: Set<Edge> = []
     /// Per-edge direction state for continuous Undo / Redo reversal.
     var undoRedoTrackers: [Edge: UndoRedoGestureTracker] = [:]
+    /// Timestamp of the last Undo / Redo delta per edge; only consulted on
+    /// the pointer fallback, where a gap between deltas marks a fresh
+    /// gesture (the fallback has no lift or presence callback).
+    var undoRedoLastDeltaAt: [Edge: Date] = [:]
     var secondaryFiredEdges: Set<Edge> = []
     var momentumVelocity: [Edge: Double] = [:]
     var momentumTimers: [Edge: Timer] = [:]
@@ -617,6 +621,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                     self.cursorGuard.release()
                 }
                 if active { self.lastHapticLevels.removeAll() }
+                // Presence end is the per-touch boundary even when the
+                // contact dies without a lift callback (the typing latch
+                // drops an in-flight swipe as a palm), so per-touch state
+                // like the Undo / Redo tracker resets here too.
+                if !active, let ended = Edge(rawValue: edge) {
+                    self.edgePresenceEnded(ended)
+                }
                 switch edge {
                 case "Left edge": self.levelHUD.setHeld(.left, held: active)
                 case "Right edge": self.levelHUD.setHeld(.right, held: active)

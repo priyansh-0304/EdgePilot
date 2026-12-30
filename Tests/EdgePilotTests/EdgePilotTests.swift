@@ -656,6 +656,80 @@ struct EdgePilotTests {
         #expect(EdgeAction.undoRedo.secondaryEquivalent == nil)
     }
 
+    @Test @MainActor func undoRedoFirstSwipeFiresImmediately() {
+        let app = AppDelegate()
+        app.activationGate.mode = .always
+        app.inputEnabled = true
+        app.practiceModeEnabled = true
+        app.assignments[.top] = .undoRedo
+        app.inputStatus = NSTextField()
+        // A single swipe: the first nonzero along-edge delta in the
+        // negative (right-to-left) direction is Undo.
+        app.applyInput(edge: .top, delta: -0.01)
+        #expect(app.inputStatus.stringValue == "Practice: Undo")
+    }
+
+    @Test @MainActor func undoRedoTrackerResetsWhenEdgePresenceEnds() {
+        let app = AppDelegate()
+        app.activationGate.mode = .always
+        app.inputEnabled = true
+        app.practiceModeEnabled = true
+        app.assignments[.top] = .undoRedo
+        app.inputStatus = NSTextField()
+        // The first swipe latches the tracker with its direction.
+        app.applyInput(edge: .top, delta: -0.01)
+        #expect(app.inputStatus.stringValue == "Practice: Undo")
+        #expect(app.undoRedoTrackers[.top] != nil)
+        // A short opposite move below the reversal threshold stays silent
+        // while the same touch continues.
+        app.applyInput(edge: .top, delta: 0.005)
+        #expect(app.inputStatus.stringValue == "Practice: Undo")
+        // The raw monitor's typing latch can drop an in-flight contact
+        // without a lift callback; ending presence must still reset the
+        // tracker so the next swipe fires in any direction.
+        app.edgePresenceEnded(.top)
+        #expect(app.undoRedoTrackers[.top] == nil)
+        app.applyInput(edge: .top, delta: 0.005)
+        #expect(app.inputStatus.stringValue == "Practice: Redo")
+    }
+
+    @Test @MainActor func undoRedoFreshGestureGapResetsTrackerUnderPointerFallback() {
+        let app = AppDelegate()
+        app.activationGate.mode = .always
+        app.inputEnabled = true
+        app.practiceModeEnabled = true
+        app.usingPointerFallback = true
+        app.assignments[.top] = .undoRedo
+        app.inputStatus = NSTextField()
+        // Within one pass the direction latches: a short opposite move
+        // below the reversal threshold stays silent.
+        app.applyInput(edge: .top, delta: -0.01)
+        app.applyInput(edge: .top, delta: 0.005)
+        #expect(app.inputStatus.stringValue == "Practice: Undo")
+        // The pointer fallback has no lift callback; a gap between deltas
+        // marks a fresh gesture, so the next delta starts a new tracker
+        // instead of being swallowed by the previous pass's latch.
+        app.undoRedoLastDeltaAt[.top] = .distantPast
+        app.applyInput(edge: .top, delta: 0.005)
+        #expect(app.inputStatus.stringValue == "Practice: Redo")
+    }
+
+    @Test @MainActor func undoRedoGapDoesNotResetTrackerOnRawPath() {
+        let app = AppDelegate()
+        app.activationGate.mode = .always
+        app.inputEnabled = true
+        app.practiceModeEnabled = true
+        app.usingPointerFallback = false
+        app.assignments[.top] = .undoRedo
+        app.inputStatus = NSTextField()
+        // On the raw path a mid-touch pause must not re-arm the command:
+        // one direction fires once per touch, until lift or presence end.
+        app.applyInput(edge: .top, delta: -0.01)
+        app.undoRedoLastDeltaAt[.top] = .distantPast
+        app.applyInput(edge: .top, delta: 0.005)
+        #expect(app.inputStatus.stringValue == "Practice: Undo")
+    }
+
     @Test func undoRedoSwipeDirectionMapsToShortcut() {
         #expect(UndoRedoCommand.command(forSwipeDelta: -0.4) == .undo)
         #expect(UndoRedoCommand.command(forSwipeDelta: 0.2) == .redo)

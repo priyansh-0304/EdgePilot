@@ -445,6 +445,19 @@ extension AppDelegate {
                               symbol: UndoRedoCommand.undo.symbol, position: edge)
                 return
             }
+            // The pointer fallback has no lift or presence callback; there a
+            // gap between deltas marks a fresh gesture (as it already does
+            // for the continuous actions below), so a tracker latched by the
+            // previous pass cannot swallow same-direction swipes. The raw
+            // path resets on lift and presence end instead, keeping one
+            // command per direction per touch.
+            if usingPointerFallback {
+                let now = Date()
+                if now.timeIntervalSince(undoRedoLastDeltaAt[edge] ?? .distantPast) > 0.3 {
+                    undoRedoTrackers.removeValue(forKey: edge)
+                }
+                undoRedoLastDeltaAt[edge] = now
+            }
             var tracker = undoRedoTrackers[edge] ?? UndoRedoGestureTracker()
             guard let command = tracker.consume(rawDelta: delta,
                                                 inverted: invertedEdges.contains(edge)) else {
@@ -853,6 +866,17 @@ extension AppDelegate {
             reportFailure("Could not toggle Dark Mode", symbol: "moon.fill", position: edge)
             finishDarkModeToggle()
         }
+    }
+
+    /// Ends the per-touch state for an edge whose accepted contact went
+    /// away. The raw monitor's typing latch can drop an in-flight swipe
+    /// without a lift callback (typing while the finger is still down
+    /// latches it out as a palm), so presence end — not only lift — must
+    /// reset the Undo / Redo tracker; otherwise a stale latch silently
+    /// swallows same-direction swipes until the user reverses direction.
+    func edgePresenceEnded(_ edge: Edge) {
+        undoRedoTrackers.removeValue(forKey: edge)
+        undoRedoLastDeltaAt.removeValue(forKey: edge)
     }
 
     func postKeyCombo(keyCode: CGKeyCode, flags: CGEventFlags) -> Bool {
