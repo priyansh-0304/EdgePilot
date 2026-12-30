@@ -44,20 +44,15 @@ extension AppDelegate {
         ])
 
         // Status row right under the diagram, in the person's order:
-        // current preset, practice toggle, loaded app controls. The preset
-        // and app buttons are select-only popovers (no editing/creation
-        // sessions start here); practice is never more than one click away.
+        // practice toggle, loaded app controls. The app button is
+        // select-only (no editing/creation session starts here);
+        // practice is never more than one click away.
         let practiceButton = pillButton(
             title: practiceModeEnabled ? "Exit practice mode" : "Practice mode",
             action: #selector(togglePracticeFromButton(_:)),
             accent: practiceModeEnabled)
         practiceButton.setAccessibilityLabel(practiceModeEnabled ? "Exit practice mode" : "Practice mode")
-        let presetName = currentPresetName()
-        let presetsButton = pillButton(title: "Preset: \(presetName)", action: #selector(showPresetMenu(_:)))
-        presetsButton.setAccessibilityLabel("Preset \(presetName), choose preset")
-        presetsButton.toolTip = "Choose a preset"
-        trackpadPresetsButton = presetsButton
-        // App choice on Trackpad is select-only (like Presets): it loads that
+        // App choice on Trackpad is select-only: it loads that
         // app's controls immediately. Creating/editing app controls starts
         // from the Apps page, which owns the Save/Cancel sessions.
         let sessionApp: (bundleIdentifier: String, name: String)? = switch editSession?.target {
@@ -74,7 +69,7 @@ extension AppDelegate {
         } else {
             appButton.toolTip = "Choose which app's controls are loaded"
         }
-        let practiceRow = horizontal([presetsButton, practiceButton, appButton], spacing: 8)
+        let practiceRow = horizontal([practiceButton, appButton], spacing: 8)
         // A gate is invisible until explained: say that practice is key-free
         // and that real swipes need the key, right under the diagram.
         let mapFooter: NSView
@@ -558,20 +553,6 @@ extension AppDelegate {
             button.alphaValue = cornerTapsEnabled ? 1 : 0.55
         }
         refreshChipMeters()
-        // Keep the status-row preset label honest after manual chip edits:
-        // it always names the last selected scheme, never "Custom".
-        if let button = trackpadPresetsButton {
-            let newTitle = "Preset: \(currentPresetName())"
-            button.title = newTitle
-            button.setAccessibilityLabel("Preset \(currentPresetName()), choose preset")
-            for constraint in button.constraints where constraint.firstAttribute == .width {
-                button.removeConstraint(constraint)
-            }
-            if let font = button.font {
-                let textWidth = (newTitle as NSString).size(withAttributes: [.font: font]).width
-                button.widthAnchor.constraint(equalToConstant: ceil(textWidth) + 24).isActive = true
-            }
-        }
     }
 
     /// Live levels for the chip rails. Assignment changes, swipes and app

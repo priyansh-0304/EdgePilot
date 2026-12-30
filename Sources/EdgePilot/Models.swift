@@ -46,8 +46,8 @@ enum EdgeAction: String, CaseIterable {
     }
 
     /// One-shot actions fired once per touch; offered only as secondary
-    /// (Option/hold) actions. Cases stay in the enum so saved presets and
-    /// assignments still decode; load-time migration moves them over.
+    /// (Option/hold) actions. Cases stay in the enum so saved assignments
+    /// still decode; load-time migration moves them over.
     var isSecondaryOnly: Bool {
         switch self {
         case .nextWindow, .previousWindow, .snippet, .emoji, .dictation:
@@ -358,19 +358,9 @@ enum CornerAction: String, CaseIterable {
     }
 }
 
-/// A user-saved edge scheme: current edge actions + sensitivity, by name.
-struct CustomPreset: Codable {
-    var name: String
-    var edges: [String: String]
-    var sensitivity: Double
-}
-
-/// What a Trackpad Save/Cancel editing session is writing to. Preset targets
-/// store edges + sensitivity; app targets store the full profile.
+/// What a Trackpad Save/Cancel editing session is writing to. App targets
+/// store the full profile.
 enum EditTarget {
-    case builtIn(id: String, name: String)
-    case custom(name: String)
-    case customDraft(name: String)
     case appProfile(bundleIdentifier: String, name: String, isNew: Bool)
 }
 
@@ -409,8 +399,6 @@ struct SettingsArchive: Codable {
     var edgeSensitivity: [String: Double]?
     var cornerTapCounts: [String: Int]?
     var gestureBlacklist: [String]?
-    var customPresets: [CustomPreset]?
-    var builtInPresets: [String: CustomPreset]?
     var edgeApplications: [String: String]?
     var edgeSnippets: [String: String]?
     var edgeSecondaryAssignments: [String: String]?

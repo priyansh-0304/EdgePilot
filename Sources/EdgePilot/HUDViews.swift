@@ -849,7 +849,7 @@ final class BrightnessBlackout {
 
 /// Small transient confirmation used only when the menu bar is out of reach
 /// (a full-screen app is in front), so the hotkey still reports its state.
-/// Practice-mode and preset feedback reuse it as a general message pill.
+/// Practice-mode feedback reuses it as a general message pill.
 @MainActor
 final class InputHUD {
     private var panel: NSPanel?
@@ -866,7 +866,7 @@ final class InputHUD {
                 text: on ? "Input on" : "Input off")
     }
 
-    /// Transient message for practice-mode and preset feedback, where the
+    /// Transient message for practice-mode feedback, where the
     /// sidebar status line alone is too easy to miss.
     func showMessage(_ message: String, symbolName: String) {
         display(symbolName: symbolName, highlighted: true, text: message)

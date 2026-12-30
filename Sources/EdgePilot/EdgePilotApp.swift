@@ -80,8 +80,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var invertedEdges: Set<Edge> = []
     var cornerTapCounts: [TrackpadCorner: Int] = [:]
     var gestureBlacklist: Set<String> = []
-    var customPresets: [CustomPreset] = []
-    var builtInPresets: [String: CustomPreset] = [:]
     var editSession: EditSession?
     var inputSuspendedForBlacklist = false
     var edgeMultipliers: [Edge: Double] = [:]
@@ -129,7 +127,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             : "\(practiceSourceName) · live touch"
     }
 
-    var trackpadPresetsButton: NSButton?
     var cornerTapSingleButton: NSButton?
     var cornerTapDoubleButton: NSButton?
     /// Per-edge configured payloads for the Open app / Paste Snippet actions.
@@ -498,15 +495,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
         }
         gestureBlacklist = Set(UserDefaults.standard.stringArray(forKey: "edgePilotGestureBlacklist") ?? [])
-        if let data = UserDefaults.standard.data(forKey: "edgePilotCustomPresets"),
-           let saved = try? JSONDecoder().decode([CustomPreset].self, from: data) {
-            customPresets = saved
-        }
-        builtInPresets = Self.seedBuiltInPresets()
-        if let data = UserDefaults.standard.data(forKey: "edgePilotBuiltInPresets"),
-           let saved = try? JSONDecoder().decode([String: CustomPreset].self, from: data) {
-            for (id, preset) in saved { builtInPresets[id] = preset }
-        }
         if let data = UserDefaults.standard.data(forKey: profilesStorageKey),
            let savedProfiles = try? JSONDecoder().decode([String: AppProfile].self, from: data) {
             appProfiles = savedProfiles

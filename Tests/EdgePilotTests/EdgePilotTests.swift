@@ -881,8 +881,6 @@ struct EdgePilotTests {
             edgeSensitivity: ["Left edge": 1.5],
             cornerTapCounts: ["Top Left": 2],
             gestureBlacklist: ["com.example.blocked"],
-            customPresets: [CustomPreset(name: "Mine", edges: ["Left edge": "Off"], sensitivity: 0.8)],
-            builtInPresets: ["Default": CustomPreset(name: "Default", edges: [:], sensitivity: 1.0)],
             edgeApplications: ["Left edge": "com.example.app"],
             edgeSnippets: ["Bottom edge": "hello"],
             edgeSecondaryAssignments: ["Left edge": "Mute / Unmute"],
@@ -912,13 +910,38 @@ struct EdgePilotTests {
         #expect(decoded.edgeSensitivity == archive.edgeSensitivity)
         #expect(decoded.cornerTapCounts == archive.cornerTapCounts)
         #expect(decoded.gestureBlacklist == archive.gestureBlacklist)
-        #expect(decoded.customPresets?.first?.name == "Mine")
-        #expect(decoded.builtInPresets?["Default"]?.name == "Default")
         #expect(decoded.edgeApplications == archive.edgeApplications)
         #expect(decoded.edgeSnippets == archive.edgeSnippets)
         #expect(decoded.edgeSecondaryAssignments == archive.edgeSecondaryAssignments)
         #expect(decoded.wallpapersPerSpace == archive.wallpapersPerSpace)
         #expect(decoded.followsWallpaper == archive.followsWallpaper)
+    }
+
+    @Test func settingsArchiveDecodesOldPresetFields() throws {
+        // Archives saved before presets were removed still decode: the
+        // customPresets/builtInPresets keys are ignored.
+        let json = """
+        {
+          "edges": {},
+          "corners": {},
+          "cornerApps": {},
+          "sensitivity": 1.0,
+          "cornerTaps": true,
+          "typingGuard": false,
+          "theme": "auto",
+          "startInputOn": false,
+          "practiceMode": false,
+          "autoOffMinutes": 15,
+          "edgeBand": 0.1,
+          "cornerZone": 0.1,
+          "activationTravel": 0.1,
+          "customPresets": [],
+          "builtInPresets": {}
+        }
+        """
+        let decoded = try JSONDecoder().decode(SettingsArchive.self, from: Data(json.utf8))
+        #expect(decoded.edges == [:])
+        #expect(decoded.profiles == nil)
     }
 
     @Test func shortcutHintsAndCarbonModifiers() {

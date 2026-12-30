@@ -58,7 +58,7 @@ extension AppDelegate {
     }
 
     func presentActivationModifierMenu(from button: NSButton) {
-        // Same themed popover as the preset/app pickers. A stock NSMenu here
+        // Same themed popover as the app pickers. A stock NSMenu here
         // read as a foreign, system-gray list inside the Ink settings card.
         let choices: [(title: String, symbol: String, flags: NSEvent.ModifierFlags)] = [
             ("Control", "control", .control),

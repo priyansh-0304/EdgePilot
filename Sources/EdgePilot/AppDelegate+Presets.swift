@@ -2,7 +2,7 @@ import AppKit
 
 extension AppDelegate {
     func persistCurrentSettings() {
-        // While a preset/app editing session is open, edits live only in
+        // While an editing session is open, edits live only in
         // memory until Save commits them (or Cancel restores the snapshot).
         guard editSession == nil else { return }
         let edgeValues = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) })
@@ -180,71 +180,10 @@ extension AppDelegate {
         return panel
     }
 
-    /// Themed popover (not a system menu) so the preset choice matches the
-    /// edge/corner pickers: Ink panel, accent rows, standard animated
-    /// presentation unless Reduce Motion is on. Choosing one applies it
-    /// immediately; editing/creating presets lives in Settings. Tags encode
-    /// the choice: 0/1/2 built-ins, 3+index customs.
-    @objc func showPresetMenu(_ sender: NSButton) {
-        var rows: [NSView] = [
-            popoverRow(symbol: "rectangle.split.2x2.fill", title: "Default",
-                       selected: false, action: #selector(selectPresetFromPopover(_:)), tag: 0),
-            popoverRow(symbol: "play.circle.fill", title: "Media",
-                       selected: false, action: #selector(selectPresetFromPopover(_:)), tag: 1),
-            popoverRow(symbol: "tv.fill", title: "Presentation",
-                       selected: false, action: #selector(selectPresetFromPopover(_:)), tag: 2)
-        ]
-        for (index, preset) in customPresets.enumerated() {
-            rows.append(popoverRow(symbol: "bookmark.fill", title: preset.name,
-                                   selected: false, action: #selector(selectPresetFromPopover(_:)),
-                                   tag: 3 + index))
-        }
-        presentPopover(rows: rows, anchor: sender, preferredEdge: .minY)
-    }
-
-    /// Trackpad preset choices apply immediately — no editing session.
-    /// Editing and creating presets stay in Settings, whose buttons open
-    /// the Trackpad Save/Cancel session.
-    @objc func selectPresetFromPopover(_ sender: NSButton) {
-        activePopover?.performClose(nil)
-        activePopover = nil
-        highlightChip(nil)
-        HoverButton.setTipsSuppressed(false)
-        switch sender.tag {
-        case 0: applyBuiltInPreset(id: "default")
-        case 1: applyBuiltInPreset(id: "media")
-        case 2: applyBuiltInPreset(id: "presentation")
-        default:
-            let index = sender.tag - 3
-            guard customPresets.indices.contains(index) else { return }
-            let preset = customPresets[index]
-            applyPresetNow(name: preset.name, edges: Self.edgeActions(from: preset.edges),
-                           sensitivity: preset.sensitivity)
-        }
-    }
-
-    func applyBuiltInPreset(id: String) {
-        let preset = builtInPresets[id] ?? Self.seedBuiltInPresets()[id]
-        guard let preset else { return }
-        applyPresetNow(name: preset.name, edges: Self.edgeActions(from: preset.edges),
-                       sensitivity: preset.sensitivity)
-    }
-
-    func applyPresetNow(name: String, edges: [Edge: EdgeAction], sensitivity newSensitivity: Double) {
-        discardActiveEditSession()
-        rememberSelectedPreset(name)
-        assignments = edges
-        sensitivity = newSensitivity
-        persistCurrentSettings()
-        sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
-        Log.lifecycle("Applied \(name) preset")
-        inputHUD.showMessage("\(name) preset", symbolName: "rectangle.split.2x2.fill")
-        refreshTrackpad()
-    }
-
     /// Select-only app picker for the Trackpad page (themed popover like
-    /// Presets): choosing loads that app's controls immediately, with no
-    /// editing session. Creating/editing app controls starts from Apps.
+    /// the other themed pickers): choosing loads that app's controls
+    /// immediately, with no editing session. Creating/editing app
+    /// controls starts from Apps.
     /// Tags: 0 = Default, 1+index = saved profiles sorted by name.
     @objc func showAppPopover(_ sender: NSButton) {
         let profiles = appProfiles.values.sorted {
@@ -387,87 +326,6 @@ extension AppDelegate {
         return result
     }
 
-    @objc func addCustomPreset() {
-        guard customPresets.count < 6 else {
-            showThemedMessage(title: "Preset limit reached",
-                              message: "Delete a preset first — up to six can be saved.",
-                              icon: "exclamationmark.triangle")
-            return
-        }
-        guard let typed = promptThemedText(title: "Name this preset",
-                                           message: "You'll set it up on the Trackpad page, then tap Save preset. Cancelling discards it.",
-                                           placeholder: "e.g. Editing") else { return }
-        let name = String(typed.prefix(24))
-        guard !name.isEmpty else { return }
-        let taken = customPresets.contains { $0.name.lowercased() == name.lowercased() }
-            || builtInPresets.values.contains { $0.name.lowercased() == name.lowercased() }
-        guard !taken else {
-            showThemedMessage(title: "That name is taken",
-                              message: "A preset named “\(name)” already exists.",
-                              icon: "exclamationmark.triangle")
-            return
-        }
-        // Draft only: nothing is added to the preset list until Save on the
-        // Trackpad page; Cancel leaves the list untouched.
-        beginPresetEdit(name: name, edges: assignments, sensitivity: sensitivity,
-                        target: .customDraft(name: name))
-    }
-
-    @objc func applyCustomPreset(_ sender: NSButton) {
-        guard customPresets.indices.contains(sender.tag) else { return }
-        let preset = customPresets[sender.tag]
-        beginPresetEdit(name: preset.name, edges: Self.edgeActions(from: preset.edges),
-                        sensitivity: preset.sensitivity, target: .custom(name: preset.name))
-    }
-
-    @objc func deleteCustomPreset(_ sender: NSButton) {
-        guard customPresets.indices.contains(sender.tag) else { return }
-        let removed = customPresets.remove(at: sender.tag)
-        if case .custom(let editedName) = editSession?.target, editedName == removed.name {
-            editSession = nil
-        }
-        persistCustomPresets()
-        Log.lifecycle("Deleted custom preset \(removed.name)")
-        rebuildSettingsPreservingScroll()
-    }
-
-    @objc func applyPresetDefault() { beginBuiltInPreset(id: "default") }
-
-    @objc func applyPresetMedia() { beginBuiltInPreset(id: "media") }
-
-    @objc func applyPresetPresentation() { beginBuiltInPreset(id: "presentation") }
-
-    func beginBuiltInPreset(id: String) {
-        let preset = builtInPresets[id] ?? Self.seedBuiltInPresets()[id]
-        guard let preset else { return }
-        beginPresetEdit(name: preset.name, edges: Self.edgeActions(from: preset.edges),
-                        sensitivity: preset.sensitivity, target: .builtIn(id: id, name: preset.name))
-    }
-
-    /// Presets change edges and sensitivity only; corner actions are left as
-    /// the person set them, and the scheme edits the slot currently loaded
-    /// (the active profile, or Default). Applying a preset opens a Trackpad
-    /// editing session: changes stay in memory until Save commits them to
-    /// both the preset and the current slot, while Cancel restores the
-    /// snapshot taken here.
-    func beginPresetEdit(name: String, edges: [Edge: EdgeAction],
-                                 sensitivity newSensitivity: Double, target: EditTarget) {
-        discardActiveEditSession()
-        editSession = EditSession(
-            target: target, previousActiveProfile: activeProfileBundleIdentifier,
-            assignments: assignments, cornerAssignments: cornerAssignments,
-            cornerApplications: cornerApplications,
-            edgeApplications: edgeApplications, edgeSnippets: edgeSnippets,
-            secondaryAssignments: secondaryAssignments,
-            sensitivity: sensitivity)
-        assignments = edges
-        sensitivity = newSensitivity
-        sensitivityLabel?.stringValue = "\(Int(sensitivity * 100))%"
-        Log.lifecycle("Editing \(name) preset")
-        inputHUD.showMessage("Editing \(name)", symbolName: "rectangle.split.2x2.fill")
-        openPage("Trackpad")
-    }
-
     /// Same session shape for one app's controls: an existing profile loads
     /// its saved values, a new one seeds from the currently loaded settings.
     /// Nothing reaches the profile store until Save.
@@ -519,8 +377,6 @@ extension AppDelegate {
     func currentEditBar() -> (heading: String, saveTitle: String)? {
         guard let session = editSession else { return nil }
         switch session.target {
-        case .builtIn(_, let name), .custom(let name), .customDraft(let name):
-            return ("Editing preset \(name)", "Save preset")
         case .appProfile(_, let name, _):
             return ("Editing \(name) controls", "Save controls")
         }
@@ -532,21 +388,6 @@ extension AppDelegate {
         let cornerValues = Dictionary(uniqueKeysWithValues: cornerAssignments.map { ($0.key.rawValue, $0.value.rawValue) })
         let cornerAppValues = Dictionary(uniqueKeysWithValues: cornerApplications.map { ($0.key.rawValue, $0.value) })
         switch session.target {
-        case .builtIn(let id, let name):
-            builtInPresets[id] = CustomPreset(name: name, edges: edgeValues, sensitivity: sensitivity)
-            persistBuiltInPresets()
-            Log.lifecycle("Saved \(name) preset")
-        case .custom(let name):
-            if let index = customPresets.firstIndex(where: { $0.name == name }) {
-                customPresets[index].edges = edgeValues
-                customPresets[index].sensitivity = sensitivity
-                persistCustomPresets()
-            }
-            Log.lifecycle("Saved \(name) preset")
-        case .customDraft(let name):
-            customPresets.append(CustomPreset(name: name, edges: edgeValues, sensitivity: sensitivity))
-            persistCustomPresets()
-            Log.lifecycle("Saved custom preset \(name)")
         case .appProfile(let bundleIdentifier, let name, _):
             var profile = appProfiles[bundleIdentifier] ?? AppProfile(
                 bundleIdentifier: bundleIdentifier, applicationName: name,
@@ -560,15 +401,8 @@ extension AppDelegate {
             persistProfiles()
             Log.lifecycle("Saved app controls for \(name) (\(bundleIdentifier))")
         }
-        switch session.target {
-        case .builtIn(_, let name), .custom(let name), .customDraft(let name):
-            rememberSelectedPreset(name)
-        case .appProfile:
-            break
-        }
         editSession = nil
-        // Commit the edited values to the loaded slot as well, exactly as
-        // applying a preset/profile did before editing sessions existed.
+        // Commit the edited values to the loaded slot as well.
         persistCurrentSettings()
         updateStatusItem()
         inputHUD.showMessage("Saved", symbolName: "checkmark.circle.fill")
@@ -579,6 +413,7 @@ extension AppDelegate {
         guard let session = editSession else { return }
         restoreEditSnapshot(session)
         editSession = nil
+        // Commit the edited values to the loaded slot as well.
         persistCurrentSettings()
         updateStatusItem()
         Log.lifecycle("Cancelled editing session")
@@ -607,8 +442,6 @@ extension AppDelegate {
             edgeSensitivity: Dictionary(uniqueKeysWithValues: edgeMultipliers.map { ($0.key.rawValue, $0.value) }),
             cornerTapCounts: Dictionary(uniqueKeysWithValues: cornerTapCounts.map { ($0.key.rawValue, $0.value) }),
             gestureBlacklist: gestureBlacklist.sorted(),
-            customPresets: customPresets.isEmpty ? nil : customPresets,
-            builtInPresets: builtInPresets.isEmpty ? nil : builtInPresets,
             edgeApplications: edgeApplications.isEmpty ? nil
                 : Dictionary(uniqueKeysWithValues: edgeApplications.map { ($0.key.rawValue, $0.value) }),
             edgeSnippets: edgeSnippets.isEmpty ? nil
@@ -633,7 +466,7 @@ extension AppDelegate {
             Log.lifecycle("Settings exported to \(url.lastPathComponent)")
             inputStatus.stringValue = "Settings exported"
             showThemedMessage(title: "Settings exported",
-                              message: "Saved to \(url.lastPathComponent). It contains your edge/corner assignments, presets, app profiles and preferences.",
+                              message: "Saved to \(url.lastPathComponent). It contains your edge/corner assignments, app profiles and preferences.",
                               icon: "checkmark.circle")
         } catch {
             Log.failure("Settings export failed: \(error.localizedDescription)")
@@ -733,15 +566,6 @@ extension AppDelegate {
             defaults.set(blocked, forKey: "edgePilotGestureBlacklist")
             updateBlacklistState(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
         }
-        if let presets = archive.customPresets {
-            customPresets = presets
-            persistCustomPresets()
-        }
-        if let builtIns = archive.builtInPresets {
-            builtInPresets = Self.seedBuiltInPresets()
-            for (id, preset) in builtIns { builtInPresets[id] = preset }
-            persistBuiltInPresets()
-        }
         if let apps = archive.edgeApplications {
             edgeApplications = [:]
             for (raw, path) in apps {
@@ -789,34 +613,8 @@ extension AppDelegate {
         Log.lifecycle("Settings imported from \(url.lastPathComponent)")
         if wallpaperThemeEnabled { refreshWallpaperTheme(force: true) }
         showThemedMessage(title: "Settings imported",
-                          message: "Loaded \(url.lastPathComponent). Edge/corner assignments, presets, app profiles and preferences now match the file.",
+                          message: "Loaded \(url.lastPathComponent). Edge/corner assignments, app profiles and preferences now match the file.",
                           icon: "checkmark.circle")
-    }
-
-    func persistCustomPresets() {
-        guard let data = try? JSONEncoder().encode(customPresets) else { return }
-        UserDefaults.standard.set(data, forKey: "edgePilotCustomPresets")
-    }
-
-    /// Factory schemes for the three built-in presets. Bottom edges were
-    /// Scroll before that action was removed, so Media/Presentation now end
-    /// at Off.
-    static func seedBuiltInPresets() -> [String: CustomPreset] {
-        func scheme(_ name: String, _ edges: [Edge: EdgeAction], _ sensitivity: Double) -> CustomPreset {
-            CustomPreset(name: name,
-                         edges: Dictionary(uniqueKeysWithValues: edges.map { ($0.key.rawValue, $0.value.rawValue) }),
-                         sensitivity: sensitivity)
-        }
-        return [
-            "default": scheme("Default", [.left: .brightness, .top: .keyboard, .right: .volume, .bottom: .media], 1.0),
-            "media": scheme("Media", [.left: .volume, .top: .media, .right: .brightness, .bottom: .off], 1.0),
-            "presentation": scheme("Presentation", [.left: .off, .top: .media, .right: .off, .bottom: .off], 0.8)
-        ]
-    }
-
-    func persistBuiltInPresets() {
-        guard let data = try? JSONEncoder().encode(builtInPresets) else { return }
-        UserDefaults.standard.set(data, forKey: "edgePilotBuiltInPresets")
     }
 
     func persistEdgeExtras() {
@@ -846,33 +644,6 @@ extension AppDelegate {
         case .media: return .playPause
         default: return .off
         }
-    }
-
-    /// Name shown in the Trackpad “Preset:” button. Derived from the loaded
-    /// edges + sensitivity so manual tweaks read as “Custom”; the last
-    /// applied preset wins ties when two schemes are identical.
-    func currentPresetName() -> String {
-        let currentEdges = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.rawValue, $0.value.rawValue) })
-        func matches(_ preset: CustomPreset) -> Bool {
-            preset.edges == currentEdges && abs(preset.sensitivity - sensitivity) < 0.001
-        }
-        let candidates = ["default", "media", "presentation"].compactMap { builtInPresets[$0] } + customPresets
-        if let stored = UserDefaults.standard.string(forKey: "edgePilotSelectedPreset"),
-           let preferred = candidates.first(where: { $0.name == stored }), matches(preferred) {
-            return preferred.name
-        }
-        if let match = candidates.first(where: matches) { return match.name }
-        // The chip names the last preset the person chose, even after a manual
-        // tweak. "Custom" was misleading: it forgot which scheme was loaded.
-        if let stored = UserDefaults.standard.string(forKey: "edgePilotSelectedPreset"),
-           !stored.isEmpty {
-            return stored
-        }
-        return "Default"
-    }
-
-    func rememberSelectedPreset(_ name: String) {
-        UserDefaults.standard.set(name, forKey: "edgePilotSelectedPreset")
     }
 
     /// Shared builder for themed dialogs: Ink panel, radius, hairline

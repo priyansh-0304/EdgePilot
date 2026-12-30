@@ -6,7 +6,7 @@ extension AppDelegate {
     func showHowToUsePage() {
         clearContent()
         let title = label("How to Use", size: 32, color: Ink.primary, weight: .bold)
-        let subtitle = label("Edges, corners, secondary actions and presets — in plain language.", size: 13, color: Ink.muted)
+        let subtitle = label("Edges, corners, secondary actions — in plain language.", size: 13, color: Ink.muted)
         let header = vertical([title, subtitle], spacing: 4)
         add(header, to: content, constraints: [
             header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 34),
@@ -34,9 +34,7 @@ extension AppDelegate {
             ("fn", "Activation key and haptic ticks",
              "On the Gestures page, choose Always, Hold fn, or Hold key (then pick ⌃, ⌥, ⌘ or ⇧). With a hold option, edges and corners respond only while that key is down; with the key up the cursor stays free and nothing fires. Practice never needs the key. Haptic ticks are on by default; turn them off in Settings if you prefer no trackpad feedback while sliding."),
             ("eye", "Practice safely first",
-             "Turn on Gesture preview on the Gestures page to see touches live — the pointer freezes only while an edge or corner action is engaged — or Practice mode on Trackpad for a dedicated rehearsal where it stays parked the whole time (press Esc to exit and free it). Nothing changes on your Mac either way."),
-            ("paintpalette.fill", "Presets and app profiles",
-             "The Trackpad Presets and App buttons only select. Edit presets on the Gestures page, and app gestures on Apps (Save or Cancel there). Auto colours the app from your wallpaper — the Spaces question in Settings controls how often it samples.")
+             "Turn on Gesture preview on the Gestures page to see touches live — the pointer freezes only while an edge or corner action is engaged — or Practice mode on Trackpad for a dedicated rehearsal where it stays parked the whole time (press Esc to exit and free it). Nothing changes on your Mac either way.")
         ]
         for topic in howTopics {
             let row = NSView()
@@ -217,44 +215,6 @@ extension AppDelegate {
         previous = addSettingsRow(to: feel, after: previous, name: "Auto-off timer",
                                   detail: "Turn input off after inactivity",
                                   accessory: horizontal(autoOffButtons, spacing: 6))
-
-        func presetButton(_ title: String, _ action: Selector) -> NSButton {
-            pillButton(title: title, action: action)
-        }
-        let addPresetButton = pillButton(title: "+", action: #selector(addCustomPreset))
-        addPresetButton.toolTip = "Create a preset on the Trackpad page"
-        addPresetButton.setAccessibilityLabel("Add custom preset")
-        let presets = horizontal([
-            presetButton("Default", #selector(applyPresetDefault)),
-            presetButton("Media", #selector(applyPresetMedia)),
-            presetButton("Presentation", #selector(applyPresetPresentation)),
-            addPresetButton
-        ], spacing: 8)
-        previous = addSettingsRow(to: feel, after: previous, name: "Presets",
-                                  detail: "Open a scheme on Trackpad, then Save or Cancel",
-                                  accessory: presets)
-
-        if !customPresets.isEmpty {
-            var customViews: [NSView] = []
-            for (index, preset) in customPresets.enumerated() {
-                let applyButton = presetButton(preset.name, #selector(applyCustomPreset(_:)))
-                applyButton.tag = index
-                applyButton.toolTip = "Edit the \(preset.name) preset on the Trackpad page"
-                let deleteButton = NSButton(title: "×", target: self, action: #selector(deleteCustomPreset(_:)))
-                deleteButton.isBordered = false
-                deleteButton.font = Ink.type(15, .semibold)
-                deleteButton.contentTintColor = .systemRed
-                deleteButton.tag = index
-                deleteButton.toolTip = "Delete the \(preset.name) preset"
-                deleteButton.setAccessibilityLabel("Delete \(preset.name) preset")
-                deleteButton.widthAnchor.constraint(equalToConstant: 18).isActive = true
-                customViews.append(applyButton)
-                customViews.append(deleteButton)
-            }
-            previous = addSettingsRow(to: feel, after: previous, name: "My presets",
-                                      detail: "Your saved edge schemes",
-                                      accessory: horizontal(customViews, spacing: 6))
-        }
 
         let zoneConfigs: [(tag: Int, name: String, detail: String, min: Double, max: Double, value: Double)] = [
             (0, "Edge width", "How close to the edge a swipe must start", 0.03, 0.10, rawTouchMonitor.edgeBand),
@@ -672,7 +632,6 @@ extension AppDelegate {
         profileList = nil
         setPracticeCursorFrozen(false)
         contactOverlay = nil
-        trackpadPresetsButton = nil
         demoTimer = nil
         demoOverlay = nil
     }
