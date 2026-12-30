@@ -19,6 +19,15 @@ enum SpaceChangePolicy {
         isEnabled
     }
 
+    /// The window follows a normal desktop Space (and a live-wallpaper overlay
+    /// Space, where a full-display window is the picture), but never a native
+    /// full-screen app Space: pulling it there made theme rebuilds defer until
+    /// after leaving full screen.
+    static func shouldFollowActiveSpace(activeSpaceIsNotDesktop: Bool,
+                                        hasFullDisplayOverlay: Bool) -> Bool {
+        !activeSpaceIsNotDesktop || hasFullDisplayOverlay
+    }
+
     static func shouldApplyPalette(isWindowVisible: Bool, isOnActiveSpace: Bool) -> Bool {
         !isWindowVisible || isOnActiveSpace
     }
@@ -227,7 +236,10 @@ extension AppDelegate {
                   isApplicationHidden: NSApp.isHidden,
                   isWindowVisible: window.isVisible,
                   isMiniaturized: window.isMiniaturized),
-              !missionControlPresenting() else { return }
+              !missionControlPresenting(),
+              SpaceChangePolicy.shouldFollowActiveSpace(
+                  activeSpaceIsNotDesktop: WallpaperTheme.activeSpaceIsNotDesktop(),
+                  hasFullDisplayOverlay: WallpaperTheme.hasFullDisplayOverlay()) else { return }
         if window.collectionBehavior.contains(.canJoinAllSpaces) {
             window.collectionBehavior.remove(.canJoinAllSpaces)
             window.collectionBehavior.insert(.moveToActiveSpace)
