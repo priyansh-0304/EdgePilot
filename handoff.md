@@ -5,6 +5,21 @@ Repository: `/Users/Priyansh/Projects/EdgePilot`
 Branch: `main` at `f05ba58`
 The working tree contains the latest media-corner and window changes below. No changes were pushed.
 
+## Stationary half-off finger flickered the level HUD — 2026-12-31
+
+- Symptom: during a volume swipe, if half the finger slipped off the trackpad's side edge and then held still, the HUD flickered (e.g. 50% <-> 51%) indefinitely.
+- Root cause: `RawTouchMonitor` emitted an `applyInput` step whenever accumulated along-edge movement reached `minimumStep` (0.002) and then reset the accumulator to zero. A half-off finger's sensed centroid jitters by a few thousandths with constant pressure changes, so jitter one way emitted a step, the reset meant jitter back emitted the opposite step — alternating forever while the finger was still. No reversal hysteresis existed.
+- Fix (`Sources/EdgePilot/RawTouchMonitor.swift`): new pure `EdgeStepGate` replaces `pendingDelta`. Same-direction steps still emit at `minimumStep`; reversing direction requires `reversalStep = 0.01` of travel before the first opposite step, after which small steps flow again. Stationary jitter never crosses the deadband; a genuine reversal crosses it after ~1% of trackpad travel. Applies to all continuous edge actions (volume, brightness, keyboard, scrub), not just volume.
+- Verified: 3 new `EdgeStepGateTests` (slow drag unchanged, ±0.003 stationary jitter emits nothing over 20 cycles, genuine reversal emits once past 0.01 then steps normally); `swift test` 75/75; rebuilt/installed via `Scripts/build-app.sh` and relaunched cleanly (PID 10199, 12:17). Live half-off-finger check still needs the user's hand — asked them to reproduce the exact pose.
+
+## Stale Auto theme: match-discard poisoned the seed cache — 2026-12-30
+
+- Symptom: after a wallpaper change the app kept the previous picture's palette indefinitely, across relaunches (reproduced live 19:40–19:48 with Unsplash rotation: current file `1A021A1F…` (19:39:33) vs stored identity still the 19:12 picture; zero `Wallpaper theme: sampled` lines in the running process).
+- Root cause: when a fresh sample merely *matched* the palette on screen (crossfade blend / old frame / own-window leak), the match-discard path called `rememberWallpaperSeed(current, for: newIdentity)`, persisting `old seed → new identity` in `edgePilotWallpaperSeedCacheV5`. Every later launch/refresh then replayed that entry via the shared-cache path, silently no-opped in `applyWallpaperPalette` (seed already on screen), and marked the identity sampled in memory — so no capture ever ran again. Verified in defaults: `1A021A1F…` mapped to a seed byte-identical to the previous picture's (h 0.067, light), while a genuine capture reads h 0.94, dark.
+- Fix (`Sources/EdgePilot/AppDelegate+Theme.swift`, `WallpaperRefreshPolicy.swift`): the match-discard path now purges any persisted seed for that identity (`forgetWallpaperSeed`) and keeps only the in-memory identity; and `reusableWallpaperSeed` no longer trusts a shared-cache seed that already matches the current palette (`WallpaperRefreshPolicy.shouldReuseSharedCachedSeed`), so legacy poisoned entries fall through to a fresh capture and heal. New policy test in `EdgePilotTests`; `swift test` 72/72.
+- Verified live: rebuilt/installed via `Scripts/build-app.sh`, relaunched — `19:48:46 sampled h 0.94/0.94 … palette h 0.94/0.94 s 0.37/0.57 dark (wallpaper)`, no capture loop afterwards, and the V5 cache/V2 identity now hold the genuine seed for the current picture.
+- Note: the separate full-screen-exit fix (`82b52fb` on `fix/auto-theme-fullscreen` in the EdgePilot-autotheme worktree) is still unmerged; its `spaceAllowsWallpaperSampling` hunk in `AppDelegate+Theme.swift` must be reconciled with this change when Task 6 merges. The brightness runaway after lift (auto-brightness overriding `DisplayServicesSetBrightness`, HUD kept alive by poll refresh) is diagnosed but not yet fixed.
+
 ## Window follows into fullscreen Spaces; mute/blackout below 1% — 2026-12-25 (corrected)
 
 - Brightness: the built-in panel's blackout cover now engages below 1% (was ≤0.1%, while the HUD already rounded to 0% — the visible gap), its lift poll uses the matching ≥1% threshold, and the cover window sits at `.screenSaver` level (`.mainMenu` = 24 left the menu bar at level 25 visible over the black).
