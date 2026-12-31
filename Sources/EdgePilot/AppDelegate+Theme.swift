@@ -13,6 +13,7 @@ extension AppDelegate {
         if window?.appearance?.name != appearance?.name { window?.appearance = appearance }
         levelHUD.applyTheme()
         inputHUD.applyTheme()
+        liveStrokeHUD.applyTheme()
     }
 
     /// Small callout behind the ⓘ next to the Theme picker. Auto is
@@ -232,7 +233,11 @@ extension AppDelegate {
             wallpapersPerSpace: wallpapersPerSpace,
             hasFullDisplayOverlay: overlayShowing)
         else { return nil }
-        return cachedWallpaperSeed(for: identity)
+        guard let seed = cachedWallpaperSeed(for: identity),
+              WallpaperRefreshPolicy.shouldReuseSharedCachedSeed(
+                  matchesCurrentPalette: lastWallpaperSeed?.matches(seed) ?? false)
+        else { return nil }
+        return seed
     }
 
     func cachedWallpaperSeed(for identity: String) -> WallpaperPaletteSeed? {
@@ -253,6 +258,24 @@ extension AppDelegate {
         if wallpaperSeedCache.count > Self.wallpaperSeedCacheLimit {
             wallpaperSeedCache.removeLast(wallpaperSeedCache.count - Self.wallpaperSeedCacheLimit)
         }
+        if let data = try? JSONEncoder().encode(wallpaperSeedCache) {
+            UserDefaults.standard.set(data, forKey: Self.wallpaperSeedCacheKey)
+        }
+    }
+
+    /// Drops any persisted seed for an identity whose fresh sample merely
+    /// matched the palette already on screen. That sample may be a crossfade
+    /// blend or this window leaking into the capture, so mapping the current
+    /// seed onto the new identity would poison the shared cache: later
+    /// launches would replay the previous picture's palette for this picture
+    /// forever without sampling. The in-memory identity still stops
+    /// re-captures for the rest of this run.
+    func forgetWallpaperSeed(for identity: String) {
+        let kept = wallpaperSeedCache.filter {
+            !WallpaperTheme.identityMatches($0.identity, identity)
+        }
+        guard kept.count != wallpaperSeedCache.count else { return }
+        wallpaperSeedCache = kept
         if let data = try? JSONEncoder().encode(wallpaperSeedCache) {
             UserDefaults.standard.set(data, forKey: Self.wallpaperSeedCacheKey)
         }
@@ -331,6 +354,7 @@ extension AppDelegate {
             guard let self else { return }
             self.levelHUD.applyTheme()
             self.inputHUD.applyTheme()
+            self.liveStrokeHUD.applyTheme()
             AppIcon.apply()
             self.updateDropdownTint()
             self.pendingThemePickerSlideFrom = slideFrom
@@ -576,7 +600,10 @@ extension AppDelegate {
                     lastSampleFileBySpace[sampleSpaceID] = sampleFileIdentity
                     lastWallpaperSampleDateBySpace[sampleSpaceID] = Date()
                     if !sampleHasFullDisplayOverlay {
-                        rememberWallpaperSeed(current, for: sampleFileIdentity)
+                        // In memory only: persisting current-seed-for-this-
+                        // identity would replay this palette for the picture
+                        // on every later launch (see forgetWallpaperSeed).
+                        forgetWallpaperSeed(for: sampleFileIdentity)
                     }
                 }
                 wallpaperSeedBySpace[sampleSpaceID] = current

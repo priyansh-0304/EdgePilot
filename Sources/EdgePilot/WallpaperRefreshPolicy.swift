@@ -24,6 +24,15 @@ enum WallpaperRefreshPolicy {
         afterWake || hasFullDisplayOverlay
     }
 
+    /// A shared-cache seed that already matches the palette on screen proves
+    /// nothing about the current picture: legacy entries written by the
+    /// match-discard path map the old seed onto a new identity, and replaying
+    /// one would mark the new picture sampled without ever capturing it.
+    /// Only a differing cached seed is safe to replay without a fresh sample.
+    static func shouldReuseSharedCachedSeed(matchesCurrentPalette: Bool) -> Bool {
+        !matchesCurrentPalette
+    }
+
     /// A wake or explicit wallpaper refresh that lands on a full-screen Space
     /// cannot sample the desktop, so it must stay queued for the next desktop
     /// Space. Ordinary periodic checks in full screen are just dropped.
