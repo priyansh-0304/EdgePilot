@@ -190,6 +190,12 @@ struct EdgePilotTests {
         #expect(SpaceChangePolicy.canRestoreMovedWindow(isOnActiveSpace: true,
                                                        zOrderSettled: true))
         #expect(!SpaceChangePolicy.shouldRefreshTheme(isEnabled: false))
+        #expect(SpaceChangePolicy.shouldFollowActiveSpace(activeSpaceIsNotDesktop: false,
+                                                          hasFullDisplayOverlay: false))
+        #expect(!SpaceChangePolicy.shouldFollowActiveSpace(activeSpaceIsNotDesktop: true,
+                                                           hasFullDisplayOverlay: false))
+        #expect(SpaceChangePolicy.shouldFollowActiveSpace(activeSpaceIsNotDesktop: true,
+                                                          hasFullDisplayOverlay: true))
     }
 
     @Test func fullDisplayOverlayCoverPredicate() {

@@ -448,7 +448,9 @@ extension AppDelegate {
     /// window is what's showing — there the overlay *is* the picture, so
     /// the capture (which excepts full-display overlays) sees it fine.
     func spaceAllowsWallpaperSampling() -> Bool {
-        !WallpaperTheme.activeSpaceIsNotDesktop() || WallpaperTheme.hasFullDisplayOverlay()
+        SpaceChangePolicy.shouldFollowActiveSpace(
+            activeSpaceIsNotDesktop: WallpaperTheme.activeSpaceIsNotDesktop(),
+            hasFullDisplayOverlay: WallpaperTheme.hasFullDisplayOverlay())
     }
 
     /// Samples the desktop picture and applies the generated palette. Called
