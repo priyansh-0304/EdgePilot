@@ -105,6 +105,7 @@ extension AppDelegate {
         case "Devices": showDevicesPage(); restoreScroll(origin)
         case "Settings": showSettingsPage(); restoreScroll(origin)
         case "Apps": showProfilesPage()
+        case "Symbols": showSymbolsPage(); restoreScroll(origin)
         case "How to Use": showHowToUsePage()
         default: showTrackpadPage()
         }
@@ -450,7 +451,8 @@ extension AppDelegate {
                 : Dictionary(uniqueKeysWithValues: secondaryAssignments.map { ($0.key.rawValue, $0.value.rawValue) }),
             wallpapersPerSpace: wallpapersPerSpace,
             followsWallpaper: wallpaperThemeEnabled,
-            hideFromDock: hideFromDock
+            hideFromDock: hideFromDock,
+            symbols: symbols.isEmpty ? nil : symbols
         )
     }
 
@@ -591,6 +593,14 @@ extension AppDelegate {
         if let perSpace = archive.wallpapersPerSpace {
             wallpapersPerSpace = perSpace
         }
+        // Symbols are global: an archive with them replaces the store, an
+        // older archive without them clears it.
+        cancelSymbolCapture()
+        symbolDraftSamples = []
+        symbolDraftRetrainID = nil
+        symbols = Array((archive.symbols ?? []).filter(SymbolsStore.isValid)
+            .prefix(SymbolsStore.maximumCount))
+        persistSymbols()
 
         if let rawShortcut = archive.shortcut {
             defaults.set(rawShortcut, forKey: "edgePilotShortcut")

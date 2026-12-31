@@ -71,6 +71,7 @@ extension AppDelegate {
                 inputSettingsButton?.isHidden = false
             }
         }
+        refreshSymbolArming()
     }
 
     /// Monitoring for rehearsal only. Practice calls this when the user's
@@ -100,10 +101,19 @@ extension AppDelegate {
         }
         updateInputStatus()
         updateStatusItem()
+        refreshSymbolArming()
     }
 
     func stopPracticeMonitoring() {
-        guard practiceMonitoring, !inputEnabled else { return }
+        // Stopping the rehearsal monitor also ends any capture riding it;
+        // a capture on the real input monitor survives practice toggling.
+        if symbolCapture != nil, !inputEnabled {
+            cancelSymbolCapture(restoreTemporaryMonitor: false)
+        }
+        guard practiceMonitoring, !inputEnabled else {
+            refreshSymbolArming()
+            return
+        }
         rawTouchMonitor.stop()
         pointerMonitor.stop()
         practiceMonitoring = false
@@ -114,6 +124,7 @@ extension AppDelegate {
         Log.input("Practice monitoring stopped")
         updateInputStatus()
         updateStatusItem()
+        refreshSymbolArming()
     }
 
     /// Parks the pointer immediately for a Practice session, which also
@@ -177,6 +188,7 @@ extension AppDelegate {
             guard practiceEscapeMonitor == nil else { return }
             practiceEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, event.keyCode == 53, self.practiceModeEnabled,
+                      self.symbolCapture == nil,
                       self.window.isKeyWindow, !self.statusDropdownOpen,
                       self.activePopover == nil, self.themedDialogPanel == nil,
                       self.editSession == nil else { return event }
@@ -196,6 +208,9 @@ extension AppDelegate {
         let blocked = bundleIdentifier.map { gestureBlacklist.contains($0) } ?? false
         guard blocked != inputSuspendedForBlacklist else { return }
         inputSuspendedForBlacklist = blocked
+        if blocked, symbolCapture != nil {
+            cancelSymbolCapture(restoreTemporaryMonitor: false)
+        }
         if blocked {
             if inputEnabled {
                 rawTouchMonitor.stop()
@@ -219,6 +234,7 @@ extension AppDelegate {
             Log.lifecycle("Gestures resumed after blocked app")
         }
         updateInputStatus()
+        refreshSymbolArming()
     }
 
     /// The global shortcut passes `showFeedback` so a full-screen app, where
@@ -234,6 +250,9 @@ extension AppDelegate {
             practiceMonitoring = false
             usingPointerFallback = false
             requiresInputMonitoring = false
+            if symbolCapture != nil {
+                cancelSymbolCapture(restoreTemporaryMonitor: false)
+            }
             inputSettingsButton?.isHidden = false
             updateInputStatus()
             if showFeedback { showInputState(on: false) }
@@ -254,6 +273,7 @@ extension AppDelegate {
                 if showFeedback { showInputState(on: true) }
             }
         }
+        refreshSymbolArming()
         updateStatusItem()
     }
 
@@ -345,6 +365,7 @@ extension AppDelegate {
         setPracticeEscapeMonitorEnabled(enabled && name == "Practice mode")
         // Practice previews are key-free; tell the contact-thread gate.
         syncActivationGate()
+        refreshSymbolArming()
         // Reseed preview levels from the real ones next time practice runs.
         previewBrightness = nil
         previewVolume = nil

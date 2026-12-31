@@ -29,8 +29,11 @@ extension AppDelegate {
         rawTouchMonitor.screenLocked = locked
         guard screenIsLocked != locked else { return }
         screenIsLocked = locked
+        refreshSymbolArming()
         if locked {
             Log.lifecycle("Screen locked")
+            cancelSymbolCapture()
+            liveStrokeHUD.hide()
             // Drop pointer capture and any in-flight gesture; the lock
             // screen owns input now.
             releaseGatedGesture()

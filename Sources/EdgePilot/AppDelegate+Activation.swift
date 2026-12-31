@@ -116,6 +116,9 @@ extension AppDelegate {
     }
 
     func releaseGatedGesture() {
+        liveStrokeHUD.hide()
+        contactOverlay?.strokePoints = []
+        contactOverlay?.needsDisplay = true
         appSwitcher.cancel()
         cursorGuard.suppressing = false
         cursorGuard.unfreeze()
@@ -164,5 +167,11 @@ extension AppDelegate {
         activationDetailLabel?.toolTip = detail
         updateInputStatus()
         syncActivationGate()
+        if symbolCapture != nil,
+           !SymbolCapturePolicy.allowsTrainingCapture(activationMode: activationGate.mode) {
+            cancelSymbolCapture()
+            if selectedPage == "Symbols" { showSymbolsPage() }
+        }
+        refreshSymbolArming()
     }
 }

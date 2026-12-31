@@ -1022,6 +1022,124 @@ final class InputHUD {
     }
 }
 
+/// A single stroke drawn normalized into the view (position/scale free), in
+/// accent ink. Used for saved-symbol previews, the training slots, and the
+/// live bottom overlay while a symbol is being drawn.
+final class StrokePreviewView: NSView {
+    var strokePoints: [SymbolPoint] = [] {
+        didSet { needsDisplay = true }
+    }
+    /// Draw in true trackpad coordinates (0...1 across the view) instead of
+    /// normalizing the bounding box to fill it. Used on trackpad-shaped
+    /// capture surfaces, where the stroke should sit where it was drawn.
+    var useRawCoordinates = false {
+        didSet { needsDisplay = true }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard strokePoints.count > 1 else { return }
+        let inset = bounds.insetBy(dx: 8, dy: 8)
+        guard inset.width > 0, inset.height > 0 else { return }
+        if useRawCoordinates {
+            let path = NSBezierPath()
+            for (index, point) in strokePoints.enumerated() {
+                let mapped = NSPoint(x: inset.minX + CGFloat(min(1, max(0, point.x))) * inset.width,
+                                     y: inset.minY + CGFloat(min(1, max(0, point.y))) * inset.height)
+                if index == 0 { path.move(to: mapped) } else { path.line(to: mapped) }
+            }
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            Ink.accent.setStroke()
+            path.lineWidth = 2.5
+            path.stroke()
+            return
+        }
+        let xs = strokePoints.map(\.x)
+        let ys = strokePoints.map(\.y)
+        guard let minX = xs.min(), let maxX = xs.max(),
+              let minY = ys.min(), let maxY = ys.max() else { return }
+        let scale = max(maxX - minX, maxY - minY, 1e-9)
+        let centerX = (minX + maxX) / 2
+        let centerY = (minY + maxY) / 2
+        let path = NSBezierPath()
+        for (index, point) in strokePoints.enumerated() {
+            let x = inset.midX + CGFloat((point.x - centerX) / scale) * inset.width
+            let y = inset.midY + CGFloat((point.y - centerY) / scale) * inset.height
+            if index == 0 { path.move(to: NSPoint(x: x, y: y)) }
+            else { path.line(to: NSPoint(x: x, y: y)) }
+        }
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        Ink.accent.setStroke()
+        path.lineWidth = 2.5
+        path.stroke()
+    }
+}
+
+/// Small non-activating, mouse-ignoring card near the bottom centre showing
+/// the stroke being drawn in normal use. Shown only while a stroke is
+/// claimed; hidden on finish/cancel.
+@MainActor
+final class LiveStrokeOverlay {
+    private var panel: NSPanel?
+    private var preview: StrokePreviewView?
+
+    func show(points: [SymbolPoint]) {
+        buildIfNeeded()
+        guard let panel, let preview else { return }
+        preview.strokePoints = points
+        if !panel.isVisible {
+            if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+                ?? NSScreen.main ?? NSScreen.screens.first {
+                let visible = screen.visibleFrame
+                panel.setFrameOrigin(NSPoint(
+                    x: visible.midX - panel.frame.width / 2,
+                    y: visible.minY + 16))
+            }
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+        }
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+        preview?.strokePoints = []
+    }
+
+    func applyTheme() {
+        panel?.appearance = NSAppearance(named: Ink.isDark ? .darkAqua : .aqua)
+        panel?.contentView?.needsDisplay = true
+        preview?.needsDisplay = true
+    }
+
+    private func buildIfNeeded() {
+        guard panel == nil else { return }
+        let size = NSSize(width: 176, height: 120)
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+                            styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.appearance = NSAppearance(named: Ink.isDark ? .darkAqua : .aqua)
+        panel.sharingType = .none
+        let root = HUDCardView(frame: NSRect(origin: .zero, size: size))
+        root.autoresizingMask = [.width, .height]
+        panel.contentView = root
+        let preview = StrokePreviewView(frame: root.bounds.insetBy(dx: 10, dy: 10))
+        preview.autoresizingMask = [.width, .height]
+        root.addSubview(preview)
+        self.panel = panel
+        self.preview = preview
+    }
+}
+
 /// Practice-mode contact dots over the trackpad diagram. Points are
 /// normalized trackpad coordinates (0 at left/bottom, 1 at right/top),
 /// matching NSView's bottom-up drawing directly. The system pointer is
@@ -1029,6 +1147,10 @@ final class InputHUD {
 /// pad, and hiding it over the diagram made its position unknowable.
 final class ContactOverlayView: NSView {
     var points: [CGPoint] = []
+    /// Forming symbol stroke in practice, drawn as a polyline over the dots.
+    var strokePoints: [CGPoint] = [] {
+        didSet { needsDisplay = true }
+    }
     /// Set by the app delegate to echo the surface that enabled practice;
     /// the Esc hint appears only in a Practice mode session.
     var captionText = "Practice mode · live touch · Esc to exit" {
@@ -1050,6 +1172,18 @@ final class ContactOverlayView: NSView {
             // the top edge chip.
             caption.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: bounds.height / 2 - 40),
                          withAttributes: attrs)
+        }
+        if strokePoints.count > 1 {
+            let path = NSBezierPath()
+            for (index, point) in strokePoints.enumerated() {
+                let mapped = NSPoint(x: point.x * bounds.width, y: point.y * bounds.height)
+                if index == 0 { path.move(to: mapped) } else { path.line(to: mapped) }
+            }
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            Ink.accent.withAlphaComponent(0.9).setStroke()
+            path.lineWidth = 3
+            path.stroke()
         }
         for point in points {
             let center = CGPoint(x: point.x * bounds.width, y: point.y * bounds.height)

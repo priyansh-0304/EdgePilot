@@ -225,11 +225,12 @@ extension AppDelegate {
         let nav = vertical([], spacing: 4)
         let sections: [(String, [(String, String, String)])] = [
             ("CONTROLS", [("Trackpad", "rectangle.split.2x2", "1"),
-                          ("Apps", "square.stack.3d.up", "2")]),
-            ("GESTURES", [("Gestures", "hand.tap", "3"),
-                          ("Devices", "display", "4")]),
+                          ("Apps", "square.stack.3d.up", "2"),
+                          ("Symbols", "scribble.variable", "3")]),
+            ("GESTURES", [("Gestures", "hand.tap", "4"),
+                          ("Devices", "display", "5")]),
             ("PREFERENCES", [("Settings", "gearshape", ","),
-                             ("How to Use", "questionmark.circle", "5")])
+                             ("How to Use", "questionmark.circle", "6")])
         ]
         for (sectionIndex, (section, items)) in sections.enumerated() {
             if sectionIndex > 0 {

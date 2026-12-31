@@ -156,6 +156,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// can both read "not dark" and both set dark, losing one toggle (and
     /// showing the wrong badge twice). One in flight at a time; a request
     /// during flight queues as a single pending toggle.
+    /// Hand-drawn symbols (global, not per app profile).
+    var symbols: [SavedSymbol] = []
+    var symbolCapture: SymbolCaptureState?
+    /// Samples of a just-validated capture waiting for name/action config.
+    var symbolDraftSamples: [SymbolStroke] = []
+    var symbolDraftRetrainID: UUID?
+    var symbolDraftAction: SymbolActionKind = .undo
+    var symbolDraftText: String?
+    var symbolDraftAppPath: String?
+    var symbolLivePreview: StrokePreviewView?
+    var symbolSlotPreviews: [StrokePreviewView] = []
+    var symbolCaptureStatusLabel: NSTextField?
+    var symbolEscapeMonitor: Any?
+    var symbolNameFieldRef: NSTextField?
+    var symbolDraftActionButton: NSButton?
+    let liveStrokeHUD = LiveStrokeOverlay()
     var darkModeToggleInFlight = false
     var pendingDarkModeToggle: Edge?
     /// Haptic ticks are on for new installs; saved user preference wins.
@@ -498,6 +514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         } else {
             rawTouchMonitor.cornerRequiredTaps = cornerTapCounts
         }
+        symbols = SymbolsStore.load()
         gestureBlacklist = Set(UserDefaults.standard.stringArray(forKey: "edgePilotGestureBlacklist") ?? [])
         if let data = UserDefaults.standard.data(forKey: profilesStorageKey),
            let savedProfiles = try? JSONDecoder().decode([String: AppProfile].self, from: data) {
@@ -711,6 +728,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                 }
                 self.updatePracticeCursor(points: points, active: practiceVisible)
             }
+        }
+        rawTouchMonitor.onStrokePresence = { active in
+            // Freeze on the contact thread like edge presence, so the
+            // pointer cannot drift before the main queue runs.
+            if active { guardRef.freeze() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.cursorGuard.suppressing = active && !self.usingPointerFallback
+                if active {
+                    if !self.usingPointerFallback { self.cursorGuard.freeze() }
+                } else if !self.practiceSessionActive {
+                    self.cursorGuard.release()
+                }
+                if !active {
+                    self.liveStrokeHUD.hide()
+                    self.contactOverlay?.strokePoints = []
+                    if let overlay = self.contactOverlay { overlay.needsDisplay = true }
+                }
+            }
+        }
+        rawTouchMonitor.onStrokeBegan = { _ in }
+        rawTouchMonitor.onStrokeMoved = { [weak self] points in
+            DispatchQueue.main.async { self?.handleStrokeMoved(points) }
+        }
+        rawTouchMonitor.onStrokeFinished = { [weak self] points in
+            DispatchQueue.main.async { self?.handleStrokeFinished(points) }
+        }
+        rawTouchMonitor.onStrokeCancelled = { [weak self] in
+            DispatchQueue.main.async { self?.handleStrokeCancelled() }
         }
         if !restoreSavedWindowFrame() {
             window.center()

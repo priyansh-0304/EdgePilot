@@ -96,7 +96,8 @@ extension AppDelegate {
 
     /// Window tiling needs Accessibility and a non-full-screen window; the
     /// failure HUD names whichever is missing.
-    func runTiling(_ target: WindowTiler.Target, success: String, symbol: String) {
+    @discardableResult
+    func runTiling(_ target: WindowTiler.Target, success: String, symbol: String) -> Bool {
         // Tiling EdgePilot itself must keep the green button useful: the
         // frame from before the tile becomes the zoom restore point, so one
         // click returns exactly there instead of zooming from the half frame.
@@ -117,9 +118,11 @@ extension AppDelegate {
                 }
             }
             inputStatus.stringValue = success
+            return true
         } else {
             reportFailure("Allow Accessibility for window tiling",
                           symbol: symbol, position: .right)
+            return false
         }
     }
 
@@ -899,6 +902,7 @@ extension AppDelegate {
                               symbol: command.symbol, position: edge)
                 return
             }
+            rawTouchMonitor.suppressTypingUntil = Date().addingTimeInterval(1.2)
             lastActionFailure = nil
             inputStatus.stringValue = command.title
             levelHUD.showConfirmation(symbol: command.symbol, valueText: command.title,
@@ -959,6 +963,15 @@ extension AppDelegate {
             inputStatus.stringValue = "Set a snippet for this edge"
             return
         }
+        inputStatus.stringValue = pasteText(text) ? "Pasted snippet" : "Allow Accessibility to paste snippets"
+    }
+
+    /// Clipboard-safe paste: save the current contents, write `text`, post
+    /// ⌘V, and restore the previous clipboard after a short delay. Shared by
+    /// edge snippets and the symbol Type Text action. Returns false when the
+    /// ⌘V post was rejected (Accessibility), restoring immediately.
+    @discardableResult
+    func pasteText(_ text: String) -> Bool {
         let pasteboard = NSPasteboard.general
         let previous = pasteboard.string(forType: .string)
         pasteboard.clearContents()
@@ -968,16 +981,18 @@ extension AppDelegate {
                 pasteboard.clearContents()
                 pasteboard.setString(previous, forType: .string)
             }
-            inputStatus.stringValue = "Allow Accessibility to paste snippets"
-            return
+            return false
         }
-        inputStatus.stringValue = "Pasted snippet"
+        // Our own ⌘V is a synthetic key-down; keep it from tripping the
+        // typing guard and latching the drawing finger out as a palm.
+        rawTouchMonitor.suppressTypingUntil = Date().addingTimeInterval(1.2)
         if let previous {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 pasteboard.clearContents()
                 pasteboard.setString(previous, forType: .string)
             }
         }
+        return true
     }
 
     /// Practice mode: run the same level maths and HUD so a gesture can be

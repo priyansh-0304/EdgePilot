@@ -630,6 +630,9 @@ extension AppDelegate {
         cornerLabels.removeAll()
         cornerTapLabels.removeAll()
         profileList = nil
+        symbolLivePreview = nil
+        symbolSlotPreviews = []
+        symbolCaptureStatusLabel = nil
         setPracticeCursorFrozen(false)
         contactOverlay = nil
         demoTimer = nil
@@ -647,7 +650,14 @@ extension AppDelegate {
             markWelcomeSeen()
             showingWelcome = false
         }
-        let pageOrder = ["Trackpad", "Apps", "Gestures", "Devices", "Settings", "How to Use"]
+        // Leaving Symbols mid-capture cancels it and restores monitoring;
+        // same-page rebuilds (palette) keep the armed capture.
+        if selectedPage == "Symbols", page != "Symbols", symbolCapture != nil {
+            cancelSymbolCapture()
+            symbolDraftSamples = []
+            symbolDraftRetrainID = nil
+        }
+        let pageOrder = ["Trackpad", "Apps", "Symbols", "Gestures", "Devices", "Settings", "How to Use"]
         let previousIndex = pageOrder.firstIndex(of: selectedPage) ?? 0
         selectedPage = switch page {
         case "Edges", "Corners": "Trackpad"
@@ -673,6 +683,7 @@ extension AppDelegate {
         switch selectedPage {
         case "Trackpad": showTrackpadPage()
         case "Apps": showProfilesPage()
+        case "Symbols": showSymbolsPage()
         case "Gestures": showGesturesPage()
         case "Devices": showDevicesPage()
         case "Settings": showSettingsPage()
