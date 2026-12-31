@@ -391,6 +391,18 @@ struct EdgePilotTests {
                                                               hasFullDisplayOverlay: false))
     }
 
+    @Test func sharedCachedSeedMatchingCurrentPaletteIsNotTrusted() {
+        // A cached seed equal to the palette on screen may be a legacy entry
+        // that mapped the previous picture's seed onto this identity;
+        // replaying it would never sample the current picture.
+        #expect(!WallpaperRefreshPolicy.shouldReuseSharedCachedSeed(
+            matchesCurrentPalette: true))
+        // A differing cached seed (rotating back to an earlier picture) is
+        // safe to replay without capturing.
+        #expect(WallpaperRefreshPolicy.shouldReuseSharedCachedSeed(
+            matchesCurrentPalette: false))
+    }
+
     @Test @MainActor func deferredPaletteApplyDoesNotMutateInkUntilRebuild() {
         let app = AppDelegate()
         let oldTheme = UserDefaults.standard.string(forKey: "edgePilotTheme")
@@ -1329,6 +1341,37 @@ struct SymbolTests {
                                          against: existing) == .valid)
         #expect(StrokeRecognizer.validate(samples: [tri, tri, tri],
                                          against: existing) == .tooSimilar("Tri"))
+    }
+}
+
+@Suite("Edge step gate")
+struct EdgeStepGateTests {
+    @Test func slowDragStillStepsAtMinimumStep() {
+        var gate = EdgeStepGate()
+        #expect(gate.add(0.001, minimumStep: 0.002) == nil)
+        #expect(gate.add(0.001, minimumStep: 0.002) == 0.002)
+    }
+
+    @Test func stationaryJitterAtTrackpadEdgeDoesNotFlicker() {
+        // Genuine move up emits, then the half-off finger's centroid
+        // oscillates ±0.003 around a standstill: no step may escape,
+        // or the level HUD flickers 50% <-> 51% forever.
+        var gate = EdgeStepGate()
+        #expect(gate.add(0.01, minimumStep: 0.002) == 0.01)
+        for _ in 0..<20 {
+            #expect(gate.add(-0.003, minimumStep: 0.002) == nil)
+            #expect(gate.add(0.003, minimumStep: 0.002) == nil)
+        }
+    }
+
+    @Test func genuineReversalEmitsOncePastDeadband() {
+        var gate = EdgeStepGate()
+        #expect(gate.add(0.01, minimumStep: 0.002) == 0.01)
+        #expect(gate.add(-0.004, minimumStep: 0.002) == nil)
+        #expect(gate.add(-0.007, minimumStep: 0.002) == -0.011)
+        // After the reversal lands, small same-direction steps flow again.
+        #expect(gate.add(-0.001, minimumStep: 0.002) == nil)
+        #expect(gate.add(-0.001, minimumStep: 0.002) == -0.002)
     }
 }
 

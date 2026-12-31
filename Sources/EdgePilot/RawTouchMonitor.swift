@@ -42,6 +42,33 @@ enum TrackpadCorner: String, CaseIterable {
     }
 }
 
+/// Accumulates along-edge deltas until one is worth applying. Continuing
+/// in the last emitted direction steps at `minimumStep`, but reversing
+/// direction needs `reversalStep` of travel first: a finger resting
+/// half off the trackpad edge makes the sensed centroid jitter back and
+/// forth by a few thousandths, and without the deadband each jitter
+/// emitted a step, flickering the level (e.g. volume 50% <-> 51%)
+/// while the finger was perfectly still. A genuine reversal crosses
+/// the deadband after ~1% of trackpad travel and then steps normally.
+struct EdgeStepGate {
+    static let reversalStep = 0.01
+
+    private var pending: Double = 0
+    private var lastStepSign: Double = 0
+
+    /// Feeds one frame's movement; returns the step to apply, if any.
+    mutating func add(_ delta: Double, minimumStep: Double) -> Double? {
+        pending += delta
+        let reversing = lastStepSign != 0 && (pending > 0) != (lastStepSign > 0)
+        let threshold = reversing ? max(minimumStep, Self.reversalStep) : minimumStep
+        guard abs(pending) >= threshold else { return nil }
+        let step = pending
+        pending = 0
+        lastStepSign = step > 0 ? 1 : -1
+        return step
+    }
+}
+
 /// Independent adapter for the macOS MultitouchSupport private framework.
 /// The API is undocumented and can change between macOS releases.
 final class RawTouchMonitor {
@@ -116,9 +143,10 @@ final class RawTouchMonitor {
         var travel: Double
         var lastFrameAt: Double
         var lastMoveAt: Double
-        /// Along-edge movement not yet large enough to apply. Very slow
-        /// swipes add up here instead of being dropped frame by frame.
-        var pendingDelta: Double = 0
+        /// Along-edge movement not yet large enough to apply, with reversal
+        /// hysteresis (see EdgeStepGate). Very slow swipes add up here
+        /// instead of being dropped frame by frame.
+        var stepGate = EdgeStepGate()
         /// Smoothed along-edge velocity (fraction/sec), signed.
         var velocity: Double = 0
         var holdFired = false
@@ -612,21 +640,11 @@ final class RawTouchMonitor {
                     active.velocity = active.velocity * 0.6 + (delta / frameInterval) * 0.4
                     active.lastMoveAt = now
                 }
-                active.pendingDelta += delta
+                let step = active.stepGate.add(delta, minimumStep: minimumStep)
                 if active.accepted {
-                    var applied = false
-                    if abs(active.pendingDelta) >= minimumStep {
-                        let step = active.pendingDelta
-                        active.pendingDelta = 0
-                        contacts[identifier] = active
-                        acceptedContacts[identifier] = edge
-                        onDelta?(edge, step)
-                        applied = true
-                    }
-                    if !applied {
-                        contacts[identifier] = active
-                        acceptedContacts[identifier] = edge
-                    }
+                    contacts[identifier] = active
+                    acceptedContacts[identifier] = edge
+                    if let step { onDelta?(edge, step) }
                 } else {
                     // Wait for real movement along the edge before claiming the
                     // contact. Pointer drags that merely start in the edge band
@@ -636,16 +654,9 @@ final class RawTouchMonitor {
                        !typing, !palmContacts.contains(identifier) {
                         active.accepted = true
                         active.lastMoveAt = now
-                        if abs(active.pendingDelta) >= minimumStep {
-                            let step = active.pendingDelta
-                            active.pendingDelta = 0
-                            contacts[identifier] = active
-                            acceptedContacts[identifier] = edge
-                            onDelta?(edge, step)
-                        } else {
-                            contacts[identifier] = active
-                            acceptedContacts[identifier] = edge
-                        }
+                        contacts[identifier] = active
+                        acceptedContacts[identifier] = edge
+                        if let step { onDelta?(edge, step) }
                     } else {
                         contacts[identifier] = active
                     }
