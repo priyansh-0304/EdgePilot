@@ -281,7 +281,7 @@ extension AppDelegate {
         }
     }
 
-    func rebuildWindowForPalette(note: String) {
+    func rebuildWindowForPalette(note: String, retryAttempt: Int = 0) {
         // Activation can arrive (inside the crash-restore prompt) before
         // applicationDidFinishLaunching has built the window; the launch
         // path applies the palette again once the window exists.
@@ -295,6 +295,7 @@ extension AppDelegate {
             isOnActiveSpace: window.isOnActiveSpace,
             isMissionControlPresenting: missionControlPresenting()) else {
             windowPaletteStale = true
+            scheduleDeferredPaletteRetry(attempt: retryAttempt)
             return
         }
         windowPaletteStale = false
@@ -443,6 +444,26 @@ extension AppDelegate {
         }
     }
 
+    /// Retries a deferred palette rebuild until the transition that caused
+    /// the deferral settles. Without this, a palette applied during a
+    /// full-screen exit (Mission Control still presenting / window not yet
+    /// on the active Space) stayed stale indefinitely: activation already
+    /// happened inside the transition, and no later event reliably
+    /// re-applies it. Bounded to ~20 s; the stale flag still applies the
+    /// palette on the next activation/unhide after that.
+    private func scheduleDeferredPaletteRetry(attempt: Int) {
+        guard attempt < 40 else { return }
+        paletteRetryGeneration += 1
+        let token = paletteRetryGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.paletteRetryGeneration == token,
+                  self.pendingPalette != nil || self.windowPaletteStale else { return }
+            self.rebuildWindowForPalette(
+                note: "Wallpaper palette applied after transition settles",
+                retryAttempt: attempt + 1)
+        }
+    }
+
     /// Sampling is allowed on a normal desktop Space, and also on a
     /// non-desktop (fullscreen-type) Space when a live-wallpaper overlay
     /// window is what's showing — there the overlay *is* the picture, so
@@ -539,7 +560,12 @@ extension AppDelegate {
             // first moments blends old and new pictures (verified: a blend
             // seed then stuck via identity gating). When the trigger knows
             // the picture just changed, wait for it to settle and re-sample.
-            if settleConfirm {
+            // Pending post-transition captures (full-screen exit, wake,
+            // unlock) settle-wait too: sampling inside the exit animation
+            // captures a transition frame that can match the current
+            // palette by hue and store the new identity, after which no
+            // trigger ever re-samples the settled desktop.
+            if settleConfirm || afterWake {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 // The guards were checked at entry, but a Space switch or
                 // Mission Control can begin during the wait; sampling
@@ -589,6 +615,17 @@ extension AppDelegate {
                 return
             }
             Log.lifecycle("Wallpaper theme: sampled h \(String(format: "%.2f/%.2f", seed.surfaceHue, seed.accentHue)) for Space \(sampleSpaceID), overlay \(sampleHasFullDisplayOverlay)")
+            // A near-black overlay sample is a screen blackout (cleaning
+            // mode and similar), not a picture to match. Ignore it entirely:
+            // keep the current palette and store nothing, so the theme
+            // never turns black-and-white while the blackout is up. The
+            // watcher's overlay-end transition re-resolves afterwards.
+            if WallpaperRefreshPolicy.isBlackoutOverlaySample(
+                hasFullDisplayOverlay: sampleHasFullDisplayOverlay,
+                luminance: seed.luminance) {
+                Log.lifecycle("Wallpaper theme: ignored near-black overlay sample (possible screen blackout), kept current palette")
+                return
+            }
             // A sample matching the palette already on screen is either
             // the same picture re-sampled or EdgePilot's own window
             // leaking into the capture mid-transition (its colours are
@@ -608,7 +645,11 @@ extension AppDelegate {
                         forgetWallpaperSeed(for: sampleFileIdentity)
                     }
                 }
-                wallpaperSeedBySpace[sampleSpaceID] = current
+                if WallpaperRefreshPolicy.shouldStoreSpaceSeed(
+                    hasFullDisplayOverlay: sampleHasFullDisplayOverlay,
+                    luminance: current.luminance) {
+                    wallpaperSeedBySpace[sampleSpaceID] = current
+                }
                 if afterWake { self.wallpaperWakeState.markCaptureSucceeded() }
                 Log.lifecycle("Wallpaper theme: sample matches current palette, kept")
                 return
@@ -622,7 +663,11 @@ extension AppDelegate {
                     rememberWallpaperSeed(seed, for: sampleFileIdentity)
                 }
             }
-            wallpaperSeedBySpace[sampleSpaceID] = seed
+            if WallpaperRefreshPolicy.shouldStoreSpaceSeed(
+                hasFullDisplayOverlay: sampleHasFullDisplayOverlay,
+                luminance: seed.luminance) {
+                wallpaperSeedBySpace[sampleSpaceID] = seed
+            }
             lastWallpaperSamplePermission = CGPreflightScreenCaptureAccess()
             if afterWake { self.wallpaperWakeState.markCaptureSucceeded() }
             // A failed sample keeps the last generated palette on screen.
@@ -797,6 +842,8 @@ extension AppDelegate {
         // avoids sampling a crossfade blend.
         let spaceChanged = lastWallpaperIdentitySpace != spaceID
         lastWallpaperIdentitySpace = spaceID
+        let overlayEnded = lastOverlayShowing && !overlayShowing
+        lastOverlayShowing = overlayShowing
         if spaceChanged {
             Log.lifecycle("Wallpaper watcher detected Space \(spaceID) change while hidden \(NSApp.isHidden)")
             if !overlayShowing,
@@ -807,6 +854,15 @@ extension AppDelegate {
             } else {
                 refreshWallpaperTheme(force: true)
             }
+            return
+        }
+        if overlayEnded {
+            // A temporary full-display overlay just ended (screen-cleaning
+            // blackout, live wallpaper quit). The desktop identity looks
+            // unchanged and the palette on screen may be the overlay's, so
+            // re-resolve once against the real desktop instead of waiting
+            // for the next picture change that may never re-trigger.
+            refreshWallpaperTheme(force: true)
             return
         }
         let identityMatches = WallpaperTheme.identityMatches(

@@ -69,6 +69,42 @@ struct EdgeStepGate {
     }
 }
 
+/// When a resting edge finger counts as "held still" long enough to fire
+/// the hold (secondary) trigger. Only movement at or above the current
+/// step size resets the stillness timer: a resting finger's sensed
+/// centroid jitters by thousandths every frame, and resetting on any
+/// nonzero delta meant a still finger almost never reached the hold
+/// duration — the trigger felt like a miss. The hold also fires only
+/// while Option is held (the app ignores holds without it anyway), so
+/// pressing Option after the rest has begun fires on a later frame
+/// instead of being consumed by an ignored first fire.
+enum EdgeHoldPolicy {
+    static let holdDuration: Double = 0.6
+
+    static func isSignificantMove(delta: Double, minimumStep: Double) -> Bool {
+        abs(delta) >= minimumStep
+    }
+
+    static func shouldFire(stillDuration: Double, optionHeld: Bool,
+                           alreadyFired: Bool, blocked: Bool) -> Bool {
+        stillDuration >= holdDuration && optionHeld && !alreadyFired && !blocked
+    }
+
+    /// Tap recognition for edge contacts, evaluated on lift. A short tap
+    /// with Option held should fire the secondary like a hold does: on
+    /// left/right edges taps drift along-edge and trip the swipe path,
+    /// but on top/bottom edges they drift perpendicular, trip neither
+    /// path, and used to miss. Longer touches belong to the hold path;
+    /// real along-edge travel belonged to the swipe/momentum paths.
+    static let tapMaxTravel: Double = 0.02
+
+    static func shouldFireTap(duration: Double, travel: Double, optionHeld: Bool,
+                              alreadyFired: Bool, blocked: Bool) -> Bool {
+        duration < holdDuration && travel < tapMaxTravel
+            && optionHeld && !alreadyFired && !blocked
+    }
+}
+
 /// Independent adapter for the macOS MultitouchSupport private framework.
 /// The API is undocumented and can change between macOS releases.
 final class RawTouchMonitor {
@@ -143,6 +179,8 @@ final class RawTouchMonitor {
         var travel: Double
         var lastFrameAt: Double
         var lastMoveAt: Double
+        /// Contact birth (systemUptime), for tap-duration recognition.
+        var bornAt: Double
         /// Along-edge movement not yet large enough to apply, with reversal
         /// hysteresis (see EdgeStepGate). Very slow swipes add up here
         /// instead of being dropped frame by frame.
@@ -169,8 +207,7 @@ final class RawTouchMonitor {
     private static let doubleTapWindow = 0.45
     /// A contact that appears this soon after a keystroke is treated as a palm.
     private static let typingWindow = 1.0
-    /// Accepted contact held still this long fires the hold callback once.
-    private static let holdDuration = 0.6
+    /// (Hold timing lives in EdgeHoldPolicy.)
 
     /// Distance from a trackpad side that counts as its edge band.
     var edgeBand = 0.055
@@ -560,7 +597,8 @@ final class RawTouchMonitor {
                 cancelStroke(key: key)
             }
             if symbolsArmed, !typing, !palmContacts.contains(identifier),
-               classifyCorner(x: x, y: y) == nil, classify(x: x, y: y) == nil {
+               classifyCorner(x: x, y: y) == nil, classify(x: x, y: y) == nil,
+               SymbolInterior.contains(x: x, y: y, edgeBand: edgeBand) {
                 strokeByDevice[key] = ActiveStroke(
                     identifier: identifier,
                     accumulator: StrokeAccumulator(start: SymbolPoint(x: x, y: y)))
@@ -606,8 +644,13 @@ final class RawTouchMonitor {
                 if var active = contacts[identifier],
                    withinExpandedBand(edge: active.edge, x: x, y: y) {
                     active.lastAlong = alongCoordinate(for: active.edge, x: x, y: y)
-                    if !active.holdFired, !typing, !palmContacts.contains(identifier),
-                       now - active.lastMoveAt >= Self.holdDuration {
+                    let driftOptionHeld = CGEventSource.flagsState(.combinedSessionState)
+                        .contains(.maskAlternate)
+                    if EdgeHoldPolicy.shouldFire(
+                        stillDuration: now - active.lastMoveAt,
+                        optionHeld: driftOptionHeld,
+                        alreadyFired: active.holdFired,
+                        blocked: typing || palmContacts.contains(identifier)) {
                         active.holdFired = true
                         contacts[identifier] = active
                         onEdgeHold?(active.edge)
@@ -634,10 +677,14 @@ final class RawTouchMonitor {
                     .contains(.maskAlternate)
                 let claimTravel = optionHeld ? 0.002 : activationTravel
                 let minimumStep = optionHeld ? 0.001 : 0.002
-                // Any real movement keeps the hold timer alive, however slow.
-                // Otherwise a creeping finger looks still and fires hold.
+                // Movement at or above one step keeps the hold timer alive,
+                // however slow. Otherwise a creeping finger looks still and
+                // fires hold. Sub-step centroid jitter from a resting
+                // finger must not reset it (see EdgeHoldPolicy).
                 if delta != 0 {
                     active.velocity = active.velocity * 0.6 + (delta / frameInterval) * 0.4
+                }
+                if EdgeHoldPolicy.isSignificantMove(delta: delta, minimumStep: minimumStep) {
                     active.lastMoveAt = now
                 }
                 let step = active.stepGate.add(delta, minimumStep: minimumStep)
@@ -663,9 +710,14 @@ final class RawTouchMonitor {
                 }
                 // Hold works for a light, still finger too: the app only acts
                 // on it when Option (and any activation key) is down, so a
-                // resting finger without those stays silent.
-                if !active.holdFired, !typing, !palmContacts.contains(identifier),
-                   now - active.lastMoveAt >= Self.holdDuration {
+                // resting finger without those stays silent. The monitor
+                // likewise only fires (and latches) while Option is held,
+                // so pressing Option mid-rest still triggers the hold.
+                if EdgeHoldPolicy.shouldFire(
+                    stillDuration: now - active.lastMoveAt,
+                    optionHeld: optionHeld,
+                    alreadyFired: active.holdFired,
+                    blocked: typing || palmContacts.contains(identifier)) {
                     active.holdFired = true
                     contacts[identifier] = active
                     onEdgeHold?(edge)
@@ -675,7 +727,8 @@ final class RawTouchMonitor {
                 // Movement is required before the contact counts.
                 contacts[identifier] = ActiveContact(edge: edge, lastAlong: along,
                                                      accepted: false, travel: 0,
-                                                     lastFrameAt: now, lastMoveAt: now)
+                                                     lastFrameAt: now, lastMoveAt: now,
+                                                     bornAt: now)
             }
         }
 
@@ -693,6 +746,23 @@ final class RawTouchMonitor {
         // the app can run momentum after a flick.
         let liftedVelocities: [(String, Double)] = acceptedContacts.compactMap { identifier, edge in
             present.contains(identifier) ? nil : (edge, contacts[identifier]?.velocity ?? 0)
+        }
+
+        // A short tap that stayed in the edge band fires the hold callback
+        // on lift (see EdgeHoldPolicy.shouldFireTap). Fired before the
+        // lift callbacks below so the app's secondary latch suppresses
+        // momentum for the same touch.
+        let tapOptionHeld = CGEventSource.flagsState(.combinedSessionState)
+            .contains(.maskAlternate)
+        for (identifier, contact) in contacts where !present.contains(identifier) {
+            if EdgeHoldPolicy.shouldFireTap(
+                duration: now - contact.bornAt,
+                travel: contact.travel,
+                optionHeld: tapOptionHeld,
+                alreadyFired: contact.holdFired,
+                blocked: typing || palmContacts.contains(identifier)) {
+                onEdgeHold?(contact.edge)
+            }
         }
 
         palmContacts = palmContacts.intersection(present)

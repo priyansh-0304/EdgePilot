@@ -333,6 +333,17 @@ struct EdgePilotTests {
             force: true, afterWake: false, spaceAllowsSampling: true))
     }
 
+    @Test func signedSeekTextFormatsCumulativeSeek() {
+        // Unknown-duration scrub HUD shows seconds actually seeked this
+        // swipe, signed, instead of a fake progress bar.
+        #expect(MediaActions.signedSeekText(0) == "+0:00")
+        #expect(MediaActions.signedSeekText(45) == "+0:45")
+        #expect(MediaActions.signedSeekText(75) == "+1:15")
+        #expect(MediaActions.signedSeekText(-20) == "-0:20")
+        #expect(MediaActions.signedSeekText(-95) == "-1:35")
+        #expect(MediaActions.signedSeekText(3605) == "+60:05")
+    }
+
     @Test func mediaScrubPreviewMovesProportionallyAndBatchesSeeks() {
         var preview = MediaScrubPreview()
         // No cached position: starts mid-track. A cached position seeds the
@@ -407,6 +418,38 @@ struct EdgePilotTests {
         // safe to replay without capturing.
         #expect(WallpaperRefreshPolicy.shouldReuseSharedCachedSeed(
             matchesCurrentPalette: false))
+    }
+
+    @Test func nearBlackOverlaySampleIsNotStoredAsSpaceSeed() {
+        // A screen-cleaning blackout is a full-display overlay whose sample
+        // is near-black grey. Storing it as this Space's seed for the
+        // (unchanged) desktop identity replays black forever after the
+        // overlay ends, because identity checks never re-trigger.
+        #expect(!WallpaperRefreshPolicy.shouldStoreSpaceSeed(
+            hasFullDisplayOverlay: true, luminance: 0.0))
+        #expect(!WallpaperRefreshPolicy.shouldStoreSpaceSeed(
+            hasFullDisplayOverlay: true, luminance: 0.05))
+        // Genuine live-wallpaper frames still store.
+        #expect(WallpaperRefreshPolicy.shouldStoreSpaceSeed(
+            hasFullDisplayOverlay: true, luminance: 0.4))
+        // Ordinary desktop samples always store, however dark the picture.
+        #expect(WallpaperRefreshPolicy.shouldStoreSpaceSeed(
+            hasFullDisplayOverlay: false, luminance: 0.0))
+    }
+
+    @Test func nearBlackOverlaySampleIsIgnoredEntirely() {
+        // Screen-cleaning blackouts and similar full-display black overlays
+        // must not change the theme at all while they are up — not merely
+        // avoid being stored for later.
+        #expect(WallpaperRefreshPolicy.isBlackoutOverlaySample(
+            hasFullDisplayOverlay: true, luminance: 0.0))
+        #expect(WallpaperRefreshPolicy.isBlackoutOverlaySample(
+            hasFullDisplayOverlay: true, luminance: 0.05))
+        #expect(!WallpaperRefreshPolicy.isBlackoutOverlaySample(
+            hasFullDisplayOverlay: true, luminance: 0.4))
+        // A genuinely near-black desktop picture (no overlay) still applies.
+        #expect(!WallpaperRefreshPolicy.isBlackoutOverlaySample(
+            hasFullDisplayOverlay: false, luminance: 0.0))
     }
 
     @Test @MainActor func deferredPaletteApplyDoesNotMutateInkUntilRebuild() {
@@ -495,6 +538,26 @@ struct EdgePilotTests {
         // External displays have no blackout cover; keep their requested level.
         #expect(DisplayBrightness.hardwareLevel(for: 0.005, builtin: false) == 0.005)
         #expect(DisplayBrightness.hardwareLevel(for: 1.5, builtin: false) == 1)
+        // At/above the engage level the written level is exact, cover or not.
+        #expect(DisplayBrightness.hardwareLevel(for: 0.015, builtin: true) == 0.015)
+    }
+
+    @Test func blackoutCoverReleasesAtEngageLevel() {
+        // Single 1% threshold for engage and release: rising shows the
+        // screen at 1% (no blank band). Tremor-proofing lives in the
+        // cover's debounced engagement (BrightnessBlackout), not here.
+        #expect(DisplayBrightness.shouldBlackout(for: 0.0, currentlyActive: false))
+        #expect(DisplayBrightness.shouldBlackout(for: 0.009, currentlyActive: false))
+        #expect(!DisplayBrightness.shouldBlackout(for: 0.015, currentlyActive: false))
+        #expect(!DisplayBrightness.shouldBlackout(for: 0.015, currentlyActive: true))
+        #expect(!DisplayBrightness.shouldBlackout(for: 0.02, currentlyActive: true))
+        #expect(!DisplayBrightness.shouldBlackout(for: 0.5, currentlyActive: true))
+        // While the cover is up, sub-threshold reads do not replace the
+        // desired level; a read at/past the threshold releases and adopts.
+        #expect(DisplayBrightness.adoptedBrightness(existing: 0.004, live: 0.005,
+                                                     builtin: true, blackoutActive: true) == nil)
+        #expect(DisplayBrightness.adoptedBrightness(existing: 0.004, live: 0.015,
+                                                     builtin: true, blackoutActive: true) == 0.015)
     }
 
     @Test func hardwareRefreshGuardsBuiltinAndExternalReads() {
@@ -514,6 +577,13 @@ struct EdgePilotTests {
             currentVersion: 4, readingVersion: 4, screenLocked: false, displayAsleep: false))
         #expect(!HardwareRefreshPolicy.shouldAdoptExternalReading(
             currentVersion: 5, readingVersion: 4, screenLocked: false, displayAsleep: false))
+        // Poll readbacks are adopted only once EdgePilot's own recent
+        // writes have aged out: with auto-brightness off, CoreBrightness
+        // snaps sub-1/16 setpoints to 0.0625 within ~0.1-0.6 s, and
+        // adopting that snap mid-gesture pulled the seed back to 6%.
+        #expect(!HardwareRefreshPolicy.shouldAdoptPollReading(secondsSinceOwnWrite: 0.15))
+        #expect(!HardwareRefreshPolicy.shouldAdoptPollReading(secondsSinceOwnWrite: 1.9))
+        #expect(HardwareRefreshPolicy.shouldAdoptPollReading(secondsSinceOwnWrite: 2.0))
         #expect(!HardwareRefreshPolicy.shouldAdoptExternalReading(
             currentVersion: 4, readingVersion: 4, screenLocked: true, displayAsleep: false))
         #expect(!HardwareRefreshPolicy.shouldAdoptExternalReading(
@@ -1173,6 +1243,159 @@ struct SymbolTests {
         #expect(SymbolStep.adjusted(0, increase: false) == 0)
         #expect(SymbolStep.percentText(0.6) == "60%")
         #expect(SymbolStep.percentText(1.2) == "100%")
+        // Per-symbol step sizes use the same clamp/snap rules.
+        #expect(SymbolStep.adjusted(0.5, increase: true, step: 0.2) == 0.7)
+        #expect(SymbolStep.adjusted(0.1, increase: false, step: 0.2) == 0)
+    }
+
+    @Test func perSymbolStepDefaultsAndDecodesLegacySymbols() throws {
+        // Symbols saved before stepPercent existed decode at the 10% default.
+        let legacy = SavedSymbol(name: "Vol", action: .volumeUp,
+                                 samples: [zShape, zShape, zShape])
+        #expect(legacy.effectiveStep == 0.10)
+        #expect(legacy.actionLabel == "Volume Up · +10%")
+
+        let custom = SavedSymbol(name: "Vol20", action: .volumeUp, stepPercent: 0.20,
+                                 samples: [zShape, zShape, zShape])
+        #expect(custom.effectiveStep == 0.20)
+        #expect(custom.actionLabel == "Volume Up · +20%")
+        let decoded = try JSONDecoder().decode(
+            SavedSymbol.self, from: JSONEncoder().encode(custom))
+        #expect(decoded.effectiveStep == 0.20)
+
+        let down = SavedSymbol(name: "Dim", action: .brightnessDown, stepPercent: 0.05,
+                               samples: [zShape, zShape, zShape])
+        #expect(down.actionLabel == "Brightness Down · -5%")
+    }
+
+    @Test func openURLActionLabelAndPayloadRules() {
+        let page = SavedSymbol(name: "Docs", action: .openURL,
+                               actionText: "https://example.com/guide",
+                               samples: [zShape, zShape, zShape])
+        #expect(page.actionLabel == "Open URL · example.com/guide")
+        #expect(SymbolActionKind.openURL.needsText)
+        #expect(!SymbolActionKind.openURL.needsAppPath)
+        #expect(SymbolActionKind.openURL.group == .text)
+    }
+
+    @Test func regularizerSimplifiesShapesWhileKeepingEndpoints() {
+        // Dense points along a Z: simplification keeps only its corners.
+        func dense(_ corners: [(Double, Double)], step: Double = 0.05) -> [SymbolPoint] {
+            var points: [SymbolPoint] = []
+            for index in 1..<corners.count {
+                let a = corners[index - 1]
+                let b = corners[index]
+                let length = hypot(b.0 - a.0, b.1 - a.1)
+                let steps = max(1, Int(length / step))
+                for s in 0..<steps {
+                    let t = Double(s) / Double(steps)
+                    points.append(SymbolPoint(x: a.0 + (b.0 - a.0) * t,
+                                              y: a.1 + (b.1 - a.1) * t))
+                }
+            }
+            points.append(SymbolPoint(x: corners[corners.count - 1].0,
+                                      y: corners[corners.count - 1].1))
+            return points
+        }
+        let zed = dense([(0.1, 0.9), (0.9, 0.9), (0.1, 0.1), (0.9, 0.1)])
+        let simplified = StrokeRegularizer.simplified(zed, tolerance: 0.02)
+        #expect(simplified.count <= 6)
+        #expect(simplified.first == zed.first)
+        #expect(simplified.last == zed.last)
+
+        // Closed triangle: corners survive, wobble points do not.
+        let triangle = dense([(0.5, 0.9), (0.9, 0.1), (0.1, 0.1), (0.5, 0.9)])
+        let triSimplified = StrokeRegularizer.simplified(triangle, tolerance: 0.02)
+        #expect(triSimplified.count <= 6)
+
+        // Few-corner shapes stay straight (no Chaikin bowing/blunting):
+        // regularized output is the simplified polyline itself.
+        let regularized = StrokeRegularizer.regularized(zed)
+        #expect(regularized == simplified)
+        #expect(regularized.first == zed.first)
+        #expect(regularized.last == zed.last)
+
+        // Many-point curves (circle) get smoothed, not left polygonal.
+        var circle: [SymbolPoint] = []
+        for step in 0...64 {
+            let angle = Double(step) / 64 * 2 * Double.pi
+            circle.append(SymbolPoint(x: 0.5 + cos(angle) * 0.3,
+                                      y: 0.5 + sin(angle) * 0.3))
+        }
+        let circleSimplified = StrokeRegularizer.simplified(circle, tolerance: 0.02 * 0.6)
+        let circleRegularized = StrokeRegularizer.regularized(circle)
+        #expect(circleSimplified.count > 6)
+        #expect(circleRegularized.count > circleSimplified.count)
+
+        // Closed-loop seam: smoothing wraps around, so no point (least of
+        // all where the finger lifted, at the bottom) cusps inward — all
+        // points stay at roughly the same radius from the centre.
+        let radii = circleRegularized.map { hypot($0.x - 0.5, $0.y - 0.5) }
+        guard let minRadius = radii.min(), let maxRadius = radii.max() else {
+            Issue.record("regularized circle has no points")
+            return
+        }
+        #expect(maxRadius / minRadius < 1.08)
+    }
+
+    @Test func presetShapesGenerateValidDistinctSamples() {
+        #expect(SymbolPresets.all.count == 8)
+        for preset in SymbolPresets.all {
+            #expect(preset.samples.count == 3)
+            for sample in preset.samples {
+                #expect(StrokeRecognizer.prepare(sample.points) != nil)
+            }
+        }
+        // Presets are mutually distinct under the training rule.
+        var accumulated: [SavedSymbol] = []
+        for preset in SymbolPresets.all {
+            #expect(SymbolPresets.tooSimilarName(samples: preset.samples,
+                                                  existing: accumulated) == nil)
+            accumulated.append(SavedSymbol(name: preset.title, action: .undo,
+                                           samples: preset.samples))
+        }
+        // A hand-drawn copy of the circle is caught as too similar.
+        let circle = SymbolPresets.all[0]
+        #expect(SymbolPresets.tooSimilarName(samples: circle.samples,
+                                             existing: accumulated) == "Circle")
+    }
+
+    @Test func presetCircleMatchesEitherDrawingDirection() {
+        let circle = SymbolPresets.all.first { $0.title == "Circle" }!
+        // Physical proportions mapped into raw trackpad coordinates: a
+        // round circle is narrower in x than in y (pad is ~1.52x wider
+        // than tall), so it must not render as an oval after correction.
+        let points = circle.samples[0].points
+        let width = (points.map(\.x).max() ?? 0) - (points.map(\.x).min() ?? 0)
+        let height = (points.map(\.y).max() ?? 0) - (points.map(\.y).min() ?? 0)
+        #expect(width < height * 0.75)
+        let saved = SavedSymbol(name: "Circle", action: .undo, samples: circle.samples)
+        for sample in circle.samples {
+            guard case .matched = StrokeRecognizer.recognize(sample, symbols: [saved]) else {
+                Issue.record("preset circle sample should match itself")
+                return
+            }
+        }
+    }
+
+    @Test func symbolStrokesMustStartWellInsideThePad() {
+        // Just inside the 5.5% edge band is where mis-aimed edge swipes land.
+        #expect(!SymbolInterior.contains(x: 0.08, y: 0.5, edgeBand: 0.055))
+        #expect(!SymbolInterior.contains(x: 0.5, y: 0.92, edgeBand: 0.055))
+        #expect(SymbolInterior.contains(x: 0.2, y: 0.5, edgeBand: 0.055))
+        #expect(SymbolInterior.contains(x: 0.5, y: 0.5, edgeBand: 0.055))
+        // A wider user edge band widens the exclusion zone with it.
+        #expect(!SymbolInterior.contains(x: 0.12, y: 0.5, edgeBand: 0.10))
+    }
+
+    @Test func nearlyStraightStrokesAreDetected() {
+        let line = SymbolStroke(points: [
+            SymbolPoint(x: 0.2, y: 0.5), SymbolPoint(x: 0.5, y: 0.51), SymbolPoint(x: 0.8, y: 0.5)])
+        #expect(line.isNearlyStraight)
+        #expect(!zShape.isNearlyStraight)
+        let tinyLine = SymbolStroke(points: [
+            SymbolPoint(x: 0.5, y: 0.5), SymbolPoint(x: 0.53, y: 0.5)])
+        #expect(!tinyLine.isNearlyStraight)
     }
 
     @Test func capturePolicyGating() {
@@ -1381,6 +1604,64 @@ struct EdgeStepGateTests {
     }
 }
 
+@Suite("Edge hold policy")
+struct EdgeHoldPolicyTests {
+    @Test func restingJitterBelowStepIsNotSignificantMovement() {
+        // A held-still finger's centroid jitters by thousandths; that must
+        // not keep resetting the hold timer (the old any-nonzero-delta rule
+        // made a resting finger almost never reach 0.6 s of stillness).
+        #expect(!EdgeHoldPolicy.isSignificantMove(delta: 0.0005, minimumStep: 0.001))
+        #expect(!EdgeHoldPolicy.isSignificantMove(delta: -0.0009, minimumStep: 0.001))
+        #expect(EdgeHoldPolicy.isSignificantMove(delta: 0.001, minimumStep: 0.001))
+        #expect(EdgeHoldPolicy.isSignificantMove(delta: -0.005, minimumStep: 0.002))
+    }
+
+    @Test func holdFiresOnlyWithOptionHeldAndNotYetFired() {
+        #expect(EdgeHoldPolicy.shouldFire(stillDuration: 0.6, optionHeld: true,
+                                          alreadyFired: false, blocked: false))
+        #expect(!EdgeHoldPolicy.shouldFire(stillDuration: 0.59, optionHeld: true,
+                                           alreadyFired: false, blocked: false))
+        // Option pressed after the rest has begun must still fire on a
+        // later frame instead of being consumed by an ignored first fire.
+        #expect(!EdgeHoldPolicy.shouldFire(stillDuration: 2.0, optionHeld: false,
+                                           alreadyFired: false, blocked: false))
+        #expect(!EdgeHoldPolicy.shouldFire(stillDuration: 2.0, optionHeld: true,
+                                           alreadyFired: true, blocked: false))
+        #expect(!EdgeHoldPolicy.shouldFire(stillDuration: 2.0, optionHeld: true,
+                                           alreadyFired: false, blocked: true))
+    }
+
+    @Test func shortTapInEdgeBandFiresLikeHold() {
+        // A short tap with fn+Option should fire the secondary just like a
+        // hold does: left/right taps drift along-edge and trip the swipe
+        // path, but top/bottom taps drift perpendicular and trip neither
+        // path — they must be recognised on lift instead.
+        #expect(EdgeHoldPolicy.shouldFireTap(duration: 0.15, travel: 0.001,
+                                             optionHeld: true, alreadyFired: false,
+                                             blocked: false))
+        #expect(EdgeHoldPolicy.shouldFireTap(duration: 0.45, travel: 0.0,
+                                             optionHeld: true, alreadyFired: false,
+                                             blocked: false))
+        // Too long is a hold's job (or a swipe), not a tap.
+        #expect(!EdgeHoldPolicy.shouldFireTap(duration: 0.7, travel: 0.0,
+                                              optionHeld: true, alreadyFired: false,
+                                              blocked: false))
+        // Real along-edge travel belonged to the swipe path / momentum.
+        #expect(!EdgeHoldPolicy.shouldFireTap(duration: 0.15, travel: 0.03,
+                                              optionHeld: true, alreadyFired: false,
+                                              blocked: false))
+        #expect(!EdgeHoldPolicy.shouldFireTap(duration: 0.15, travel: 0.0,
+                                              optionHeld: false, alreadyFired: false,
+                                              blocked: false))
+        #expect(!EdgeHoldPolicy.shouldFireTap(duration: 0.15, travel: 0.0,
+                                              optionHeld: true, alreadyFired: true,
+                                              blocked: false))
+        #expect(!EdgeHoldPolicy.shouldFireTap(duration: 0.15, travel: 0.0,
+                                              optionHeld: true, alreadyFired: false,
+                                              blocked: true))
+    }
+}
+
 @Suite("Stroke accumulator")
 struct StrokeAccumulatorTests {
     @Test func staysUnclaimedForTapAndClaimsOnceOnTravel() {
@@ -1446,6 +1727,11 @@ struct LockScreenPolicyTests {
                     "\(secondary) lock-screen allowance")
         }
         for edge in EdgeAction.allCases {
+            // Continuous actions stay off while locked: writes are
+            // accepted by the system, but no HUD can be formed over the
+            // lock screen, so there is no visual feedback (probe
+            // 2027-01-02, corrected reading). Volume was briefly enabled
+            // on a misread probe result and reverted at user's direction.
             #expect(!LockScreenPolicy.allows(edge: edge), "\(edge) should be blocked while locked")
         }
     }

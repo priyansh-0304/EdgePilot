@@ -24,6 +24,26 @@ enum WallpaperRefreshPolicy {
         afterWake || hasFullDisplayOverlay
     }
 
+    /// Whether a sample may be stored as its Space's seed. A full-display
+    /// overlay sample that is near-black is a temporary blackout (e.g. a
+    /// screen-cleaning mode), not the live wallpaper it replaces: storing
+    /// it under the unchanged desktop identity replays the blackout
+    /// palette forever once the overlay ends, because identity checks see
+    /// no change to re-trigger on. Genuine overlay frames still store, as
+    /// do ordinary desktop samples however dark the picture itself is.
+    static func shouldStoreSpaceSeed(hasFullDisplayOverlay: Bool, luminance: Double) -> Bool {
+        !hasFullDisplayOverlay || luminance >= 0.08
+    }
+
+    /// A near-black sample taken through a full-display overlay is a
+    /// blackout (screen-cleaning mode and similar), not a picture to match:
+    /// ignore it entirely — no apply, no store — so the theme simply stays
+    /// put while the blackout is up. Ordinary near-black desktop pictures
+    /// (no overlay) still apply normally.
+    static func isBlackoutOverlaySample(hasFullDisplayOverlay: Bool, luminance: Double) -> Bool {
+        hasFullDisplayOverlay && luminance < 0.08
+    }
+
     /// A shared-cache seed that already matches the palette on screen proves
     /// nothing about the current picture: legacy entries written by the
     /// match-discard path map the old seed onto a new identity, and replaying

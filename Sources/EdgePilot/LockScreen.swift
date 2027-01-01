@@ -12,9 +12,16 @@ enum LockScreenState {
 }
 
 /// While the lock screen is up, only media transport and the silent
-/// mute/unmute corner stay available. HUD panels cannot appear over the lock
-/// screen, so continuous volume and brightness gestures are disabled there
-/// rather than changing without visible feedback.
+/// mute/unmute corner stay available. A probe (2027-01-02) showed raw
+/// contacts are delivered while locked, CoreAudio volume and
+/// DisplayServices brightness writes are accepted, and MediaRemote
+/// commands work — but no HUD panel can be formed over the lock screen
+/// (a fully-locked .screenSaver panel was invisible, and EdgePilot's own
+/// .statusBar HUD does not appear there either; an early .statusBar
+/// sighting was a panel displayed mostly before the lock took effect).
+/// Continuous gestures therefore stay disabled while locked rather than
+/// changing levels with no visual feedback; brightness additionally does
+/// not visibly change the panel while locked (loginwindow holds it).
 enum LockScreenPolicy {
     /// The 0% blackout cover cannot appear over the lock screen, so brightness
     /// is kept at or above the quietest visible level while locked.
