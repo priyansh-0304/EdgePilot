@@ -157,7 +157,20 @@ enum DisplayBrightness {
     /// seconds later, so the hardware gets true 0 in the blackout zone.
     static func hardwareLevel(for level: Double, builtin: Bool) -> Double {
         let clamped = min(1, max(0, level))
-        return builtin && clamped < 0.01 ? 0 : clamped
+        return builtin && clamped < blackoutEngageLevel ? 0 : clamped
+    }
+
+    /// Blackout-cover thresholds. Engage and release share 1% so rising
+    /// shows the screen at 1% with no blank band; tremor-proofing is the
+    /// cover's debounced engagement (BrightnessBlackout), not a level
+    /// band — a 2% release hid the 1% landing and appeared to jump
+    /// straight to 2-3% under finger momentum.
+    static let blackoutEngageLevel = 0.01
+    static let blackoutReleaseLevel = 0.01
+
+    static func shouldBlackout(for level: Double, currentlyActive: Bool) -> Bool {
+        level < blackoutEngageLevel
+            || (currentlyActive && level < blackoutReleaseLevel)
     }
 
     /// Decides whether a live hardware read should replace the cached desired
@@ -168,8 +181,9 @@ enum DisplayBrightness {
                                   builtin: Bool, blackoutActive: Bool) -> Double? {
         guard live.isFinite else { return nil }
         let clamped = min(1, max(0, live))
-        if builtin, blackoutActive, clamped < 0.01 { return nil }
-        if builtin, let existing, existing > 0, existing < 0.01, clamped < 0.01 {
+        if builtin, blackoutActive, clamped < blackoutReleaseLevel { return nil }
+        if builtin, let existing, existing > 0, existing < blackoutReleaseLevel,
+           clamped < blackoutReleaseLevel {
             return nil
         }
         if let existing, abs(clamped - existing) <= 0.001 { return nil }

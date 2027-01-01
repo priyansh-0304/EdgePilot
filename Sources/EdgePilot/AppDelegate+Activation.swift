@@ -126,6 +126,8 @@ extension AppDelegate {
         secondaryFiredEdges.removeAll()
         discreteFiredEdges.removeAll()
         undoRedoTrackers.removeAll()
+        mediaScrubSeekedSeconds = nil
+        mediaScrubSessionActive = false
         edgeVelocities.removeAll()
         edgeLastDeltaAt.removeAll()
         for edge in Edge.allCases { cancelMomentum(edge) }
@@ -171,6 +173,9 @@ extension AppDelegate {
            !SymbolCapturePolicy.allowsTrainingCapture(activationMode: activationGate.mode) {
             cancelSymbolCapture()
             if selectedPage == "Symbols" { showSymbolsPage() }
+        } else if symbolPresetPickerActive, selectedPage == "Symbols" {
+            // Draw-your-own availability follows the activation mode.
+            showSymbolsPage()
         }
         refreshSymbolArming()
     }

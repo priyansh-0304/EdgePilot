@@ -18,6 +18,18 @@ enum HardwareRefreshPolicy {
                                            screenLocked: Bool, displayAsleep: Bool) -> Bool {
         currentVersion == readingVersion && !screenLocked && !displayAsleep
     }
+
+    /// Poll ("hardware keys") readbacks are adopted only once EdgePilot's
+    /// own brightness writes have aged out. With auto-brightness off,
+    /// CoreBrightness snaps sub-1/16 setpoints up to 0.0625 within
+    /// ~0.1-0.6 s of a write (probed live); adopting that snap during or
+    /// just after a lowering gesture pulled the seed back to 6% and made
+    /// the level jump up while the user was lowering it.
+    static let pollAdoptionGrace: TimeInterval = 2.0
+
+    static func shouldAdoptPollReading(secondsSinceOwnWrite: TimeInterval) -> Bool {
+        secondsSinceOwnWrite >= pollAdoptionGrace
+    }
 }
 
 extension AppDelegate {
@@ -105,6 +117,14 @@ extension AppDelegate {
     @discardableResult
     func adoptLiveBrightness(displayID: CGDirectDisplayID, live: Double,
                              reason: String, updateHUD: Bool) -> Bool {
+        // Poll readbacks right after our own writes are snap artifacts
+        // (sub-1/16 setpoints snapped to 0.0625 with auto-brightness off);
+        // adopting them would jump the seed back to 6% mid-lowering.
+        if reason == "hardware keys",
+           !HardwareRefreshPolicy.shouldAdoptPollReading(
+               secondsSinceOwnWrite: Date().timeIntervalSince(lastBrightnessWriteAt)) {
+            return false
+        }
         let builtin = CGDisplayIsBuiltin(displayID) != 0
         let existing = builtin ? currentBrightness : displayLevels[displayID]
         guard let adopted = DisplayBrightness.adoptedBrightness(
@@ -113,7 +133,7 @@ extension AppDelegate {
             builtin: builtin,
             blackoutActive: builtin && brightnessBlackout.isActive) else { return false }
         if builtin {
-            if brightnessBlackout.isActive, adopted >= 0.01 {
+            if brightnessBlackout.isActive, adopted >= DisplayBrightness.blackoutReleaseLevel {
                 brightnessBlackout.dismiss()
             }
             currentBrightness = adopted
@@ -228,13 +248,36 @@ extension AppDelegate {
         hardwareHUDPollTimer = nil
     }
 
+    /// While EdgePilot's own sub-1/16 brightness is on screen, re-write it
+    /// at poll cadence so CoreBrightness cannot snap the setpoint up to
+    /// 0.0625 between gesture writes (auto-brightness off; probed live).
+    /// Returns true when a pin write happened and the poll readback should
+    /// be skipped this tick.
+    @discardableResult
+    func pinSubStepBrightnessIfNeeded() -> Bool {
+        guard !brightnessBlackout.isActive,
+              currentBrightness >= DisplayBrightness.blackoutEngageLevel,
+              currentBrightness < 0.0625,
+              Date().timeIntervalSince(lastBrightnessWriteAt)
+                  < HardwareRefreshPolicy.pollAdoptionGrace,
+              let builtin = DisplayBrightness.activeDisplays().first(where: \.isBuiltin),
+              DisplayBrightness.set(builtin.id,
+                                    DisplayBrightness.hardwareLevel(for: currentBrightness,
+                                                                    builtin: true))
+        else { return false }
+        lastBrightnessWriteAt = Date()
+        return true
+    }
+
     func pollVisibleHardwareHUD() {
         guard hasCompletedLaunch, !screenIsLocked, !practiceModeEnabled,
               !WallpaperTheme.displayIsAsleep(),
               let kind = levelHUD.visibleKind else { return }
         switch kind {
         case .brightness:
-            refreshBuiltinBrightness(reason: "hardware keys", updateHUD: true)
+            if !pinSubStepBrightnessIfNeeded() {
+                refreshBuiltinBrightness(reason: "hardware keys", updateHUD: true)
+            }
         case .keyboard:
             refreshKeyboardFromHardware(reason: "hardware keys", updateHUD: true)
         default:

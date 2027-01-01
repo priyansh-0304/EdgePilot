@@ -39,7 +39,9 @@ extension AppDelegate {
     }
 
     func menuPillButton(title: String, width: CGFloat, action: Selector) -> NSButton {
-        let button = HoverButton(title: title, target: self, action: action)
+        // Two trailing spaces keep a moderate gap before the chevron when
+        // it hugs the title (neither touching nor at the pill's far edge).
+        let button = HoverButton(title: title + "  ", target: self, action: action)
         button.isBordered = false
         button.wantsLayer = true
         button.font = Ink.type(11.5, .semibold)

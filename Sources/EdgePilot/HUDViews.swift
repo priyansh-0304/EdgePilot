@@ -78,6 +78,10 @@ final class LevelHUD {
 
     private static let verticalSize = NSSize(width: 66, height: 220)
     private static let horizontalSize = NSSize(width: 220, height: 66)
+    /// Bar-less card (unknown-duration scrub): icon + text only, so the
+    /// panel shrinks instead of showing a big empty meter.
+    private static let compactVerticalSize = NSSize(width: 66, height: 112)
+    private static let compactHorizontalSize = NSSize(width: 150, height: 66)
 
     func show(symbol: String, value: Double, position: Edge, kind: ContentKind = .other) {
         let normalized = min(1, max(0, value))
@@ -354,10 +358,11 @@ final class LevelHUD {
 
     /// Scrub HUD with the target app's icon in place of the waveform symbol,
     /// so the meter says whose playback is moving (Spotify, Brave, …).
-    func showScrub(valueText: String, fill: Double, position: Edge) {
+    func showScrub(valueText: String, fill: Double, position: Edge, showsBar: Bool = true) {
         present(symbol: "waveform", valueText: valueText,
                 fill: min(1, max(0, fill)), position: position,
-                iconImage: MediaActions.scrubTargetIcon, kind: .media)
+                iconImage: MediaActions.scrubTargetIcon, kind: .media,
+                showsBar: showsBar)
     }
 
     /// Updates the visible scrub card when a delayed position query lands.
@@ -394,7 +399,7 @@ final class LevelHUD {
         confirmationPanel?.contentView?.needsDisplay = true
     }
 
-    private func present(symbol: String, valueText: String, fill normalized: Double, position: Edge, iconImage: NSImage? = nil, kind: ContentKind) {
+    private func present(symbol: String, valueText: String, fill normalized: Double, position: Edge, iconImage: NSImage? = nil, kind: ContentKind, showsBar: Bool = true) {
         let wantsHorizontal = position == .top || position == .bottom
         if panel == nil || horizontal != wantsHorizontal {
             build(horizontal: wantsHorizontal)
@@ -441,6 +446,17 @@ final class LevelHUD {
         }
         constraint.isActive = true
         fillConstraint = constraint
+        // Unknown-duration scrub hides the track entirely: an empty bar
+        // still reads as a progress bar with missing data.
+        trackView?.isHidden = !showsBar
+        fillView.isHidden = !showsBar
+
+        let targetSize = showsBar
+            ? (wantsHorizontal ? Self.horizontalSize : Self.verticalSize)
+            : (wantsHorizontal ? Self.compactHorizontalSize : Self.compactVerticalSize)
+        if panel.frame.size != targetSize {
+            panel.setFrame(NSRect(origin: panel.frame.origin, size: targetSize), display: true)
+        }
 
         // The meter follows the edge it came from: sides sit at the vertical
         // centre of their screen edge, top and bottom sit at the horizontal
@@ -660,13 +676,21 @@ final class LevelHUD {
 @MainActor
 final class BrightnessBlackout {
     private var windows: [NSWindow] = []
+    private var pendingShow: DispatchWorkItem?
     private var keyMonitor: Any?
     private var localKeyMonitor: Any?
     private var poll: Timer?
     private var builtinDisplayIDs: [CGDirectDisplayID] = []
     private var cursorObservers: [NSObjectProtocol] = []
 
-    var isActive: Bool { !windows.isEmpty }
+    /// Engagement is debounced: the cover only appears after the level
+    /// stays below the engage threshold for this long. A finger hovering
+    /// at the bottom trembles across 1% repeatedly; engaging instantly
+    /// toggled the cover (true black <-> panel floor) on every crossing.
+    /// Release is immediate, so rising shows the screen at 1% again.
+    private static let engageDelay: TimeInterval = 0.3
+
+    var isActive: Bool { !windows.isEmpty || pendingShow != nil }
     /// Called after the hardware brightness rises past the blackout floor
     /// and the cover is dismissed, so cached levels/chips can adopt it.
     var onHardwareLifted: ((CGDirectDisplayID, Double) -> Void)?
@@ -717,10 +741,27 @@ final class BrightnessBlackout {
     }
 
     func setActive(_ active: Bool) {
-        if active { show() } else { dismiss() }
+        if active { scheduleShow() } else { dismiss() }
+    }
+
+    private func scheduleShow() {
+        guard windows.isEmpty, pendingShow == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingShow = nil
+            self.show()
+        }
+        pendingShow = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.engageDelay, execute: work)
+    }
+
+    private func cancelPendingShow() {
+        pendingShow?.cancel()
+        pendingShow = nil
     }
 
     func dismiss() {
+        cancelPendingShow()
         poll?.invalidate()
         poll = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -788,7 +829,8 @@ final class BrightnessBlackout {
             Task { @MainActor in
                 guard let self else { return }
                 let lifted = self.builtinDisplayIDs.compactMap { id -> (CGDirectDisplayID, Double)? in
-                    guard let level = DisplayBrightness.builtinLevel(id), level >= 0.01 else { return nil }
+                    guard let level = DisplayBrightness.builtinLevel(id),
+                          level >= Float(DisplayBrightness.blackoutReleaseLevel) else { return nil }
                     return (id, Double(level))
                 }.first
                 if let lifted {
@@ -1029,6 +1071,11 @@ final class StrokePreviewView: NSView {
     var strokePoints: [SymbolPoint] = [] {
         didSet { needsDisplay = true }
     }
+    /// The other training samples, drawn faintly behind the main stroke so
+    /// a saved-symbol preview shows the set it was taught from.
+    var ghostStrokes: [[SymbolPoint]] = [] {
+        didSet { needsDisplay = true }
+    }
     /// Draw in true trackpad coordinates (0...1 across the view) instead of
     /// normalizing the bounding box to fill it. Used on trackpad-shaped
     /// capture surfaces, where the stroke should sit where it was drawn.
@@ -1038,13 +1085,18 @@ final class StrokePreviewView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    /// Chaikin smoothing for live/raw drawing, kept faithful to the hand.
+    private func smoothed(_ points: [SymbolPoint]) -> [SymbolPoint] {
+        StrokeRegularizer.chaikin(points)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard strokePoints.count > 1 else { return }
         let inset = bounds.insetBy(dx: 8, dy: 8)
         guard inset.width > 0, inset.height > 0 else { return }
         if useRawCoordinates {
             let path = NSBezierPath()
-            for (index, point) in strokePoints.enumerated() {
+            for (index, point) in smoothed(strokePoints).enumerated() {
                 let mapped = NSPoint(x: inset.minX + CGFloat(min(1, max(0, point.x))) * inset.width,
                                      y: inset.minY + CGFloat(min(1, max(0, point.y))) * inset.height)
                 if index == 0 { path.move(to: mapped) } else { path.line(to: mapped) }
@@ -1056,25 +1108,52 @@ final class StrokePreviewView: NSView {
             path.stroke()
             return
         }
-        let xs = strokePoints.map(\.x)
-        let ys = strokePoints.map(\.y)
+        // One shared transform over the main stroke and its ghosts, so the
+        // faint samples sit exactly where they were drawn relative to it.
+        // Normalized trackpad coordinates span a pad ~1.5x wider than tall,
+        // so a physical circle has a taller normalized bounding box and
+        // would render as a vertical oval. Correct x by the pad aspect
+        // first, so shapes appear as they were drawn on the glass.
+        let aspect: Double = 1.52
+        let allPoints = strokePoints + ghostStrokes.flatMap { $0 }
+        let xs = allPoints.map { $0.x * aspect }
+        let ys = allPoints.map(\.y)
         guard let minX = xs.min(), let maxX = xs.max(),
               let minY = ys.min(), let maxY = ys.max() else { return }
-        let scale = max(maxX - minX, maxY - minY, 1e-9)
+        // Fit by a single points-per-unit factor so the shape's own aspect
+        // is preserved inside whatever box it is drawn in. (Scaling x by
+        // the box width and y by its height separately flattened every
+        // shape in wide boxes — the wide-tent triangle.)
+        let correctedWidth = max(maxX - minX, 1e-9)
+        let correctedHeight = max(maxY - minY, 1e-9)
+        let fitScale = min(Double(inset.width) / correctedWidth,
+                           Double(inset.height) / correctedHeight)
         let centerX = (minX + maxX) / 2
         let centerY = (minY + maxY) / 2
-        let path = NSBezierPath()
-        for (index, point) in strokePoints.enumerated() {
-            let x = inset.midX + CGFloat((point.x - centerX) / scale) * inset.width
-            let y = inset.midY + CGFloat((point.y - centerY) / scale) * inset.height
-            if index == 0 { path.move(to: NSPoint(x: x, y: y)) }
-            else { path.line(to: NSPoint(x: x, y: y)) }
+        func path(for points: [SymbolPoint]) -> NSBezierPath {
+            // Saved previews get the adaptive cleanup (simplify, then
+            // straight or smoothed by point count); recognition uses raw.
+            let path = NSBezierPath()
+            for (index, point) in StrokeRegularizer.regularized(points).enumerated() {
+                let x = inset.midX + CGFloat((point.x * aspect - centerX) * fitScale)
+                let y = inset.midY + CGFloat((point.y - centerY) * fitScale)
+                if index == 0 { path.move(to: NSPoint(x: x, y: y)) }
+                else { path.line(to: NSPoint(x: x, y: y)) }
+            }
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            return path
         }
-        path.lineCapStyle = .round
-        path.lineJoinStyle = .round
+        for ghost in ghostStrokes where ghost.count > 1 {
+            Ink.accent.withAlphaComponent(0.28).setStroke()
+            let ghostPath = path(for: ghost)
+            ghostPath.lineWidth = 2
+            ghostPath.stroke()
+        }
         Ink.accent.setStroke()
-        path.lineWidth = 2.5
-        path.stroke()
+        let mainPath = path(for: strokePoints)
+        mainPath.lineWidth = 3
+        mainPath.stroke()
     }
 }
 

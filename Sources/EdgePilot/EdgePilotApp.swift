@@ -161,10 +161,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var symbolCapture: SymbolCaptureState?
     /// Samples of a just-validated capture waiting for name/action config.
     var symbolDraftSamples: [SymbolStroke] = []
-    var symbolDraftRetrainID: UUID?
-    var symbolDraftAction: SymbolActionKind = .undo
+    /// Non-nil while editing an existing symbol's name/action (samples untouched).
+    var symbolDraftEditID: UUID?
+    /// True while the name/action config card is showing (add or edit mode).
+    var symbolConfigActive: Bool {
+        !symbolDraftSamples.isEmpty || symbolDraftEditID != nil
+    }
+    var symbolDraftAction: SymbolActionKind = .volumeUp
+    /// False until the user actually picks an action on the config page;
+    /// the pill then reads "Choose Action…" and Save is blocked.
+    var symbolDraftActionChosen = false
     var symbolDraftText: String?
     var symbolDraftAppPath: String?
+    var symbolDraftStep: Double = SymbolStep.step
+    /// True while the Add chooser (preset shapes + Draw your own) is showing.
+    var symbolPresetPickerActive = false
+    /// Preset shape name to prefill the config name field with, if any.
+    var symbolDraftSuggestedName: String?
+    var symbolPresetNoteLabel: NSTextField?
     var symbolLivePreview: StrokePreviewView?
     var symbolSlotPreviews: [StrokePreviewView] = []
     var symbolCaptureStatusLabel: NSTextField?
@@ -192,8 +206,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     var hardwareRefreshedEdges: Set<Edge> = []
     var hardwareGestureLastAt: [Edge: Date] = [:]
     var mediaScrubPreview = MediaScrubPreview()
+    /// Cumulative signed seconds actually seeked during the current scrub
+    /// swipe, for the unknown-duration HUD readout. Nil until a seek lands
+    /// with a measurable step.
+    var mediaScrubSeekedSeconds: Double?
+    /// True between the first scrub delta of an activation session and
+    /// the activation key's release: while the key stays held, lifting
+    /// and re-touching continues the cumulative seek readout instead of
+    /// starting it anew.
+    var mediaScrubSessionActive = false
     var mediaScrubLastDeltaAt = Date.distantPast
     var hardwareHUDPollTimer: Timer?
+    /// Last time EdgePilot itself wrote built-in brightness; poll
+    /// readbacks arriving sooner than the adoption grace are not adopted
+    /// (see HardwareRefreshPolicy.shouldAdoptPollReading).
+    var lastBrightnessWriteAt = Date.distantPast
     var hasCompletedLaunch = false
     var activationRefreshArmed = false
     var welcomeSeen = false
@@ -247,6 +274,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// static picture, so it can skip the crossfade settle wait that an
     /// in-place picture edit needs.
     var lastWallpaperIdentitySpace: UInt64?
+    /// Full-display overlay presence at the last identity-watcher tick, so
+    /// the tick that sees an overlay end can re-resolve the theme once
+    /// against the real desktop (see checkWallpaperIdentityChanged).
+    var lastOverlayShowing = false
     /// The seed behind `Ink.wallpaper`, kept so a repeated sample does not
     /// rebuild the window for an invisible jitter.
     var lastWallpaperSeed: WallpaperPaletteSeed?
@@ -267,6 +298,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     /// Coalesces rapid palette rebuilds; only the latest owns the crossfade
     /// completion and highlight slide.
     var paletteGeneration = 0
+    /// Token for deferred-palette retry scheduling; scheduling a new retry
+    /// supersedes any pending one.
+    var paletteRetryGeneration = 0
     var paletteSnapshotView: NSImageView?
     /// Previous picker choice waiting for the palette crossfade to finish
     /// before the rebuilt picker slides its highlight across.
@@ -803,7 +837,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
                     wallpapersPerSpace: wallpapersPerSpace,
                     hasFullDisplayOverlay: WallpaperTheme.hasFullDisplayOverlay()),
                    let identity, let seed = WallpaperPaletteSeed.load(),
-                   WallpaperTheme.identityMatches(identity, storedIdentity) {
+                   WallpaperTheme.identityMatches(identity, storedIdentity),
+                   // The saved seed must be the seed cached for this identity:
+                   // a deferred apply stores identity+cache seed before the
+                   // palette commits, leaving load() holding the previous
+                   // picture's seed. Trusting that pair would skip sampling
+                   // and keep the old theme for the new picture.
+                   cachedWallpaperSeed(for: identity)?.matches(seed) ?? true {
                     let spaceID = WallpaperTheme.activeSpaceID()
                     lastSampleFileBySpace[spaceID] = identity
                     wallpaperSeedBySpace[spaceID] = seed

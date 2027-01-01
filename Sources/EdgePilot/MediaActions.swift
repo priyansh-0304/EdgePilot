@@ -71,6 +71,11 @@ enum MediaActions {
     nonisolated(unsafe) private static var queuedTrackRefreshApp: String?
     nonisolated(unsafe) private static var cacheGeneration: UInt64 = 0
 
+    /// Signed seconds actually seeked by the last successful `scrub` call
+    /// (nil when the path taken has no measurable step, e.g. media keys).
+    /// The scrub HUD accumulates this per swipe for its readout.
+    nonisolated(unsafe) static var lastScrubSeconds: Double?
+
     // Same idea for browsers, whose seek slider is read through
     // Accessibility ("10 Minutes 37 Seconds of 26 Minutes 36 Seconds").
     // Arrow-key seeks move YouTube by 5s, which the estimate mirrors until
@@ -185,6 +190,13 @@ enum MediaActions {
         return "\(total / 60):\(String(format: "%02d", total % 60))"
     }
 
+    /// Signed cumulative-seek readout for the unknown-duration scrub HUD
+    /// (e.g. "+1:30" / "-0:45"), so the card shows what the swipe actually
+    /// did instead of a progress bar seeded at an arbitrary mid-track.
+    static func signedSeekText(_ seconds: Double) -> String {
+        Int(abs(seconds).rounded()) == 0 ? "+0:00" : (seconds < 0 ? "-" : "+") + formatTime(abs(seconds))
+    }
+
     static func requestAccess() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
@@ -196,6 +208,7 @@ enum MediaActions {
     /// duration the previous fixed-step mapping is kept.
     @discardableResult
     static func scrub(byFraction delta: Double) -> Double? {
+        lastScrubSeconds = nil
         let forward = delta > 0
         let fraction = abs(delta)
         let sign = forward ? 1.0 : -1.0
@@ -229,6 +242,7 @@ enum MediaActions {
                     guard post(forward ? 124 : 123, to: target.pid) else { return nil }
                 }
                 let appliedSeconds = 5 * Double(presses)
+                lastScrubSeconds = sign * appliedSeconds
                 if browserPID == target.pid, browserDuration > 0 {
                     let base = browserEstimatedPosition ?? projectedBrowserPosition
                     let moved = base + sign * appliedSeconds
@@ -243,6 +257,7 @@ enum MediaActions {
                 let seconds = knownDuration.map { fraction * $0 } ?? fraction / 0.05 * 15
                 let amount = max(1, Int(seconds.rounded()))
                 if scriptScrub(player, amount: amount, forward: forward) {
+                    lastScrubSeconds = sign * Double(amount)
                     return knownDuration.map { sign * Double(amount) / $0 } ?? (sign * fraction)
                 }
                 // Automation was denied; MediaRemote scrub is a no-op on this
@@ -252,10 +267,15 @@ enum MediaActions {
         }
         let steps = min(10, max(1, Int((fraction / 0.05).rounded())))
         var sent = false
+        var sentCount = 0
         for _ in 0..<steps where sendRemote(forward ? forward15 : rewind15) {
             sent = true
+            sentCount += 1
         }
-        if sent { return sign * fraction }
+        if sent {
+            lastScrubSeconds = sign * 15 * Double(sentCount)
+            return sign * fraction
+        }
         if canPostKeys {
             for _ in 0..<steps where postMediaKey(forward ? NX_KEYTYPE_FAST : NX_KEYTYPE_REWIND) {
                 sent = true

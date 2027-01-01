@@ -101,24 +101,36 @@ extension AppDelegate {
         guard !screenIsLocked, !inputSuspendedForBlacklist,
               practiceModeEnabled || inputEnabled else { return }
         lastGestureAt = Date()
-        switch StrokeRecognizer.recognize(stroke, symbols: symbols) {
+        let result = StrokeRecognizer.recognize(stroke, symbols: symbols)
+        // A near-straight stroke that didn't match is almost certainly a
+        // mis-aimed edge/corner swipe, not a symbol attempt: stay silent
+        // instead of flashing "Not recognized". Deliberate drawings
+        // (curved/angled) still get the banner.
+        if stroke.isNearlyStraight {
+            if case .matched = result {
+                // A drawn line matching a trained line symbol still runs.
+            } else {
+                return
+            }
+        }
+        switch result {
         case .matched(let index, _):
             let symbol = symbols[index]
             if practiceModeEnabled {
-                let percent = previewSymbolPercent(symbol.action)
+                let percent = previewSymbolPercent(symbol.action, step: symbol.effectiveStep)
                 showSymbolConfirmation(symbol, percent: percent, practice: true)
                 return
             }
             switch runSymbolAction(symbol.action, text: symbol.actionText,
-                                   appPath: symbol.actionAppPath) {
+                                   appPath: symbol.actionAppPath, step: symbol.effectiveStep) {
             case .success(let percent):
                 lastActionFailure = nil
-                // Success is silent on screen (no drawing, no pill, no
-                // badge); only the sidebar status line records what ran.
-                // Failure banners below still appear.
-                var text = "\(symbol.name) · \(symbol.action.title)"
-                if let percent { text += " · \(SymbolStep.percentText(percent))" }
-                inputStatus?.stringValue = text
+                // Success pill at the bottom as before (no live drawing
+                // while drawing). Dark Mode is the exception: its async
+                // toggle shows its own badge in the same spot.
+                if symbol.action != .darkMode {
+                    showSymbolConfirmation(symbol, percent: percent, practice: false)
+                }
                 hapticGeneric()
             case .failure(let message):
                 reportSymbolFailure(message, symbol: symbol.action.symbol)
@@ -134,21 +146,21 @@ extension AppDelegate {
 
     /// Practice preview for step actions: same 10% maths against the
     /// practice levels, touching no hardware.
-    func previewSymbolPercent(_ action: SymbolActionKind) -> Double? {
+    func previewSymbolPercent(_ action: SymbolActionKind, step: Double) -> Double? {
         switch action {
         case .volumeUp, .volumeDown:
             let level = SymbolStep.adjusted(previewVolume ?? currentVolume,
-                                            increase: action == .volumeUp)
+                                            increase: action == .volumeUp, step: step)
             previewVolume = level
             return level
         case .brightnessUp, .brightnessDown:
             let level = SymbolStep.adjusted(previewBrightness ?? currentBrightness,
-                                            increase: action == .brightnessUp)
+                                            increase: action == .brightnessUp, step: step)
             previewBrightness = level
             return level
         case .keyboardLightUp, .keyboardLightDown:
             let level = SymbolStep.adjusted(previewKeyboard ?? currentKeyboard,
-                                            increase: action == .keyboardLightUp)
+                                            increase: action == .keyboardLightUp, step: step)
             previewKeyboard = level
             return level
         default:
@@ -182,8 +194,9 @@ extension AppDelegate {
     // MARK: Action execution
 
     /// Runs one symbol action against the same persisted/runtime state the
-    /// edge actions use. Success is silent on screen; only failures report.
-    func runSymbolAction(_ action: SymbolActionKind, text: String?, appPath: String?) -> SymbolActionOutcome {
+    /// edge actions use. The caller shows the success pill at `.bottom`.
+    func runSymbolAction(_ action: SymbolActionKind, text: String?, appPath: String?,
+                         step: Double = SymbolStep.step) -> SymbolActionOutcome {
         switch action {
         case .typeText:
             guard let text, !text.isEmpty else { return .failure("Set text for this symbol") }
@@ -195,6 +208,8 @@ extension AppDelegate {
             }
             suppressSyntheticTyping()
             return .success(percent: nil)
+        case .openURL:
+            return runSymbolOpenURL(text: text, browserPath: appPath)
         case .undo, .redo:
             let command: UndoRedoCommand = action == .undo ? .undo : .redo
             guard postKeyCombo(keyCode: command.keyCode, flags: command.flags) else {
@@ -258,7 +273,8 @@ extension AppDelegate {
             return MediaActions.skip(forward: false, lockSafe: false)
                 ? .success(percent: nil) : .failure("Allow Accessibility for track keys")
         case .darkMode:
-            return runSymbolDarkModeToggle()
+            toggleDarkMode(edge: .bottom)
+            return .success(percent: nil)
         case .lockScreen:
             lockScreen()
             return .success(percent: nil)
@@ -291,38 +307,12 @@ extension AppDelegate {
         case .keyboardLightToggle:
             return runSymbolKeyboardToggle()
         case .volumeUp, .volumeDown:
-            return runSymbolVolumeStep(increase: action == .volumeUp)
+            return runSymbolVolumeStep(increase: action == .volumeUp, step: step)
         case .brightnessUp, .brightnessDown:
-            return runSymbolBrightnessStep(increase: action == .brightnessUp)
+            return runSymbolBrightnessStep(increase: action == .brightnessUp, step: step)
         case .keyboardLightUp, .keyboardLightDown:
-            return runSymbolKeyboardStep(increase: action == .keyboardLightUp)
+            return runSymbolKeyboardStep(increase: action == .keyboardLightUp, step: step)
         }
-    }
-
-    /// Silent Dark Mode flip via the defaults fallback (the same write
-    /// `toggleDarkModeFallback` does, synchronously): the async toggle
-    /// shows a badge at the bottom edge, which symbol runs must not do.
-    func runSymbolDarkModeToggle() -> SymbolActionOutcome {
-        let currentlyDark = (CFPreferencesCopyAppValue("AppleInterfaceStyle" as CFString, kCFPreferencesAnyApplication) as? String) == "Dark"
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
-        process.arguments = !currentlyDark
-            ? ["write", "-g", "AppleInterfaceStyle", "Dark"]
-            : ["delete", "-g", "AppleInterfaceStyle"]
-        do {
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else {
-                return .failure("Could not toggle Dark Mode")
-            }
-        } catch {
-            return .failure("Could not toggle Dark Mode")
-        }
-        CFNotificationCenterPostNotification(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            CFNotificationName("AppleInterfaceStyleChangedNotification" as CFString),
-            nil, nil, true)
-        return .success(percent: nil)
     }
 
     /// One-shot ⌘Tab: Command goes down as a `flagsChanged` transition (the
@@ -341,6 +331,29 @@ extension AppDelegate {
         up.post(tap: .cghidEventTap)
         if posted { suppressSyntheticTyping() }
         return posted
+    }
+
+    /// Opens the symbol's URL in the chosen browser, or the default
+    /// browser when none was picked. A bare domain gets an https scheme.
+    func runSymbolOpenURL(text: String?, browserPath: String?) -> SymbolActionOutcome {
+        let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !raw.isEmpty else { return .failure("Set a URL for this symbol") }
+        let withScheme = raw.contains("://") ? raw : "https://" + raw
+        guard let url = URL(string: withScheme), url.host != nil else {
+            return .failure("That URL doesn't look valid")
+        }
+        if let browserPath, !browserPath.isEmpty {
+            guard FileManager.default.fileExists(atPath: browserPath) else {
+                return .failure("\(Self.applicationName(for: browserPath)) could not be found")
+            }
+            NSWorkspace.shared.open([url],
+                                    withApplicationAt: URL(fileURLWithPath: browserPath),
+                                    configuration: NSWorkspace.OpenConfiguration(),
+                                    completionHandler: nil)
+            return .success(percent: nil)
+        }
+        return NSWorkspace.shared.open(url) ? .success(percent: nil)
+            : .failure("Could not open URL")
     }
 
     /// Same own-window bookkeeping as `runTiling`, without its HUD/status so
@@ -367,9 +380,9 @@ extension AppDelegate {
         return .success(percent: nil)
     }
 
-    func runSymbolVolumeStep(increase: Bool) -> SymbolActionOutcome {
+    func runSymbolVolumeStep(increase: Bool, step: Double) -> SymbolActionOutcome {
         let current = SystemActions.currentVolume() ?? currentVolume
-        let level = SymbolStep.adjusted(current, increase: increase)
+        let level = SymbolStep.adjusted(current, increase: increase, step: step)
         if level > 0 { _ = SystemActions.setOutputMuted(false) }
         guard SystemActions.setVolume(level) else {
             return .failure("Output device has no scalar volume control")
@@ -377,16 +390,20 @@ extension AppDelegate {
         currentVolume = level
         UserDefaults.standard.set(level, forKey: "edgePilotVolume")
         refreshChipMeters()
+        // If an edge-action meter for volume is currently on screen,
+        // refresh it in place (no-op when hidden or showing another kind).
+        levelHUD.refreshVolume(symbol: level <= 0.001 ? "speaker.slash.fill" : currentOutputSymbol,
+                               value: level)
         return .success(percent: level)
     }
 
-    func runSymbolBrightnessStep(increase: Bool) -> SymbolActionOutcome {
+    func runSymbolBrightnessStep(increase: Bool, step: Double) -> SymbolActionOutcome {
         guard let displayID = DisplayBrightness.displayUnderCursor() else {
             return .failure("Display brightness control is unavailable")
         }
         let seed = displayLevels[displayID] ?? DisplayBrightness.level(displayID) ?? currentBrightness
         displayLevels[displayID] = seed
-        let level = SymbolStep.adjusted(seed, increase: increase)
+        let level = SymbolStep.adjusted(seed, increase: increase, step: step)
         let hardwareLevel = DisplayBrightness.hardwareLevel(
             for: level, builtin: CGDisplayIsBuiltin(displayID) != 0)
         guard DisplayBrightness.set(displayID, hardwareLevel) else {
@@ -395,19 +412,23 @@ extension AppDelegate {
         displayLevels[displayID] = level
         if CGDisplayIsBuiltin(displayID) != 0 {
             currentBrightness = level
-            brightnessBlackout.setActive(level < 0.01)
+            lastBrightnessWriteAt = Date()
+            brightnessBlackout.setActive(DisplayBrightness.shouldBlackout(
+                for: level, currentlyActive: brightnessBlackout.isActive))
         }
         UserDefaults.standard.set(level, forKey: "edgePilotBrightness")
         UserDefaults.standard.set(
             Dictionary(uniqueKeysWithValues: displayLevels.map { (String($0.key), $0.value) }),
             forKey: "edgePilotDisplayBrightness")
         refreshChipMeters()
+        levelHUD.refreshLevel(symbol: Self.brightnessSymbol(for: displayID),
+                              value: level, kind: .brightness)
         return .success(percent: level)
     }
 
-    func runSymbolKeyboardStep(increase: Bool) -> SymbolActionOutcome {
+    func runSymbolKeyboardStep(increase: Bool, step: Double) -> SymbolActionOutcome {
         let seed = keyboardBrightness.level() ?? currentKeyboard
-        let level = SymbolStep.adjusted(seed, increase: increase)
+        let level = SymbolStep.adjusted(seed, increase: increase, step: step)
         var applied = keyboardBrightness.setWithFade(level, speed: 0)
         if !applied { applied = keyboardBrightness.set(level) }
         guard applied else { return .failure("Keyboard light is unavailable") }
@@ -415,6 +436,7 @@ extension AppDelegate {
         currentKeyboard = level
         UserDefaults.standard.set(level, forKey: "edgePilotKeyboard")
         refreshChipMeters()
+        levelHUD.refreshLevel(symbol: "light.max", value: actual, kind: .keyboard)
         return .success(percent: actual)
     }
 
@@ -441,6 +463,8 @@ extension AppDelegate {
             UserDefaults.standard.set(target, forKey: "edgePilotVolume")
         }
         refreshChipMeters()
+        levelHUD.refreshVolume(symbol: currentVolume <= 0.001 ? "speaker.slash.fill" : currentOutputSymbol,
+                               value: currentVolume)
         return .success(percent: nil)
     }
 
@@ -458,6 +482,8 @@ extension AppDelegate {
         refreshOutputDeviceInfo()
         currentVolume = SystemActions.currentVolume() ?? currentVolume
         refreshChipMeters()
+        levelHUD.refreshVolume(symbol: currentVolume <= 0.001 ? "speaker.slash.fill" : currentOutputSymbol,
+                               value: currentVolume)
         Log.lifecycle("Switched audio output to \(next.name) (symbol)")
         return .success(percent: nil)
     }
@@ -480,6 +506,7 @@ extension AppDelegate {
         currentKeyboard = target
         UserDefaults.standard.set(target, forKey: "edgePilotKeyboard")
         refreshChipMeters()
+        levelHUD.refreshLevel(symbol: "light.max", value: target, kind: .keyboard)
         return .success(percent: nil)
     }
 
@@ -496,6 +523,10 @@ extension AppDelegate {
         }
         symbolCapture = SymbolCaptureState(mode: mode)
         symbolDraftSamples = []
+        symbolDraftEditID = nil
+        symbolDraftSuggestedName = nil
+        symbolDraftStep = SymbolStep.step
+        symbolDraftActionChosen = false
         if !inputEnabled, !practiceMonitoring {
             do {
                 try rawTouchMonitor.start()
@@ -558,23 +589,39 @@ extension AppDelegate {
         let existing = symbols.filter { $0.id != retrainID }
         switch StrokeRecognizer.validate(samples: capture.samples, against: existing) {
         case .valid:
-            symbolDraftSamples = capture.samples
-            symbolDraftRetrainID = retrainID
-            if let retrainID, let original = symbols.first(where: { $0.id == retrainID }) {
-                symbolDraftAction = original.action
-                symbolDraftText = original.actionText
-                symbolDraftAppPath = original.actionAppPath
-            } else {
-                symbolDraftAction = .undo
+            switch capture.mode {
+            case .add:
+                symbolDraftSamples = capture.samples
+                symbolDraftEditID = nil
+                symbolDraftAction = .volumeUp
+                symbolDraftActionChosen = false
                 symbolDraftText = nil
                 symbolDraftAppPath = nil
+                symbolDraftStep = SymbolStep.step
+                cancelSymbolCapture()
+                showSymbolsPage()
+            case .retrain(let id):
+                // Retrain replaces drawings only; name/action stay as they
+                // were (use Edit to change those, no redraw needed).
+                cancelSymbolCapture()
+                guard let index = symbols.firstIndex(where: { $0.id == id }) else {
+                    showSymbolsPage()
+                    return
+                }
+                symbols[index].samples = capture.samples
+                let name = symbols[index].name
+                persistSymbols()
+                inputHUD.showMessage("Retrained \(name)", symbolName: "checkmark.circle.fill")
+                Log.lifecycle("Retrained symbol \(name)")
+                showSymbolsPage()
             }
-            cancelSymbolCapture()
-            showSymbolsPage()
         case .inconsistent:
             rejectSymbolCaptureSamples("Those drawings differ too much — draw it three times again")
         case .tooSimilar(let name):
-            rejectSymbolCaptureSamples("Too similar to \(name) — try a different shape")
+            let hint = SymbolPresets.titles.contains(name)
+                ? "Too similar to \(name) — try a different shape, or cancel and use the \(name) preset"
+                : "Too similar to \(name) — try a different shape"
+            rejectSymbolCaptureSamples(hint)
         }
     }
 

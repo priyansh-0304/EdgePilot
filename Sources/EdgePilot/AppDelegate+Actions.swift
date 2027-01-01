@@ -391,9 +391,12 @@ extension AppDelegate {
         // guard while its suppression window is active (see RawTouchMonitor).
         if typingRecently(), Date() > rawTouchMonitor.suppressTypingUntil { return }
         let modifierFlags = CGEventSource.flagsState(.combinedSessionState)
-        // The lock screen cannot draw our HUDs, so continuous edge actions
-        // (volume, brightness, keyboard, scrub) stay off while locked. Only
-        // the lock-safe media transport secondary may run.
+        // While locked, only the lock-safe secondary may run. Continuous
+        // gestures stay off: writes are accepted by the system, but no HUD
+        // can be formed over the lock screen (probe 2027-01-02, corrected:
+        // the .statusBar panel seen was displayed mostly before the lock
+        // took effect; fully-locked panels are not visible), so there is
+        // no visual feedback for a continuous change.
         if screenIsLocked {
             guard !isMomentum, !practiceModeEnabled,
                   modifierFlags.contains(.maskAlternate),
@@ -531,6 +534,15 @@ extension AppDelegate {
                     refreshKeyboardFromHardware(reason: "gesture start", updateHUD: false)
                 case .media:
                     mediaScrubPreview.reset(actual: MediaActions.cachedFraction)
+                    // Stack seeks across touches while the activation key
+                    // stays held; reset only on its release (or, in Always
+                    // mode where no release fires, after a 3 s idle gap).
+                    if !mediaScrubSessionActive
+                        || (activationGate.mode == .always
+                            && Date().timeIntervalSince(mediaScrubLastDeltaAt) > 3) {
+                        mediaScrubSeekedSeconds = nil
+                    }
+                    mediaScrubSessionActive = true
                 case .off, .undoRedo, .nextWindow, .previousWindow, .snippet, .emoji, .dictation, .appSwitcher:
                     break
                 }
@@ -567,12 +579,14 @@ extension AppDelegate {
                     displayLevels[displayID] = level
                     if CGDisplayIsBuiltin(displayID) != 0 {
                         currentBrightness = level
+                        lastBrightnessWriteAt = Date()
                         // The panel's own floor is still ~8 nits at 0. A
                         // click-through black cover gives the true "off"
                         // the brightness scale promises — engaged as soon
                         // as the level drops below 1% — and disappears
                         // with the process if anything goes wrong.
-                        brightnessBlackout.setActive(level < 0.01)
+                        brightnessBlackout.setActive(DisplayBrightness.shouldBlackout(
+                            for: level, currentlyActive: brightnessBlackout.isActive))
                     }
                     lastActionFailure = nil
                     UserDefaults.standard.set(level, forKey: "edgePilotBrightness")
@@ -626,6 +640,9 @@ extension AppDelegate {
                     return
                 }
                 mediaScrubPreview.commitSeek(applied: applied)
+                if let seconds = MediaActions.lastScrubSeconds {
+                    mediaScrubSeekedSeconds = (mediaScrubSeekedSeconds ?? 0) + seconds
+                }
                 hapticScrub()
             }
             let fraction = mediaScrubPreview.fraction
@@ -635,10 +652,15 @@ extension AppDelegate {
                     valueText: "\(MediaActions.formatTime(position)) / \(MediaActions.formatTime(duration))",
                     fill: fraction, position: edge)
             } else {
-                // The position query lands asynchronously; drive the meter
-                // from swipe distance until the duration is known.
-                levelHUD.showScrub(valueText: scaled >= 0 ? "»" : "«",
-                                   fill: fraction, position: edge)
+                // No known duration: a progress bar would be fiction (the
+                // preview fraction starts at an arbitrary mid-track). Show
+                // the seconds actually seeked this swipe with an empty
+                // track instead; arrows only until the first measurable
+                // seek lands. The position query may still land mid-swipe,
+                // switching the card to real times, which is fine.
+                let valueText = mediaScrubSeekedSeconds.map { MediaActions.signedSeekText($0) }
+                    ?? (scaled >= 0 ? "»" : "«")
+                levelHUD.showScrub(valueText: valueText, fill: 0, position: edge, showsBar: false)
             }
             inputStatus.stringValue = scaled >= 0 ? "Scrubbing forward" : "Scrubbing backward"
         case .nextWindow, .previousWindow,

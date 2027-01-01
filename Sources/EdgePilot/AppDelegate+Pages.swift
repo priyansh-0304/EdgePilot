@@ -633,6 +633,7 @@ extension AppDelegate {
         symbolLivePreview = nil
         symbolSlotPreviews = []
         symbolCaptureStatusLabel = nil
+        symbolPresetNoteLabel = nil
         setPracticeCursorFrozen(false)
         contactOverlay = nil
         demoTimer = nil
@@ -651,11 +652,15 @@ extension AppDelegate {
             showingWelcome = false
         }
         // Leaving Symbols mid-capture cancels it and restores monitoring;
-        // same-page rebuilds (palette) keep the armed capture.
-        if selectedPage == "Symbols", page != "Symbols", symbolCapture != nil {
-            cancelSymbolCapture()
+        // an open add/edit draft is discarded too. Same-page rebuilds
+        // (palette) keep the armed capture and draft.
+        if selectedPage == "Symbols", page != "Symbols" {
+            if symbolCapture != nil { cancelSymbolCapture() }
+            symbolPresetPickerActive = false
+            symbolDraftSuggestedName = nil
             symbolDraftSamples = []
-            symbolDraftRetrainID = nil
+            symbolDraftEditID = nil
+            symbolNameFieldRef = nil
         }
         let pageOrder = ["Trackpad", "Apps", "Symbols", "Gestures", "Devices", "Settings", "How to Use"]
         let previousIndex = pageOrder.firstIndex(of: selectedPage) ?? 0

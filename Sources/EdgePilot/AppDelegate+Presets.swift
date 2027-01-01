@@ -596,8 +596,10 @@ extension AppDelegate {
         // Symbols are global: an archive with them replaces the store, an
         // older archive without them clears it.
         cancelSymbolCapture()
+        symbolPresetPickerActive = false
+        symbolDraftSuggestedName = nil
         symbolDraftSamples = []
-        symbolDraftRetrainID = nil
+        symbolDraftEditID = nil
         symbols = Array((archive.symbols ?? []).filter(SymbolsStore.isValid)
             .prefix(SymbolsStore.maximumCount))
         persistSymbols()
